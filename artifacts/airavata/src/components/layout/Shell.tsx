@@ -19,7 +19,7 @@ import docsIcon from '@assets/page_1791054612607.png';
 import flowChartIcon from '@assets/flow-chart_1791054372173.png';
 import botIcon from '@assets/bot_1784814891252.png';
 import skillDevelopmentIcon from '@assets/link_1784832510109.png';
-import catalogIcon from '@assets/catalog_1784815184631.png';
+import catalogIcon from '../../assets/catalog-icon.png';
 import creditCardIcon from '@assets/credit-card_(1)_1784832045706.png';
 import settingsIcon from '@assets/settings_(1)_1784831863555.png';
 import logoIcon from '../../assets/airavata-icon.svg';
