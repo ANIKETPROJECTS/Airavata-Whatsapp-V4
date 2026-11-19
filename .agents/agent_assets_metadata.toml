@@ -182,3 +182,17 @@ mtime_ms = 1794819638918
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/7def058b-f6a1-4533-8f03-779af5fd0d5b/f218af90-54ba-4ea5-9b88-3fc77a73bbcc"
 storage_version_token = "1794819675752971"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "suoUafzFLcTh6cf-MOMzY"
+uri = "file://Airavata-Business-and-System-Guide.pdf"
+type = "pdf"
+title = "Airavata WhatsApp Solution — Business and System Guide"
+description = "An eight-page guide to how the system works, its features, business use cases, rollout steps, and Meta-dependent requirements."
+logical_id = "332bb441-34aa-4485-a70d-b38c4e4e29de"
+content_hash = "sha256:a422c50b20390f7310f4fbef5b59f7fa004d954ef884d79046766e3e5b0ee34e"
+size = 139725
+mtime_ms = 1795099309097
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/332bb441-34aa-4485-a70d-b38c4e4e29de/28649d47-db05-45d5-b304-f99e9b6cdede"
+storage_version_token = "1795099361830108"
+content_type = "application/pdf"
