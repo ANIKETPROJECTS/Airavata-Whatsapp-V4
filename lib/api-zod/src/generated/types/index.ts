@@ -26,6 +26,8 @@ export * from './conversationListResponse';
 export * from './conversationMessage';
 export * from './conversationMessageDirection';
 export * from './conversationReadResult';
+export * from './dailyMessagingUsage';
+export * from './dailyMessagingUsageLimitStatus';
 export * from './facebookWebhookSubscriptionStatus';
 export * from './healthStatus';
 export * from './listPublicWhatsAppTemplatesParams';

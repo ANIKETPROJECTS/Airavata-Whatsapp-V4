@@ -9,10 +9,10 @@ const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 const SAFETY_RATIO = 0.9;
 
 type StoredUserLimit = {
-  whatsappMessagingLimitTier?: string;
-  whatsappMessagingLimit?: number;
-  whatsappMessagingLimitFetchedAt?: Date;
-  timezone?: string;
+  whatsappMessagingLimitTier?: string | null;
+  whatsappMessagingLimit?: number | null;
+  whatsappMessagingLimitFetchedAt?: Date | null;
+  timezone?: string | null;
 };
 
 export type MessagingLimitSnapshot = {
@@ -29,8 +29,20 @@ export type MessagingLimitCheck =
       limit: number;
       threshold: number;
       resumeAt: Date;
+      timezone: string;
       snapshot: MessagingLimitSnapshot;
     };
+
+export type DailyMessagingUsage = {
+  usedUniqueContactsToday: number;
+  limitStatus: "LIMITED" | "UNLIMITED" | "UNKNOWN";
+  metaLimit: number | null;
+  safetyCap: number | null;
+  remainingBeforePause: number | null;
+  safetyPercent: number;
+  resetAt: string;
+  timezone: string;
+};
 
 function parseMessagingLimitTier(value: string | undefined): number | null | undefined {
   if (!value) return undefined;
@@ -81,9 +93,16 @@ async function fetchLimitFromMeta(userId: string): Promise<MessagingLimitSnapsho
 }
 
 async function getStoredLimit(userId: string): Promise<StoredUserLimit | null> {
-  return UserModel.findById(userId)
+  const stored = await UserModel.findById(userId)
     .select("whatsappMessagingLimitTier whatsappMessagingLimit whatsappMessagingLimitFetchedAt timezone")
     .lean();
+  if (!stored) return null;
+  return {
+    whatsappMessagingLimitTier: stored.whatsappMessagingLimitTier,
+    whatsappMessagingLimit: stored.whatsappMessagingLimit,
+    whatsappMessagingLimitFetchedAt: stored.whatsappMessagingLimitFetchedAt,
+    timezone: stored.timezone,
+  };
 }
 
 export async function getWhatsAppMessagingLimit(userId: string): Promise<MessagingLimitSnapshot> {
@@ -91,9 +110,9 @@ export async function getWhatsAppMessagingLimit(userId: string): Promise<Messagi
   const fetchedAt = stored?.whatsappMessagingLimitFetchedAt;
   if (fetchedAt && Date.now() - fetchedAt.getTime() < REFRESH_INTERVAL_MS) {
     return {
-      tier: stored?.whatsappMessagingLimitTier,
+      tier: stored?.whatsappMessagingLimitTier ?? undefined,
       limit: stored?.whatsappMessagingLimit,
-      fetchedAt,
+      fetchedAt: fetchedAt ?? undefined,
     };
   }
 
@@ -105,16 +124,16 @@ export async function getWhatsAppMessagingLimit(userId: string): Promise<Messagi
       "Unable to refresh WhatsApp messaging limit; using stored limit",
     );
     return {
-      tier: stored?.whatsappMessagingLimitTier,
+      tier: stored?.whatsappMessagingLimitTier ?? undefined,
       limit: stored?.whatsappMessagingLimit,
-      fetchedAt,
+      fetchedAt: fetchedAt ?? undefined,
     };
   }
 }
 
-function getTenantDayBounds(timezone: string | undefined): { start: Date; nextStart: Date } {
+function getTenantDayBounds(timezone: string | undefined): { start: Date; nextStart: Date; timezone: string } {
   const now = new Date();
-  const safeTimezone = timezone || "UTC";
+  let safeTimezone = timezone || "UTC";
   let parts: Record<string, number>;
   try {
     const formatter = new Intl.DateTimeFormat("en-US", {
@@ -133,6 +152,7 @@ function getTenantDayBounds(timezone: string | undefined): { start: Date; nextSt
         .map((part) => [part.type, Number(part.value)]),
     ) as Record<string, number>;
   } catch {
+    safeTimezone = "UTC";
     parts = {
       year: now.getUTCFullYear(),
       month: now.getUTCMonth() + 1,
@@ -154,7 +174,54 @@ function getTenantDayBounds(timezone: string | undefined): { start: Date; nextSt
   const offset = localAsUtc - now.getTime();
   const start = new Date(Date.UTC(parts.year, parts.month - 1, parts.day) - offset);
   const nextStart = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1) - offset);
-  return { start, nextStart };
+  return { start, nextStart, timezone: safeTimezone };
+}
+
+async function getUniqueOutboundContacts(userId: string, start: Date, nextStart: Date) {
+  const sentContactIds = await MessageModel.distinct("contactId", {
+    userId: new mongoose.Types.ObjectId(userId),
+    direction: "OUTBOUND",
+    status: { $in: ["SENT", "DELIVERED", "READ"] },
+    $or: [
+      { sentAt: { $gte: start, $lt: nextStart } },
+      {
+        sentAt: { $exists: false },
+        createdAt: { $gte: start, $lt: nextStart },
+      },
+    ],
+  });
+  return new Set(sentContactIds.map((id) => String(id)));
+}
+
+export async function getDailyMessagingUsage(userId: string): Promise<DailyMessagingUsage> {
+  const [snapshot, stored] = await Promise.all([
+    getWhatsAppMessagingLimit(userId),
+    getStoredLimit(userId),
+  ]);
+  const { start, nextStart, timezone } = getTenantDayBounds(stored?.timezone ?? undefined);
+  const usedUniqueContactsToday = (
+    await getUniqueOutboundContacts(userId, start, nextStart)
+  ).size;
+  const limitStatus =
+    snapshot.limit === undefined
+      ? "UNKNOWN"
+      : snapshot.limit === null
+        ? "UNLIMITED"
+        : "LIMITED";
+  const safetyCap =
+    snapshot.limit == null ? null : Math.max(1, Math.floor(snapshot.limit * SAFETY_RATIO));
+
+  return {
+    usedUniqueContactsToday,
+    limitStatus,
+    metaLimit: snapshot.limit ?? null,
+    safetyCap,
+    remainingBeforePause:
+      safetyCap === null ? null : Math.max(0, safetyCap - usedUniqueContactsToday),
+    safetyPercent: SAFETY_RATIO * 100,
+    resetAt: nextStart.toISOString(),
+    timezone,
+  };
 }
 
 async function checkMessagingLimitBeforeSendInternal(
@@ -167,35 +234,27 @@ async function checkMessagingLimitBeforeSendInternal(
   }
 
   const stored = await getStoredLimit(userId);
-  const { start, nextStart } = getTenantDayBounds(stored?.timezone);
-  const userObjectId = new mongoose.Types.ObjectId(userId);
-  const sentContactIds = await MessageModel.distinct("contactId", {
-    userId: userObjectId,
-    direction: "OUTBOUND",
-    status: { $in: ["SENT", "DELIVERED", "READ"] },
-    $or: [
-      { sentAt: { $gte: start } },
-      { sentAt: { $exists: false }, createdAt: { $gte: start } },
-    ],
-  });
-  const uniqueContactIds = new Set(sentContactIds.map((id) => String(id)));
-  const contactAlreadyMessagedToday = uniqueContactIds.has(String(contactId));
+  const { start, nextStart, timezone } = getTenantDayBounds(stored?.timezone ?? undefined);
+  const uniqueOutboundContacts = await getUniqueOutboundContacts(userId, start, nextStart);
+  const uniqueContactsMessagedToday = uniqueOutboundContacts.size;
+  const contactAlreadyMessagedToday = uniqueOutboundContacts.has(String(contactId));
   const threshold = Math.max(1, Math.floor(snapshot.limit * SAFETY_RATIO));
 
-  if (contactAlreadyMessagedToday || uniqueContactIds.size < threshold) {
+  if (contactAlreadyMessagedToday || uniqueContactsMessagedToday < threshold) {
     return {
       allowed: true,
-      uniqueContactsMessagedToday: uniqueContactIds.size,
+      uniqueContactsMessagedToday,
       snapshot,
     };
   }
 
   return {
     allowed: false,
-    uniqueContactsMessagedToday: uniqueContactIds.size,
+    uniqueContactsMessagedToday,
     limit: snapshot.limit,
     threshold,
     resumeAt: nextStart,
+    timezone,
     snapshot,
   };
 }

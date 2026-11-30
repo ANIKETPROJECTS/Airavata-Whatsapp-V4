@@ -29,6 +29,7 @@ import type {
   ChatbotExecutionQuery,
   ConversationListResponse,
   ConversationReadResult,
+  DailyMessagingUsage,
   FacebookWebhookSubscriptionStatus,
   HealthStatus,
   ListPublicWhatsAppTemplatesParams,
@@ -381,6 +382,83 @@ export function useGetTenantNotificationSummary<TData = Awaited<ReturnType<typeo
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetTenantNotificationSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetDailyMessagingUsageUrl = () => {
+
+
+
+
+  return `/api/messaging-usage/today`
+}
+
+/**
+ * @summary Get today's WhatsApp messaging usage and safety cap
+ */
+export const getDailyMessagingUsage = async ( options?: RequestInit): Promise<DailyMessagingUsage> => {
+
+  return customFetch<DailyMessagingUsage>(getGetDailyMessagingUsageUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDailyMessagingUsageQueryKey = () => {
+    return [
+    `/api/messaging-usage/today`
+    ] as const;
+    }
+
+
+export const getGetDailyMessagingUsageQueryOptions = <TData = Awaited<ReturnType<typeof getDailyMessagingUsage>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDailyMessagingUsage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDailyMessagingUsageQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDailyMessagingUsage>>> = ({ signal }) => getDailyMessagingUsage({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDailyMessagingUsage>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDailyMessagingUsageQueryResult = NonNullable<Awaited<ReturnType<typeof getDailyMessagingUsage>>>
+export type GetDailyMessagingUsageQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get today's WhatsApp messaging usage and safety cap
+ */
+
+export function useGetDailyMessagingUsage<TData = Awaited<ReturnType<typeof getDailyMessagingUsage>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDailyMessagingUsage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDailyMessagingUsageQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

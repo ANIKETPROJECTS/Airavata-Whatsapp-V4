@@ -99,6 +99,33 @@ export const GetTenantNotificationSummaryResponse = zod.object({
 
 
 /**
+ * @summary Get today's WhatsApp messaging usage and safety cap
+ */
+export const getDailyMessagingUsageResponseUsedUniqueContactsTodayMin = 0;
+
+export const getDailyMessagingUsageResponseMetaLimitMin = 0;
+
+export const getDailyMessagingUsageResponseSafetyCapMin = 0;
+
+export const getDailyMessagingUsageResponseRemainingBeforePauseMin = 0;
+
+export const getDailyMessagingUsageResponseSafetyPercentMax = 100;
+
+
+
+export const GetDailyMessagingUsageResponse = zod.object({
+  "usedUniqueContactsToday": zod.number().min(getDailyMessagingUsageResponseUsedUniqueContactsTodayMin),
+  "limitStatus": zod.enum(['LIMITED', 'UNLIMITED', 'UNKNOWN']),
+  "metaLimit": zod.number().min(getDailyMessagingUsageResponseMetaLimitMin).nullable(),
+  "safetyCap": zod.number().min(getDailyMessagingUsageResponseSafetyCapMin).nullable(),
+  "remainingBeforePause": zod.number().min(getDailyMessagingUsageResponseRemainingBeforePauseMin).nullable(),
+  "safetyPercent": zod.number().min(1).max(getDailyMessagingUsageResponseSafetyPercentMax),
+  "resetAt": zod.coerce.date(),
+  "timezone": zod.string()
+})
+
+
+/**
  * @summary Register a push token for the authenticated tenant user
  */
 export const registerTenantPushDeviceBodyTokenMax = 4096;

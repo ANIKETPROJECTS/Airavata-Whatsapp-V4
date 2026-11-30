@@ -31,6 +31,7 @@ import metaInsightsRouter from "./meta-insights";
 import autoGammaMessagesRouter from "./autogamma-messages";
 import publicIntegrationsRouter from "./public-integrations";
 import waPayRouter from "./wa-pay";
+import messagingUsageRouter from "./messaging-usage";
 
 const router: IRouter = Router();
 
@@ -70,5 +71,6 @@ router.use(servicePricingRouter);
 router.use(adminRouter);
 router.use(audienceSegmentsRouter);
 router.use(waPayRouter);
+router.use(messagingUsageRouter);
 
 export default router;

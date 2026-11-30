@@ -91,6 +91,43 @@ export interface TenantNotificationSummary {
   notifications: TenantNotification[];
 }
 
+export type DailyMessagingUsageLimitStatus = typeof DailyMessagingUsageLimitStatus[keyof typeof DailyMessagingUsageLimitStatus];
+
+
+export const DailyMessagingUsageLimitStatus = {
+  LIMITED: 'LIMITED',
+  UNLIMITED: 'UNLIMITED',
+  UNKNOWN: 'UNKNOWN',
+} as const;
+
+export interface DailyMessagingUsage {
+  /** @minimum 0 */
+  usedUniqueContactsToday: number;
+  limitStatus: DailyMessagingUsageLimitStatus;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  metaLimit: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  safetyCap: number | null;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  remainingBeforePause: number | null;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  safetyPercent: number;
+  resetAt: string;
+  timezone: string;
+}
+
 export type PushDeviceRegistrationInputPlatform = typeof PushDeviceRegistrationInputPlatform[keyof typeof PushDeviceRegistrationInputPlatform];
 
 

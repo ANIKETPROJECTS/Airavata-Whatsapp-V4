@@ -1,6 +1,7 @@
 import { CampaignModel } from "../models/Campaign";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
+import { NotificationModel } from "../models/Notification";
 import { UserModel } from "../models/User";
 import mongoose from "mongoose";
 import { executeCampaignSend } from "./campaignExecutor";
@@ -186,6 +187,56 @@ async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.Obje
         recipient.contactId,
       );
       if (!messagingLimit.allowed) {
+        let campaignName = "A campaign";
+        try {
+          const campaign = await CampaignModel.findOne({
+            _id: recipient.campaignId,
+            userId,
+          }).select("name").lean();
+          if (campaign?.name) campaignName = campaign.name;
+        } catch (error) {
+          logger.warn(
+            { err: error, campaignId: String(recipient.campaignId) },
+            "Unable to load campaign name for messaging-limit notification",
+          );
+        }
+        const resetTime = new Intl.DateTimeFormat("en", {
+          timeZone: messagingLimit.timezone,
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(messagingLimit.resumeAt);
+        const dedupeKey =
+          `messaging-limit:${recipient.campaignId}:${messagingLimit.resumeAt.toISOString()}`;
+        try {
+          await NotificationModel.updateOne(
+            { userId, dedupeKey },
+            {
+              $setOnInsert: {
+                userId,
+                type: "CAMPAIGN",
+                severity: "WARNING",
+                title: "Campaign paused at today's messaging safety cap",
+                message: `${campaignName} paused after reaching ${messagingLimit.uniqueContactsMessagedToday} of ${messagingLimit.limit} unique contacts today. The safety cap is ${messagingLimit.threshold}. Remaining recipients resume after the daily reset at ${resetTime} (${messagingLimit.timezone}).`,
+                dedupeKey,
+                actionUrl: "/campaigns-report",
+                metadata: {
+                  campaignId: String(recipient.campaignId),
+                  usedUniqueContactsToday: messagingLimit.uniqueContactsMessagedToday,
+                  safetyCap: messagingLimit.threshold,
+                  metaLimit: messagingLimit.limit,
+                  resetAt: messagingLimit.resumeAt,
+                  timezone: messagingLimit.timezone,
+                },
+              },
+            },
+            { upsert: true },
+          );
+        } catch (error) {
+          logger.warn(
+            { err: error, campaignId: String(recipient.campaignId), userId: String(userId) },
+            "Unable to persist campaign messaging-limit notification",
+          );
+        }
         await CampaignRecipientModel.updateOne(
           { _id: recipient._id, userId, status: "ACTIVE" },
           {

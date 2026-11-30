@@ -16,6 +16,8 @@ tags:
     description: Chatbot execution activity
   - name: waPay
     description: Native WhatsApp Payments for India
+  - name: messagingUsage
+    description: Current tenant WhatsApp daily usage
 paths:
   /auth/login:
     post:
@@ -89,6 +91,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TenantNotificationSummary"
+        "401":
+          description: Authentication required
+  /messaging-usage/today:
+    get:
+      operationId: getDailyMessagingUsage
+      tags: [messagingUsage]
+      summary: Get today's WhatsApp messaging usage and safety cap
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Daily messaging usage for the authenticated tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyMessagingUsage"
         "401":
           description: Authentication required
   /notifications/device-token:
@@ -1029,6 +1047,34 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TenantNotification"
+    DailyMessagingUsage:
+      type: object
+      required: [usedUniqueContactsToday, limitStatus, metaLimit, safetyCap, remainingBeforePause, safetyPercent, resetAt, timezone]
+      properties:
+        usedUniqueContactsToday:
+          type: integer
+          minimum: 0
+        limitStatus:
+          type: string
+          enum: [LIMITED, UNLIMITED, UNKNOWN]
+        metaLimit:
+          type: ["integer", "null"]
+          minimum: 0
+        safetyCap:
+          type: ["integer", "null"]
+          minimum: 0
+        remainingBeforePause:
+          type: ["integer", "null"]
+          minimum: 0
+        safetyPercent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        resetAt:
+          type: string
+          format: date-time
+        timezone:
+          type: string
     PushDeviceRegistrationInput:
       type: object
       required: [token, platform]
