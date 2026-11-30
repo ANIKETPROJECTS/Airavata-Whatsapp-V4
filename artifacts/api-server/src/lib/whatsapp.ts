@@ -583,20 +583,23 @@ export async function getMetaBillingInsights(
     pricing_type?: string;
     currency?: string;
   };
-  let conversations: {
-    currency?: string;
-    pricing_analytics?: { data_points?: PricingPoint[]; data?: Array<{ data_points?: PricingPoint[] }> };
-  } = {};
+  let pricingPoints: PricingPoint[] = [];
   if (includePricing) {
     try {
-      conversations = await graphFetchWithCreds<typeof conversations>(
-        `/${wabaPath}?${new URLSearchParams({
-          fields: `currency,pricing_analytics.start(${start}).end(${end}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY)`,
-        }).toString()}`,
+      const pricingParams = new URLSearchParams({
+        start: String(start),
+        end: String(end),
+        granularity: "DAILY",
+        dimensions: "PRICING_CATEGORY,PRICING_TYPE,COUNTRY",
+        metric_types: "VOLUME,COST",
+      });
+      const pricing = await graphFetchWithCreds<{ data?: PricingPoint[] }>(
+        `/${wabaPath}/pricing_analytics?${pricingParams.toString()}`,
         credentials.accessToken,
         {},
         ANALYTICS_GRAPH_BASE,
       );
+      pricingPoints = pricing.data ?? [];
     } catch (error) {
       logger.warn({ err: error, userId }, "Meta pricing analytics unavailable; returning messaging analytics without charges");
     }
@@ -654,10 +657,6 @@ export async function getMetaBillingInsights(
   }
 
   const messagingPoints = messaging.analytics?.data_points ?? [];
-  const pricingAnalytics = conversations.pricing_analytics;
-  const pricingPoints = pricingAnalytics?.data_points ??
-    pricingAnalytics?.data?.flatMap((item) => item.data_points ?? []) ??
-    [];
   const categoryMap = new Map<string, {
     category: string;
     pricingType: string | null;
@@ -675,7 +674,7 @@ export async function getMetaBillingInsights(
       pricingType,
       messages: 0,
       charges: 0,
-      currency: point.currency ?? conversations.currency ?? null,
+      currency: point.currency ?? null,
     };
     current.messages += point.volume ?? 0;
     current.charges += point.cost ?? 0;
