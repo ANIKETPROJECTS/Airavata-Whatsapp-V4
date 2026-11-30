@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Loader2, MessageCircle, Users } from 'lucide-react';
+import { ArrowUpRight, Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -42,6 +42,12 @@ interface MetaInsights {
   totalCharges?: number;
   currency?: string | null;
   chargesAvailable?: boolean;
+  creditLine?: {
+    balance: number;
+    available: number;
+    maximum: number | null;
+    currency: string | null;
+  } | null;
 }
 
 const money = (amount: number, currency?: string | null) =>
@@ -60,6 +66,9 @@ export default function DeepCampaignAnalytics() {
   const analyticsQuery = useQuery<AnalyticsResponse>({
     queryKey: ['campaign-deep-analytics', range],
     queryFn: () => api.get(`/campaigns/deep-analytics?range=${range}`),
+    retry: 1,
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always',
   });
   const metaQuery = useQuery<{ insights: MetaInsights }>({
     queryKey: ['meta-billing-insights', range],
@@ -116,11 +125,29 @@ export default function DeepCampaignAnalytics() {
           <p className="mt-2 text-xs text-gray-500">Meta reports these charges at the WhatsApp account level, not by campaign.</p>
         </section>
         <section className="rounded-xl border bg-white p-5">
-          <p className="text-sm font-medium text-gray-600">Invoice or balance due</p>
-          <p className="mt-2 text-lg font-bold text-gray-900">Unavailable from analytics</p>
-          <p className="mt-1 text-xs text-gray-600">{analyticsQuery.data?.invoice.message ?? 'Meta pricing analytics does not return invoice balance details.'}</p>
+          <p className="text-sm font-medium text-gray-600">Meta credit balance</p>
+          {metaQuery.isLoading ? (
+            <Loader2 className="mt-3 h-5 w-5 animate-spin text-gray-500" />
+          ) : meta?.creditLine ? (
+            <>
+              <p className="mt-2 text-xl font-bold text-gray-900">
+                {chargeLabel(meta.creditLine.available, meta.creditLine.currency)} available
+              </p>
+              <p className="mt-1 text-xs text-gray-600">
+                {chargeLabel(meta.creditLine.balance, meta.creditLine.currency)} used
+                {meta.creditLine.maximum !== null
+                  ? ` of ${chargeLabel(meta.creditLine.maximum, meta.creditLine.currency)}`
+                  : ''}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-lg font-bold text-gray-900">No credit line returned</p>
+              <p className="mt-1 text-xs text-gray-600">Meta does not provide prepaid wallet funds or invoice payment status in pricing analytics.</p>
+            </>
+          )}
           <a className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline" href={analyticsQuery.data?.invoice.billingHubUrl ?? 'https://business.facebook.com/billing_hub/accounts/'} target="_blank" rel="noreferrer">
-            Open Meta Billing Hub <ArrowUpRight className="h-4 w-4" />
+            View Meta Billing Hub <ArrowUpRight className="h-4 w-4" />
           </a>
         </section>
       </div>
@@ -133,7 +160,13 @@ export default function DeepCampaignAnalytics() {
         {analyticsQuery.isLoading ? (
           <div className="flex items-center gap-2 p-6 text-sm text-gray-600"><Loader2 className="h-4 w-4 animate-spin" /> Loading analytics…</div>
         ) : analyticsQuery.isError ? (
-          <p className="p-6 text-sm text-red-700">Could not load campaign analytics. Please refresh and try again.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-red-700">
+            <p>{analyticsQuery.error instanceof Error ? analyticsQuery.error.message : 'Could not load campaign analytics.'}</p>
+            <button type="button" onClick={() => void analyticsQuery.refetch()} disabled={analyticsQuery.isFetching} className="inline-flex items-center gap-2 rounded-md border px-3 py-2 font-medium text-gray-800 disabled:opacity-60">
+              <RefreshCw className={`h-4 w-4 ${analyticsQuery.isFetching ? 'animate-spin' : ''}`} />
+              Retry
+            </button>
+          </div>
         ) : campaigns.length === 0 ? (
           <p className="p-6 text-sm text-gray-600">No campaign sends were found in this period.</p>
         ) : (

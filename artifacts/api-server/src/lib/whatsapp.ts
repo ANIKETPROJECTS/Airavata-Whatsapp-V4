@@ -500,6 +500,12 @@ export interface MetaBillingInsights {
   totalCharges: number;
   currency: string | null;
   chargesAvailable: boolean;
+  creditLine: {
+    balance: number;
+    available: number;
+    maximum: number | null;
+    currency: string | null;
+  } | null;
   categories: Array<{
     category: string;
     pricingType: string | null;
@@ -596,6 +602,57 @@ export async function getMetaBillingInsights(
     }
   }
 
+  let creditLine: MetaBillingInsights["creditLine"] = null;
+  try {
+    const owner = await graphFetchWithCreds<{
+      owner_business_info?: { id?: string };
+    }>(
+      `/${wabaPath}?fields=owner_business_info`,
+      credentials.accessToken,
+      {},
+      ANALYTICS_GRAPH_BASE,
+    );
+    const businessId = owner.owner_business_info?.id;
+    if (businessId) {
+      const creditResponse = await graphFetchWithCreds<{
+        data?: Array<{
+          credit_type?: string;
+          balance?: { amount?: string; currency?: string };
+          credit_available?: { amount?: string; currency?: string };
+          max_balance?: { amount?: string; currency?: string };
+        }>;
+        credit_lines?: { value?: { data?: Array<{
+          credit_type?: string;
+          balance?: { amount?: string; currency?: string };
+          credit_available?: { amount?: string; currency?: string };
+          max_balance?: { amount?: string; currency?: string };
+        }> } };
+      }>(
+        `/${encodeURIComponent(businessId)}/extendedcredits?fields=credit_type,balance,credit_available,max_balance`,
+        credentials.accessToken,
+        {},
+        ANALYTICS_GRAPH_BASE,
+      );
+      const lines = creditResponse.data ?? creditResponse.credit_lines?.value?.data ?? [];
+      const line = lines.find((item) => item.credit_type === "WHATSAPP_BUSINESS") ??
+        (lines.length === 1 ? lines[0] : undefined);
+      const balance = Number(line?.balance?.amount);
+      const available = Number(line?.credit_available?.amount);
+      if (line && Number.isFinite(balance) && Number.isFinite(available)) {
+        creditLine = {
+          balance,
+          available,
+          maximum: Number.isFinite(Number(line.max_balance?.amount))
+            ? Number(line.max_balance?.amount)
+            : null,
+          currency: line.balance?.currency ?? line.credit_available?.currency ?? null,
+        };
+      }
+    }
+  } catch (error) {
+    logger.warn({ err: error, userId }, "Meta extended credit balance unavailable");
+  }
+
   const messagingPoints = messaging.analytics?.data_points ?? [];
   const pricingAnalytics = conversations.pricing_analytics;
   const pricingPoints = pricingAnalytics?.data_points ??
@@ -684,6 +741,7 @@ export async function getMetaBillingInsights(
     totalCharges,
     currency: currencies.length === 1 ? currencies[0]! : null,
     chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
+    creditLine,
     categories: [...categoryMap.values()]
       .sort((a, b) => b.messages - a.messages),
     daily: [...dailyMap.values()].sort((a, b) => a.start - b.start),

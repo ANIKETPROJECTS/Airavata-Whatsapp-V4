@@ -25,7 +25,6 @@ export default function MetaInsightsPanel() {
     user?.billingMode === 'meta_direct' ||
     user?.isProtectedMasterAdmin,
   );
-  const isMetaDirect = user?.billingMode === 'meta_direct';
 
   const insightsQuery = useQuery<{ insights: MetaCampaignAnalyticsInsights }>({
     queryKey: ['meta-billing-insights', rangeDays],
@@ -45,7 +44,7 @@ export default function MetaInsightsPanel() {
           <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-black">Meta Partner Insights</p>
           <h2 className="text-lg font-bold text-black">Meta account analytics</h2>
           <p className="mt-1 text-sm text-gray-600">
-            WABA-level activity from Meta{isMetaDirect ? ', including available pricing data' : ''}.
+            WABA-level activity and pricing data from Meta when available.
           </p>
           {insightsQuery.dataUpdatedAt ? (
             <p className="mt-2 text-xs text-gray-500">Last refreshed {formatRefreshedAt(insightsQuery.dataUpdatedAt)}</p>
@@ -88,7 +87,7 @@ export default function MetaInsightsPanel() {
         </div>
       ) : insights ? (
         <>
-          <MetaCampaignAnalyticsReport insights={insights} showPricing={isMetaDirect} />
+          <MetaCampaignAnalyticsReport insights={insights} showPricing />
           {insightsQuery.isError ? (
             <p className="text-xs text-amber-800">Refresh failed; showing the last successfully loaded Meta report.</p>
           ) : null}

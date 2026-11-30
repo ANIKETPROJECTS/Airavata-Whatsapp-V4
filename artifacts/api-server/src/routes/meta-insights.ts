@@ -30,7 +30,7 @@ router.get("/meta/billing-insights", authenticate, async (req: AuthRequest, res)
       String(req.user!.userId),
       rawRange === "30" ? 30 : 7,
       Date.now(),
-      user.billingMode === "meta_direct",
+      true,
     );
     res.json({ insights });
   } catch (error) {
