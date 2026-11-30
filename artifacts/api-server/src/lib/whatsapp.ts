@@ -501,6 +501,7 @@ export interface MetaBillingInsights {
   currency: string | null;
   chargesAvailable: boolean;
   chargesUnavailableReason: string | null;
+  creditLineUnavailableReason: string | null;
   creditLine: {
     balance: number;
     available: number;
@@ -655,6 +656,7 @@ export async function getMetaBillingInsights(
   }
 
   let creditLine: MetaBillingInsights["creditLine"] = null;
+  let creditLineUnavailableReason: string | null = null;
   try {
     const owner = await graphFetchWithCreds<{
       owner_business_info?: { id?: string };
@@ -699,9 +701,22 @@ export async function getMetaBillingInsights(
             : null,
           currency: line.balance?.currency ?? line.credit_available?.currency ?? null,
         };
+      } else {
+        creditLineUnavailableReason =
+          "Meta did not return an accessible WhatsApp credit line for this business.";
       }
+    } else {
+      creditLineUnavailableReason =
+        "Meta did not identify the business that owns this WhatsApp account.";
     }
   } catch (error) {
+    const metaResponse = error instanceof MetaApiError
+      ? error.response as { error?: { message?: string } }
+      : null;
+    const metaMessage = metaResponse?.error?.message ?? "";
+    creditLineUnavailableReason = /business_management permission/i.test(metaMessage)
+      ? "Meta requires business_management access. Add it to the Login for Business setup, obtain Advanced Access, then have the client reconnect."
+      : "Meta did not return credit-line access for this account.";
     logger.warn({ err: error, userId }, "Meta extended credit balance unavailable");
   }
 
@@ -789,6 +804,7 @@ export async function getMetaBillingInsights(
     currency: currencies.length === 1 ? currencies[0]! : null,
     chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
     chargesUnavailableReason,
+    creditLineUnavailableReason,
     creditLine,
     categories: [...categoryMap.values()]
       .sort((a, b) => b.messages - a.messages),

@@ -19,6 +19,7 @@ import {
   Printer,
   Send,
   ShieldCheck,
+  WalletCards,
 } from 'lucide-react';
 
 export type MetaCampaignAnalyticsInsights = {
@@ -30,6 +31,13 @@ export type MetaCampaignAnalyticsInsights = {
   currency: string | null;
   chargesAvailable: boolean;
   chargesUnavailableReason?: string | null;
+  creditLineUnavailableReason?: string | null;
+  creditLine?: {
+    balance: number;
+    available: number;
+    maximum: number | null;
+    currency: string | null;
+  } | null;
   categories: Array<{
     category: string;
     pricingType: string | null;
@@ -258,7 +266,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
           </div>
           <span className="hidden text-[11px] text-gray-700 sm:block">Values for the selected period</span>
         </div>
-        <div className={`grid grid-cols-2 divide-x divide-y divide-[#e8ece5] sm:grid-cols-3 ${showPricing ? 'lg:grid-cols-5' : 'lg:grid-cols-3'} lg:divide-y-0`}>
+        <div className={`grid grid-cols-2 divide-x divide-y divide-[#e8ece5] sm:grid-cols-3 ${showPricing ? 'lg:grid-cols-6' : 'lg:grid-cols-3'} lg:divide-y-0`}>
           <Metric label="Sent" value={formatNumber(insights.sent)} icon={<Send />} tint="green" />
           <Metric
             label="Delivered"
@@ -278,9 +286,28 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
                 icon={<BadgeDollarSign />}
                 tint="gold"
               />
+              <Metric
+                label="Available Meta credits"
+                value={insights.creditLine
+                  ? formatCharge(insights.creditLine.available, insights.creditLine.currency)
+                  : 'Unavailable'}
+                detail={insights.creditLine
+                  ? insights.creditLine.maximum === null
+                    ? 'Available on WhatsApp credit line'
+                    : `of ${formatCharge(insights.creditLine.maximum, insights.creditLine.currency)} limit`
+                  : 'Meta permission required'}
+                icon={<WalletCards />}
+                tint="sage"
+              />
             </>
           ) : null}
         </div>
+        {showPricing && !insights.creditLine ? (
+          <p className="border-t border-[#e8ece5] px-5 py-3 text-xs leading-5 text-gray-700">
+            {insights.creditLineUnavailableReason ?? 'Meta did not return an accessible credit line.'}
+            {' '}To enable this, request <code>business_management</code> Advanced Access in Meta App Review, add it to the app’s Login for Business configuration alongside <code>whatsapp_business_management</code>, <code>whatsapp_business_messaging</code>, and <code>public_profile</code>, then have each client reconnect WhatsApp.
+          </p>
+        ) : null}
       </section>
 
       <section aria-labelledby="meta-executive-summary" className="grid gap-0 border border-[#dce5da] bg-[#f5f7f0] md:grid-cols-[210px_1fr]">
