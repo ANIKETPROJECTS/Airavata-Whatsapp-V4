@@ -8,6 +8,8 @@ import { BarChart3, Users, CheckCircle2, MessageSquare, Download, Eye, Loader2, 
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import MetaInsightsPanel from '@/components/MetaInsightsPanel';
+import DeepCampaignAnalytics from '@/components/DeepCampaignAnalytics';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/context/AuthContext';
 import type { DailyMessagingUsage } from '@workspace/api-client-react';
 
@@ -87,6 +89,7 @@ const formatUsageReset = (value: string, timezone: string) => {
 export default function CampaignsReport() {
   const { user } = useAuth();
   const isMetaDirect = user?.billingMode === 'meta_direct';
+  const [activeTab, setActiveTab] = useState('overview');
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
   const queryClient = useQueryClient();
 
@@ -318,20 +321,26 @@ export default function CampaignsReport() {
   };
 
   return (
-    <div className="w-full min-w-0 p-6 max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full w-full min-w-0 bg-gray-50 p-6 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Campaigns Report</h1>
           <p className="text-sm text-gray-500">Meta totals above are account-level; campaign results below are Airavata records.</p>
         </div>
-        <button
+        {activeTab === 'overview' && <button
           onClick={handleExport}
           className="px-4 py-2 border bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
         >
           <Download className="w-4 h-4" /> Export
-        </button>
+        </button>}
       </div>
 
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="deep-analytics">Deep Analytics</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" className="mt-0 space-y-6">
       <MetaInsightsPanel />
 
       {/* Summary Cards */}
@@ -745,6 +754,11 @@ export default function CampaignsReport() {
           </div>
         </div>
       )}
+        </TabsContent>
+        <TabsContent value="deep-analytics" className="mt-0">
+          <DeepCampaignAnalytics />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

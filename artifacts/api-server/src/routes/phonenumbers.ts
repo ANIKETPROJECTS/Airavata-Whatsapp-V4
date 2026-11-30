@@ -32,7 +32,7 @@ router.get("/phonenumbers", authenticate, async (req: AuthRequest, res) => {
         verified_name: string;
         quality_rating: string;
         messaging_limit_tier?: string;
-        whatsapp_business_manager_messaging_limit?: string;
+        whatsapp_business_manager_messaging_limit?: string | number;
         status: string;
       }>;
       error?: { message: string };
@@ -47,15 +47,16 @@ router.get("/phonenumbers", authenticate, async (req: AuthRequest, res) => {
       number: pn.display_phone_number,
       verifiedName: pn.verified_name,
       quality: pn.quality_rating ?? "UNKNOWN",
-      messagingTier:
+      messagingTier: String(
         pn.whatsapp_business_manager_messaging_limit ??
         pn.messaging_limit_tier ??
         "—",
+      ),
       status: pn.status ?? "CONNECTED",
       verified: true,
     }));
 
-    res.json({ numbers });
+    return res.json({ numbers });
   } catch (err: unknown) {
     if (err instanceof Error && err.message === "WhatsApp is not connected for this account") {
       return res.status(409).json({ error: err.message });

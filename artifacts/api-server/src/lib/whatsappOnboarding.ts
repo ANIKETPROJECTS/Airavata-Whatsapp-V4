@@ -33,12 +33,16 @@ type MetaPhone = {
   quality_rating?: string;
   platform_type?: string;
   messaging_limit_tier?: string;
-  whatsapp_business_manager_messaging_limit?: number;
+  whatsapp_business_manager_messaging_limit?: number | string;
 };
 export type FinalizeResult = { ok: boolean; state: string; message?: string; retryAt?: string };
 export type WaLiveStatus = {
   connected: boolean; state: string; status: string | null; quality: string | null;
   tier: string | null; platformType: string | null; message?: string; errorCode?: number; phoneNumberId?: string | null;
+};
+const currentMessagingTier = (phone: MetaPhone) => {
+  const value = phone.whatsapp_business_manager_messaging_limit ?? phone.messaging_limit_tier;
+  return value == null ? null : String(value);
 };
 
 async function saveFailure(userId: string, error: unknown): Promise<FinalizeResult> {
@@ -68,7 +72,7 @@ async function finalize(userId: string, request: GraphRequest): Promise<Finalize
     const phonePath = `${encodeURIComponent(credential.phoneNumberId)}?fields=${encodeURIComponent(FIELDS)}`;
     const phone = await request<MetaPhone>("GET", phonePath, token);
     const now = new Date();
-    await UserModel.updateOne({ _id: userId }, { $set: { waStatus: phone.status ?? null, waQuality: phone.quality_rating ?? null, waTier: phone.messaging_limit_tier ?? null, waPlatformType: phone.platform_type ?? null, waNameStatus: phone.name_status ?? null, "waOnboarding.lastCheckedAt": now } });
+    await UserModel.updateOne({ _id: userId }, { $set: { waStatus: phone.status ?? null, waQuality: phone.quality_rating ?? null, waTier: currentMessagingTier(phone), waPlatformType: phone.platform_type ?? null, waNameStatus: phone.name_status ?? null, "waOnboarding.lastCheckedAt": now } });
     if (phone.code_verification_status !== "VERIFIED") {
       const message = "Number not verified. Complete phone-number verification in WhatsApp Manager before retrying.";
       await UserModel.updateOne({ _id: userId }, { $set: { "waOnboarding.state": "action_required", "waOnboarding.lastError": { message, at: now } } });
@@ -98,7 +102,7 @@ async function finalize(userId: string, request: GraphRequest): Promise<Finalize
     if (!subscription.data?.some((app) => (app.whatsapp_business_api_data?.id ?? app.id) === appId)) throw new Error("Meta did not confirm that this app is subscribed to the WhatsApp Business Account.");
     const verified = await request<MetaPhone>("GET", phonePath, token);
     const checkedAt = new Date();
-    const updated = { status: verified.status ?? null, quality: verified.quality_rating ?? null, tier: verified.messaging_limit_tier ?? null, platform: verified.platform_type ?? null };
+    const updated = { status: verified.status ?? null, quality: verified.quality_rating ?? null, tier: currentMessagingTier(verified), platform: verified.platform_type ?? null };
     const nowConnected = verified.status === "CONNECTED" && verified.platform_type === "CLOUD_API";
     await UserModel.updateOne({ _id: userId }, { $set: { waStatus: updated.status, waQuality: updated.quality, waTier: updated.tier, waPlatformType: updated.platform, waNameStatus: verified.name_status ?? null, "waOnboarding.state": nowConnected ? "connected" : "signup_complete", "waOnboarding.subscribedAt": checkedAt, "waOnboarding.lastCheckedAt": checkedAt, ...(alreadyConnected || registrationAlreadyAccepted || verified.status === "CONNECTED" ? { "waOnboarding.registeredAt": user.waOnboarding?.registeredAt ?? checkedAt } : {}), ...(nowConnected ? { "waOnboarding.attempts": 0 } : {}) }, ...(nowConnected ? { $unset: { "waOnboarding.lastError": 1, "waOnboarding.nextRetryAt": 1 } } : { $inc: { "waOnboarding.attempts": 1 } }) });
     statusCache.delete(userId);
@@ -143,7 +147,7 @@ export async function getLiveWaStatus(userId: string, request: GraphRequest = gr
     if (!credential) return fallback;
     const token = decryptToken(credential.accessTokenEncrypted);
     const live = await request<MetaPhone>( "GET", `${encodeURIComponent(credential.phoneNumberId)}?fields=${encodeURIComponent(FIELDS)}`, token);
-    const value: WaLiveStatus = { ...fallback, connected: live.status === "CONNECTED" && live.platform_type === "CLOUD_API", status: live.status ?? fallback.status, quality: live.quality_rating ?? fallback.quality, tier: live.messaging_limit_tier ?? fallback.tier, platformType: live.platform_type ?? fallback.platformType };
+    const value: WaLiveStatus = { ...fallback, connected: live.status === "CONNECTED" && live.platform_type === "CLOUD_API", status: live.status ?? fallback.status, quality: live.quality_rating ?? fallback.quality, tier: currentMessagingTier(live) ?? fallback.tier, platformType: live.platform_type ?? fallback.platformType };
     statusCache.set(userId, { expiresAt: Date.now() + 60_000, value });
     return value;
   } catch {

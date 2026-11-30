@@ -189,9 +189,11 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
   ].filter((item): item is string => Boolean(item));
 
   return (
-    <section className="meta-analytics-report w-full min-w-0 space-y-5 text-gray-900">
-      <header className="rounded-xl border border-gray-200 bg-white p-5">
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+    <section className="meta-analytics-report mx-auto w-full min-w-0 max-w-[1120px] space-y-5 text-gray-900">
+      <header className="relative overflow-hidden rounded-xl border border-[#dce5da] bg-[#f5f7f0] px-5 py-6 sm:px-8 sm:py-7">
+        <div aria-hidden="true" className="absolute -right-10 -top-16 h-56 w-56 rounded-full border border-[#d5e1d2] opacity-70" />
+        <div aria-hidden="true" className="absolute -right-1 -top-7 h-40 w-40 rounded-full border border-[#d5e1d2] opacity-70" />
+        <div className="relative flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div className="max-w-2xl">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-gray-700">Meta WABA analytics</span>

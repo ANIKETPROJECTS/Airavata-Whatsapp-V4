@@ -333,7 +333,7 @@ export default function Dashboard() {
   }, [refreshUser]);
 
   const { data: phoneData, isLoading: phoneLoading } = useQuery<{ numbers: PhoneNumber[] }>({
-    queryKey: ['dashboard-phonenumbers'],
+    queryKey: ['dashboard-phonenumbers', user?.id],
     queryFn: () => api.get('/phonenumbers'),
     enabled: Boolean(
       user?.metaWabaConnected ||
@@ -342,6 +342,7 @@ export default function Dashboard() {
     ),
     retry: false,
     refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
   });
   const { data: statsData, isLoading: statsLoading } = useQuery<MessageStatsResponse>({
     queryKey: ['messages-stats'],
@@ -499,8 +500,8 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="flex gap-6 text-xs">
-              <div><p className="text-gray-800">Quality</p><p className="mt-1 font-semibold text-black">{waSetupStatus?.quality || connectedPhone?.quality || '—'}</p></div>
-              <div><p className="text-gray-800">Messaging tier</p><p className="mt-1 font-semibold text-black">{formatMessagingTier(waSetupStatus?.tier || connectedPhone?.messagingTier || '—')}</p></div>
+              <div><p className="text-gray-800">Quality</p><p className="mt-1 font-semibold text-black">{connectedPhone?.quality || waSetupStatus?.quality || '—'}</p></div>
+              <div><p className="text-gray-800">Messaging tier</p><p className="mt-1 font-semibold text-black">{formatMessagingTier(connectedPhone?.messagingTier || waSetupStatus?.tier || '—')}</p></div>
               <div><p className="text-gray-800">Number</p><p className="mt-1 font-semibold text-black">{connectedPhone?.number || waSetupStatus?.phoneNumberId || '—'}</p></div>
               {!waSetupStatus?.connected && !user?.isProtectedMasterAdmin && (
                 waSetupStatus?.errorCode === 190 || waSetupStatus?.errorCode === 102

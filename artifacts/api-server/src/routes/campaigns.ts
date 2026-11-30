@@ -479,6 +479,153 @@ router.get("/campaigns", authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+// ── GET /api/campaigns/deep-analytics ─────────────────────────────────────────
+// Attribute each inbound reply to the most recent campaign send in its 24-hour
+// window. A reply is assigned to at most one campaign and contacts are counted
+// once per campaign.
+router.get("/campaigns/deep-analytics", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const rawRange = String(req.query.range ?? "30");
+    if (rawRange !== "7" && rawRange !== "30") {
+      return res.status(400).json({ error: "range must be 7 or 30 days" });
+    }
+
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const rangeDays = rawRange === "7" ? 7 : 30;
+    const end = new Date();
+    const start = new Date(end.getTime() - rangeDays * 24 * 60 * 60 * 1000);
+    const sends = await CampaignSendModel.find({
+      userId,
+      sentAt: { $gte: start, $lte: end },
+      status: { $in: ["SENT", "DELIVERED", "READ"] },
+    })
+      .select("campaignId contactId templateId status sentAt")
+      .sort({ sentAt: 1, _id: 1 })
+      .lean();
+
+    const campaignIds = [...new Set(sends.map((send) => String(send.campaignId)))]
+      .map((id) => new mongoose.Types.ObjectId(id));
+    const contactIds = [...new Set(sends.map((send) => String(send.contactId)))]
+      .map((id) => new mongoose.Types.ObjectId(id));
+    const templateIds = [...new Set(sends.map((send) => send.templateId ? String(send.templateId) : ""))
+      .filter(Boolean)]
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    const [campaigns, contacts, templates, inboundMessages] = await Promise.all([
+      campaignIds.length
+        ? CampaignModel.find({ userId, _id: { $in: campaignIds } }).select("_id name status createdAt").lean()
+        : Promise.resolve([]),
+      contactIds.length
+        ? ContactModel.find({ userId, _id: { $in: contactIds } }).select("_id name phone status").lean()
+        : Promise.resolve([]),
+      templateIds.length
+        ? TemplateModel.find({ userId, _id: { $in: templateIds } }).select("_id name category").lean()
+        : Promise.resolve([]),
+      contactIds.length
+        ? MessageModel.find({
+            userId,
+            contactId: { $in: contactIds },
+            direction: "INBOUND",
+            createdAt: { $gte: start, $lte: end },
+          }).select("contactId createdAt").sort({ createdAt: 1, _id: 1 }).lean()
+        : Promise.resolve([]),
+    ]);
+
+    const sendsByContact = new Map<string, typeof sends>();
+    for (const send of sends) {
+      const key = String(send.contactId);
+      const rows = sendsByContact.get(key) ?? [];
+      rows.push(send);
+      sendsByContact.set(key, rows);
+    }
+
+    const contactsById = new Map(contacts.map((contact) => [String(contact._id), contact]));
+    const repliesByCampaign = new Map<string, Map<string, Date>>();
+    const replyWindowMs = 24 * 60 * 60 * 1000;
+    for (const message of inboundMessages) {
+      const contactKey = String(message.contactId);
+      const sentRows = sendsByContact.get(contactKey) ?? [];
+      const messageTime = message.createdAt.getTime();
+      let matchedSend: (typeof sends)[number] | undefined;
+      for (const send of sentRows) {
+        const sentAt = send.sentAt?.getTime();
+        if (sentAt !== undefined && sentAt <= messageTime && messageTime - sentAt <= replyWindowMs) {
+          matchedSend = send;
+        }
+        if (sentAt !== undefined && sentAt > messageTime) break;
+      }
+      if (!matchedSend) continue;
+
+      const campaignKey = String(matchedSend.campaignId);
+      const responders = repliesByCampaign.get(campaignKey) ?? new Map<string, Date>();
+      if (!responders.has(contactKey)) responders.set(contactKey, message.createdAt);
+      repliesByCampaign.set(campaignKey, responders);
+    }
+
+    const sendTotals = new Map<string, { recipients: Set<string>; sent: number; delivered: number; read: number }>();
+    for (const send of sends) {
+      const campaignKey = String(send.campaignId);
+      const totals = sendTotals.get(campaignKey) ?? {
+        recipients: new Set<string>(),
+        sent: 0,
+        delivered: 0,
+        read: 0,
+      };
+      totals.recipients.add(String(send.contactId));
+      totals.sent += 1;
+      if (send.status === "DELIVERED" || send.status === "READ") totals.delivered += 1;
+      if (send.status === "READ") totals.read += 1;
+      sendTotals.set(campaignKey, totals);
+    }
+
+    return res.json({
+      rangeDays,
+      start: start.toISOString(),
+      end: end.toISOString(),
+      invoice: {
+        status: "UNAVAILABLE",
+        message: "Meta invoice balances are not available from WhatsApp pricing analytics.",
+        billingHubUrl: "https://business.facebook.com/billing_hub/accounts/",
+      },
+      campaigns: campaigns.map((campaign) => {
+        const campaignKey = String(campaign._id);
+        const totals = sendTotals.get(campaignKey);
+        const responders = repliesByCampaign.get(campaignKey) ?? new Map<string, Date>();
+        const sent = totals?.sent ?? 0;
+        const recipientCount = totals?.recipients.size ?? 0;
+        return {
+          id: campaignKey,
+          name: campaign.name,
+          status: campaign.status,
+          sent,
+          delivered: totals?.delivered ?? 0,
+          read: totals?.read ?? 0,
+          recipients: recipientCount,
+          replies: responders.size,
+          replyRate: recipientCount > 0 ? Number(((responders.size / recipientCount) * 100).toFixed(1)) : null,
+          spendEstimate: null,
+          spendEstimateUnavailableReason: "Meta does not attribute WABA charges to individual campaigns.",
+          responders: [...responders.entries()].flatMap(([contactId, repliedAt]) => {
+            const contact = contactsById.get(contactId);
+            return contact ? [{
+              contactId,
+              name: contact.name,
+              phone: contact.phone,
+              repliedAt: repliedAt.toISOString(),
+              retargetable: contact.status === "active",
+            }] : [];
+          }).sort((a, b) => a.repliedAt.localeCompare(b.repliedAt)),
+        };
+      }).sort((a, b) => b.sent - a.sent),
+    });
+  } catch (err: unknown) {
+    logger.error({ err, userId: req.user?.userId }, "GET /campaigns/deep-analytics failed");
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Unable to load campaign analytics",
+    });
+  }
+});
+
 // ── GET /api/campaigns/:id ────────────────────────────────────────────────────
 
 router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {

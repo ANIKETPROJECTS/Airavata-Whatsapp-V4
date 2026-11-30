@@ -38,7 +38,14 @@ function graphResponse(data: unknown, status = 200) {
 }
 
 function phone(status: string, platform_type = "CLOUD_API") {
-  return { status, platform_type, code_verification_status: "VERIFIED", quality_rating: "GREEN", messaging_limit_tier: "TIER_1" };
+  return {
+    status,
+    platform_type,
+    code_verification_status: "VERIFIED",
+    quality_rating: "GREEN",
+    messaging_limit_tier: "TIER_250",
+    whatsapp_business_manager_messaging_limit: "TIER_2K",
+  };
 }
 
 test("full onboarding registers, subscribes, confirms the app, then becomes connected", async () => {
@@ -60,6 +67,7 @@ test("full onboarding registers, subscribes, confirms the app, then becomes conn
       "GET phone-1", "POST register", "POST subscribed_apps", "GET subscribed_apps", "GET phone-1",
     ]);
     assert.equal(testState.user.waStatus, "CONNECTED");
+    assert.equal(testState.user.waTier, "TIER_2K");
     assert.equal(testState.user.waOnboarding.state, "connected");
     assert.ok(testState.user.waOnboarding.subscribedAt);
     assert.ok(testState.user.waOnboarding.registeredAt);

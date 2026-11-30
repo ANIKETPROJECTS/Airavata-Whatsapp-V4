@@ -525,7 +525,8 @@ function SubViewShell({
 
 export default function CreateCampaign() {
   const [, navigate] = useLocation();
-  const [view, setView] = useState<CampaignView>('select');
+  const hasResponderPrefill = new URLSearchParams(window.location.search).has('contactIds');
+  const [view, setView] = useState<CampaignView>(hasResponderPrefill ? 'quick' : 'select');
 
   // Shared form state
   const [templateId, setTemplateId]         = useState('');
@@ -546,6 +547,7 @@ export default function CreateCampaign() {
   const [headerValues, setHeaderValues]     = useState<Record<string, string>>({});
   const csvInputRef = useRef<HTMLInputElement>(null);
   const csvBatchLaunchRef = useRef(false);
+  const responderPrefillApplied = useRef(false);
 
   // Schedule modal state (simple — just stores a datetime string)
   const [scheduledAt, setScheduledAt] = useState('');
@@ -627,6 +629,29 @@ export default function CreateCampaign() {
     enabled: view !== 'select' && view !== 'csv' && view !== 'segment',
   });
   const contacts = contactsData?.contacts ?? [];
+
+  useEffect(() => {
+    if (!hasResponderPrefill || responderPrefillApplied.current || !contactsData) return;
+    responderPrefillApplied.current = true;
+    const requestedIds = new Set(
+      (new URLSearchParams(window.location.search).get('contactIds') ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
+    const matched = contacts.filter((contact) => requestedIds.has(contact.id));
+    if (!matched.length) {
+      toast.error('The selected responders are no longer available as contacts.');
+      return;
+    }
+    setNumbers(matched.map((contact) => contact.phone).join('\n'));
+    setCampaignName('Responder follow-up');
+    if (matched.length !== requestedIds.size) {
+      toast.info(`${matched.length} of ${requestedIds.size} selected contacts were available.`);
+    } else {
+      toast.success(`${matched.length} responders added. Choose an approved template to continue.`);
+    }
+  }, [contactsData, contacts, hasResponderPrefill]);
 
   const { data: flowsData, isLoading: flowsLoading } = useQuery<{ flows: PublishedFlow[] }>({
     queryKey: ['flows'],
