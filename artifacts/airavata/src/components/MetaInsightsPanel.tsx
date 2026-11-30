@@ -42,7 +42,7 @@ export default function MetaInsightsPanel() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
-          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Meta Partner Insights</p>
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-black">Meta Partner Insights</p>
           <h2 className="text-lg font-bold text-black">Meta account analytics</h2>
           <p className="mt-1 text-sm text-gray-600">
             WABA-level activity from Meta{isMetaDirect ? ', including available pricing data' : ''}.
