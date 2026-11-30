@@ -174,6 +174,7 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       body, footer, bodySamples, headerSample,
       // Authentication-only
       addSecurityRecommendation, codeExpirationMinutes, otpType,
+      androidPackageName, androidSignatureHash, zeroTapTermsAccepted,
       // Flow button
       flowButton,
       // Quick-reply / CTA buttons
@@ -210,6 +211,9 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       addSecurityRecommendation: addSecurityRecommendation === true,
       codeExpirationMinutes: codeExpirationMinutes ? Number(codeExpirationMinutes) : undefined,
       otpType: otpType ? String(otpType) as import("../lib/whatsapp").OtpType : undefined,
+      androidPackageName: androidPackageName ? String(androidPackageName) : undefined,
+      androidSignatureHash: androidSignatureHash ? String(androidSignatureHash) : undefined,
+      zeroTapTermsAccepted: zeroTapTermsAccepted === true,
       flowButton: fb ? { flowId: fb.flowId, text: fb.text, navigateScreen: fb.navigateScreen } : undefined,
       quickReplies: qr,
       ctaButtons: cta,

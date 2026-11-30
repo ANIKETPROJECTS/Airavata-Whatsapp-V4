@@ -837,6 +837,12 @@ export interface CreateTemplateParams {
   codeExpirationMinutes?: number;
   /** OTP button type: COPY_CODE (copy to clipboard), ONE_TAP (auto-fill), ZERO_TAP (auto-submit) */
   otpType?: OtpType;
+  /** Required by Meta for Android ONE_TAP and ZERO_TAP authentication buttons. */
+  androidPackageName?: string;
+  /** Required by Meta for Android ONE_TAP and ZERO_TAP authentication buttons. */
+  androidSignatureHash?: string;
+  /** Required acknowledgement for ZERO_TAP authentication buttons. */
+  zeroTapTermsAccepted?: boolean;
 }
 
 export interface MetaTemplateRecord {
@@ -976,39 +982,67 @@ async function buildAndSubmitAuthTemplate(
   accessToken: string,
 ) {
   type AuthComponent =
-    | { type: "BODY"; add_security_recommendation?: boolean }
-    | { type: "FOOTER"; code_expiration_minutes: number }
-    | { type: "BUTTONS"; buttons: Array<{ type: "OTP"; otp_type: OtpType; text: string }> };
+    | { type: "body"; add_security_recommendation?: boolean }
+    | { type: "footer"; code_expiration_minutes: number }
+    | {
+        type: "buttons";
+        buttons: Array<{
+          type: "otp";
+          otp_type: "copy_code" | "one_tap" | "zero_tap";
+          text: string;
+          autofill_text?: string;
+          supported_apps?: Array<{ package_name: string; signature_hash: string }>;
+          zero_tap_terms_accepted?: true;
+        }>;
+      };
 
   const components: AuthComponent[] = [];
 
   // BODY — set add_security_recommendation if requested (omit the key otherwise)
-  const bodyComp: AuthComponent = { type: "BODY" };
+  const bodyComp: AuthComponent = { type: "body" };
   if (params.addSecurityRecommendation) {
-    (bodyComp as { type: "BODY"; add_security_recommendation?: boolean }).add_security_recommendation = true;
+    (bodyComp as { type: "body"; add_security_recommendation?: boolean }).add_security_recommendation = true;
   }
   components.push(bodyComp);
 
   // FOOTER — only include when expiration is set
   if (params.codeExpirationMinutes && params.codeExpirationMinutes > 0) {
-    components.push({ type: "FOOTER", code_expiration_minutes: params.codeExpirationMinutes });
+    components.push({ type: "footer", code_expiration_minutes: params.codeExpirationMinutes });
   }
 
   // BUTTONS — OTP button is required for Authentication templates
   const otpType: OtpType = params.otpType ?? "COPY_CODE";
-  const otpButtonText =
-    otpType === "COPY_CODE" ? "Copy Code" :
-    otpType === "ONE_TAP"   ? "Autofill" :
-    /* ZERO_TAP */             "Autofill";
+  const packageName = params.androidPackageName?.trim();
+  const signatureHash = params.androidSignatureHash?.trim();
+  if (otpType !== "COPY_CODE") {
+    if (!packageName || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(packageName) || packageName.length > 224) {
+      throw new Error("A valid Android app package name is required for One Tap and Zero Tap");
+    }
+    if (!signatureHash || !/^[A-Za-z0-9+/=]{11}$/.test(signatureHash)) {
+      throw new Error("An 11-character Android signing hash is required for One Tap and Zero Tap");
+    }
+  }
+  if (otpType === "ZERO_TAP" && !params.zeroTapTermsAccepted) {
+    throw new Error("Meta Zero-Tap terms must be accepted before creating this template");
+  }
 
   components.push({
-    type: "BUTTONS",
-    buttons: [{ type: "OTP", otp_type: otpType, text: otpButtonText }],
+    type: "buttons",
+    buttons: [{
+      type: "otp",
+      otp_type: otpType.toLowerCase() as "copy_code" | "one_tap" | "zero_tap",
+      text: "Copy Code",
+      ...(otpType !== "COPY_CODE" ? {
+        autofill_text: "Autofill",
+        supported_apps: [{ package_name: packageName!, signature_hash: signatureHash! }],
+      } : {}),
+      ...(otpType === "ZERO_TAP" ? { zero_tap_terms_accepted: true as const } : {}),
+    }],
   });
 
   const payload = {
     name: params.name,
-    category: "AUTHENTICATION",
+    category: "authentication",
     language: params.language,
     components,
   };

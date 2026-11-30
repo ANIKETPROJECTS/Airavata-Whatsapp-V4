@@ -238,6 +238,9 @@ export default function AddTemplate() {
   const [codeExpiry, setCodeExpiry] = useState(5);
   const [enableExpiry, setEnableExpiry] = useState(true);
   const [otpType, setOtpType] = useState<'COPY_CODE' | 'ONE_TAP' | 'ZERO_TAP'>('COPY_CODE');
+  const [androidPackageName, setAndroidPackageName] = useState('');
+  const [androidSignatureHash, setAndroidSignatureHash] = useState('');
+  const [zeroTapTermsAccepted, setZeroTapTermsAccepted] = useState(false);
 
   const isAuth = category === 'AUTHENTICATION';
 
@@ -331,6 +334,9 @@ export default function AddTemplate() {
           addSecurityRecommendation: addSecurityRec,
           codeExpirationMinutes: enableExpiry ? codeExpiry : undefined,
           otpType,
+          androidPackageName: otpType === 'COPY_CODE' ? undefined : androidPackageName.trim(),
+          androidSignatureHash: otpType === 'COPY_CODE' ? undefined : androidSignatureHash.trim(),
+          zeroTapTermsAccepted: otpType === 'ZERO_TAP' ? zeroTapTermsAccepted : undefined,
         });
       }
 
@@ -387,6 +393,21 @@ export default function AddTemplate() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) { toast.error('Template name is required'); return; }
+    if (isAuth && otpType !== 'COPY_CODE') {
+      const packageNamePattern = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+      if (!packageNamePattern.test(androidPackageName.trim()) || androidPackageName.trim().length > 224) {
+        toast.error('Enter a valid Android app package name, such as com.example.app');
+        return;
+      }
+      if (!/^[A-Za-z0-9+/=]{11}$/.test(androidSignatureHash.trim())) {
+        toast.error('Enter the 11-character Android signing hash from your app setup');
+        return;
+      }
+      if (otpType === 'ZERO_TAP' && !zeroTapTermsAccepted) {
+        toast.error('Accept the Zero-Tap terms before submitting');
+        return;
+      }
+    }
     if (!isAuth) {
       if (!bodyText.trim()) { toast.error('Body is required'); return; }
       if (headerType !== 'NONE' && headerType !== 'TEXT' && !headerFile) {
@@ -612,8 +633,8 @@ export default function AddTemplate() {
                   <div className="flex flex-wrap gap-3">
                     {[
                       { value: 'COPY_CODE', label: 'Copy Code', desc: 'User taps to copy the OTP' },
-                      { value: 'ONE_TAP', label: 'One Tap', desc: 'Auto-fills the OTP in-app' },
-                      { value: 'ZERO_TAP', label: 'Zero Tap', desc: 'Auto-submits without tapping' },
+                      { value: 'ONE_TAP', label: 'One Tap', desc: 'Opens app and fills the OTP' },
+                      { value: 'ZERO_TAP', label: 'Zero Tap', desc: 'Delivers the code into your app' },
                     ].map(opt => (
                       <label
                         key={opt.value}
@@ -635,6 +656,50 @@ export default function AddTemplate() {
                     ))}
                   </div>
                 </div>
+                {otpType !== 'COPY_CODE' && (
+                  <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                    <div>
+                      <p className="text-sm font-semibold text-amber-950">Android app details required by Meta</p>
+                      <p className="mt-1 text-xs text-amber-900">
+                        One Tap and Zero Tap require the Android app package name and its 11-character signing hash.
+                        These options only support Android app integrations.
+                      </p>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-sm font-medium text-gray-700">Android package name</span>
+                      <input
+                        value={androidPackageName}
+                        onChange={event => setAndroidPackageName(event.target.value.trim())}
+                        maxLength={224}
+                        placeholder="com.example.app"
+                        autoComplete="off"
+                        className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-primary"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-sm font-medium text-gray-700">Android signing hash</span>
+                      <input
+                        value={androidSignatureHash}
+                        onChange={event => setAndroidSignatureHash(event.target.value.trim())}
+                        maxLength={11}
+                        placeholder="11-character hash"
+                        autoComplete="off"
+                        className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-primary"
+                      />
+                    </label>
+                    {otpType === 'ZERO_TAP' && (
+                      <label className="flex items-start gap-2 text-xs text-gray-700">
+                        <input
+                          type="checkbox"
+                          checked={zeroTapTermsAccepted}
+                          onChange={event => setZeroTapTermsAccepted(event.target.checked)}
+                          className="mt-0.5 accent-primary"
+                        />
+                        <span>I accept Meta’s Zero-Tap terms and confirm my Android app is configured to receive OTPs.</span>
+                      </label>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               /* ── MARKETING / UTILITY fields ─────────────────────────────────── */
@@ -1240,9 +1305,15 @@ export default function AddTemplate() {
                         <p className="text-gray-400 text-xs">This code expires in {codeExpiry} minutes.</p>
                       )}
                       <div className="border-t pt-2 mt-2">
-                        <button className="w-full text-center text-[#0084ff] text-sm font-medium py-1">
+                      {otpType === 'ZERO_TAP' ? (
+                        <p className="py-1 text-center text-xs text-gray-500">
+                          Zero-Tap delivery to your configured Android app
+                        </p>
+                      ) : (
+                        <button className="w-full py-1 text-center text-sm font-medium text-[#0084ff]">
                           {otpType === 'COPY_CODE' ? '📋 Copy Code' : '✅ Autofill'}
                         </button>
+                      )}
                       </div>
                     </div>
                   ) : (
