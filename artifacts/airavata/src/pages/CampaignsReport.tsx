@@ -321,8 +321,8 @@ export default function CampaignsReport() {
   };
 
   return (
-    <div className="w-full min-w-0 p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="campaigns-report-page w-full min-w-0 p-6 max-w-7xl mx-auto space-y-6">
+      <div className="campaigns-report-title flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Campaigns Report</h1>
           <p className="text-sm text-gray-500">Meta totals above are account-level; campaign results below are Airavata records.</p>
@@ -335,12 +335,12 @@ export default function CampaignsReport() {
         </button>}
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="h-auto rounded-none border-b border-[#e0e6dc] bg-transparent p-0 text-gray-700">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="campaigns-report-tabs space-y-6">
+        <TabsList className="campaigns-report-tab-list h-auto rounded-none border-b border-[#e0e6dc] bg-transparent p-0 text-gray-700">
           <TabsTrigger value="overview" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Overview</TabsTrigger>
           <TabsTrigger value="deep-analytics" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Deep Analytics</TabsTrigger>
         </TabsList>
-        <TabsContent value="overview" className="mt-0 space-y-6">
+        <TabsContent value="overview" className="campaigns-report-overview mt-0 space-y-6">
       <MetaInsightsPanel />
 
       {/* Summary Cards */}
@@ -755,7 +755,7 @@ export default function CampaignsReport() {
         </div>
       )}
         </TabsContent>
-        <TabsContent value="deep-analytics" className="mt-0">
+        <TabsContent value="deep-analytics" className="campaigns-report-deep mt-0">
           <DeepCampaignAnalytics />
         </TabsContent>
       </Tabs>

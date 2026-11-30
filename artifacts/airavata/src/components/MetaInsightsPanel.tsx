@@ -27,10 +27,11 @@ export default function MetaInsightsPanel() {
   );
 
   const insightsQuery = useQuery<{ insights: MetaCampaignAnalyticsInsights }>({
-    queryKey: ['meta-billing-insights', rangeDays],
+    queryKey: ['meta-billing-insights-v2', rangeDays],
     queryFn: () => api.get(`/meta/billing-insights?range=${rangeDays}`),
     enabled: visible,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
 
@@ -38,10 +39,10 @@ export default function MetaInsightsPanel() {
   const insights = insightsQuery.data?.insights;
 
   return (
-    <section className="w-full min-w-0 space-y-4">
+    <section className="meta-insights-print-area w-full min-w-0 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
-          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-black">Meta Partner Insights</p>
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#3acd32]">Meta Partner Insights</p>
           <h2 className="text-lg font-bold text-black">Meta account analytics</h2>
           <p className="mt-1 text-sm text-gray-600">
             WABA-level activity and pricing data from Meta when available.
@@ -56,7 +57,7 @@ export default function MetaInsightsPanel() {
             <select
               value={rangeDays}
               onChange={(event) => setRangeDays(Number(event.target.value) as RangeDays)}
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#3acd32]"
             >
               <option value={7}>Last 7 days</option>
               <option value={30}>Last 30 days</option>
@@ -66,7 +67,7 @@ export default function MetaInsightsPanel() {
             type="button"
             onClick={() => void insightsQuery.refetch()}
             disabled={insightsQuery.isFetching}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:border-[#3acd32] hover:bg-[#f0ffef] disabled:opacity-60"
           >
             <RefreshCw className={`h-4 w-4 ${insightsQuery.isFetching ? 'animate-spin' : ''}`} />
             Refresh

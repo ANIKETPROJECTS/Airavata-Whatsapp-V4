@@ -42,6 +42,7 @@ interface MetaInsights {
   totalCharges?: number;
   currency?: string | null;
   chargesAvailable?: boolean;
+  chargesUnavailableReason?: string | null;
   creditLine?: {
     balance: number;
     available: number;
@@ -71,9 +72,11 @@ export default function DeepCampaignAnalytics() {
     refetchOnMount: 'always',
   });
   const metaQuery = useQuery<{ insights: MetaInsights }>({
-    queryKey: ['meta-billing-insights', range],
+    queryKey: ['meta-billing-insights-v2', range],
     queryFn: () => api.get(`/meta/billing-insights?range=${range}`),
     enabled: metaVisible,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const campaigns = analyticsQuery.data?.campaigns ?? [];
@@ -120,9 +123,15 @@ export default function DeepCampaignAnalytics() {
             meta?.chargesAvailable ? (
               <p className="mt-2 text-2xl font-bold text-gray-900">{chargeLabel(meta.totalCharges ?? 0, meta.currency)}</p>
             ) : (
-              <p className="mt-2 text-sm text-gray-700">Charge details are not available for this account or period.</p>
+              <p className="mt-2 text-sm text-gray-700">
+                {meta?.chargesUnavailableReason ?? 'Charge details are not available for this account or period.'}
+              </p>
             )}
-          <p className="mt-2 text-xs text-gray-500">Meta reports these charges at the WhatsApp account level, not by campaign.</p>
+          <p className="mt-2 text-xs text-gray-500">
+            {meta?.chargesAvailable
+              ? 'Meta reports these charges at the WhatsApp account level, not by campaign.'
+              : 'Campaign charges are not estimated when Meta does not return a cost amount.'}
+          </p>
         </section>
         <section className="rounded-xl border bg-white p-5">
           <p className="text-sm font-medium text-gray-600">Meta credit balance</p>

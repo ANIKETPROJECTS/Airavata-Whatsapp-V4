@@ -500,6 +500,7 @@ export interface MetaBillingInsights {
   totalCharges: number;
   currency: string | null;
   chargesAvailable: boolean;
+  chargesUnavailableReason: string | null;
   creditLine: {
     balance: number;
     available: number;
@@ -581,36 +582,76 @@ export async function getMetaBillingInsights(
     cost?: number;
     pricing_category?: string;
     pricing_type?: string;
+    country?: string;
     currency?: string;
   };
   let pricingPoints: PricingPoint[] = [];
+  let chargesUnavailableReason: string | null = null;
   if (includePricing) {
-    try {
-      const pricingParams = new URLSearchParams({
+    const pricingParams = (metricType: "VOLUME" | "COST") => new URLSearchParams({
         start: String(start),
         end: String(end),
         granularity: "DAILY",
         dimensions: "PRICING_CATEGORY,PRICING_TYPE,COUNTRY",
-        metric_types: "VOLUME,COST",
+        metric_types: metricType,
       });
-      const pricing = await graphFetchWithCreds<{ data?: PricingPoint[] }>(
-        `/${wabaPath}/pricing_analytics?${pricingParams.toString()}`,
+    const requestPricing = async (metricType: "VOLUME" | "COST") =>
+      graphFetchWithCreds<{ data?: PricingPoint[] }>(
+        `/${wabaPath}/pricing_analytics?${pricingParams(metricType).toString()}`,
         credentials.accessToken,
         {},
         ANALYTICS_GRAPH_BASE,
       );
-      pricingPoints = pricing.data ?? [];
-      logger.info(
-        {
-          userId,
-          pricingRows: pricingPoints.length,
-          chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
-        },
-        "Loaded Meta WhatsApp pricing analytics",
-      );
-    } catch (error) {
-      logger.warn({ err: error, userId }, "Meta pricing analytics unavailable; returning messaging analytics without charges");
+    const [volumeResult, costResult] = await Promise.allSettled([
+      requestPricing("VOLUME"),
+      requestPricing("COST"),
+    ]);
+    const rowsByKey = new Map<string, PricingPoint>();
+    const pointKey = (point: PricingPoint) => [
+      point.start ?? "",
+      point.end ?? "",
+      point.country ?? "",
+      point.pricing_category ?? "",
+      point.pricing_type ?? "",
+    ].join(":");
+    if (volumeResult.status === "fulfilled") {
+      for (const point of volumeResult.value.data ?? []) {
+        rowsByKey.set(pointKey(point), point);
+      }
+    } else {
+      logger.warn({ err: volumeResult.reason, userId }, "Meta pricing volumes unavailable");
     }
+    if (costResult.status === "fulfilled") {
+      for (const point of costResult.value.data ?? []) {
+        const key = pointKey(point);
+        const existing = rowsByKey.get(key);
+        rowsByKey.set(key, {
+          ...existing,
+          ...point,
+          volume: point.volume ?? existing?.volume,
+          cost: point.cost ?? existing?.cost,
+          currency: point.currency ?? existing?.currency,
+        });
+      }
+    } else {
+      if (costResult.reason instanceof MetaApiError) {
+        const response = costResult.reason.response as { error?: { error_user_msg?: unknown } } | null;
+        if (typeof response?.error?.error_user_msg === "string") {
+          chargesUnavailableReason = response.error.error_user_msg;
+        }
+      }
+      logger.warn({ err: costResult.reason, userId }, "Meta pricing costs unavailable");
+    }
+    pricingPoints = [...rowsByKey.values()];
+    logger.info(
+      {
+        userId,
+        pricingRows: pricingPoints.length,
+        pricedMessages: pricingPoints.reduce((total, point) => total + (point.volume ?? 0), 0),
+        chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
+      },
+      "Loaded Meta WhatsApp pricing analytics",
+    );
   }
 
   let creditLine: MetaBillingInsights["creditLine"] = null;
@@ -747,6 +788,7 @@ export async function getMetaBillingInsights(
     totalCharges,
     currency: currencies.length === 1 ? currencies[0]! : null,
     chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
+    chargesUnavailableReason,
     creditLine,
     categories: [...categoryMap.values()]
       .sort((a, b) => b.messages - a.messages),

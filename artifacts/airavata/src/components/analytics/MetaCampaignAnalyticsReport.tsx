@@ -29,6 +29,7 @@ export type MetaCampaignAnalyticsInsights = {
   totalCharges: number;
   currency: string | null;
   chargesAvailable: boolean;
+  chargesUnavailableReason?: string | null;
   categories: Array<{
     category: string;
     pricingType: string | null;
@@ -56,10 +57,10 @@ export type MetaCampaignAnalyticsReportProps = {
 };
 
 const chartColors = {
-  sent: '#3b7952',
-  delivered: '#80a88a',
+  sent: '#3acd32',
+  delivered: '#278c2b',
   received: '#c89a53',
-  category: '#587e62',
+  category: '#3acd32',
   grid: '#e8ece5',
   text: '#758078',
 };
@@ -184,7 +185,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
       ? 'The account-level sent total exceeds delivered. Review delivery outcomes in campaign-level reports or message records to identify any operational follow-up.'
       : null,
     showPricing && !insights.chargesAvailable
-      ? 'Meta did not provide charge data for this period. Use Meta billing or invoice records for cost reconciliation.'
+      ? insights.chargesUnavailableReason || 'Meta did not provide charge data for this period. Use Meta billing or invoice records for cost reconciliation.'
       : null,
   ].filter((item): item is string => Boolean(item));
 
@@ -197,7 +198,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
           <div className="max-w-2xl">
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 border border-[#d4e1d2] bg-[#edf4ea] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.13em] text-gray-900">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#5d8b65]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-[#3acd32]" />
                 Meta WABA analytics
               </span>
               <span className="text-xs font-medium text-gray-600">Account-level · Meta-reported</span>
@@ -210,7 +211,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
               {showPricing ? ' Pricing details appear when Meta provides them.' : ''}
             </p>
             <p className="mt-3 flex items-center gap-2 text-xs font-medium text-gray-700">
-              <span className="inline-block h-px w-5 bg-[#91a491]" />
+              <span className="inline-block h-px w-5 bg-[#3acd32]" />
               {dateRange}
               <span className="text-gray-500">/</span>
               Last {insights.rangeDays} days
@@ -220,7 +221,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
             <button
               type="button"
               onClick={exportSummary}
-              className="inline-flex min-h-10 items-center gap-2 border border-[#d5ded4] bg-[#fffefa] px-3.5 text-xs font-semibold text-gray-900 transition-colors hover:border-[#9eb3a0] hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#598060]"
+              className="inline-flex min-h-10 items-center gap-2 border border-[#3acd32] bg-[#fffefa] px-3.5 text-xs font-semibold text-gray-900 transition-colors hover:bg-[#f0ffef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3acd32]"
               aria-label="Download Meta account analytics as CSV"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -229,7 +230,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex min-h-10 items-center gap-2 border border-[#31583f] bg-[#31583f] px-3.5 text-xs font-semibold text-[#f7f8f2] transition-colors hover:bg-[#244a32] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#598060]"
+              className="inline-flex min-h-10 items-center gap-2 border border-[#3acd32] bg-[#3acd32] px-3.5 text-xs font-semibold text-[#102710] transition-colors hover:bg-[#2fa728] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#238c22]"
               aria-label="Print Meta account analytics report"
             >
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
@@ -239,8 +240,8 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
         </div>
       </header>
 
-      <div className="flex items-start gap-3 border-l-[3px] border-[#7e9e7f] bg-[#f8faf5] px-4 py-3.5 text-xs leading-5 text-gray-700">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#638269]" aria-hidden="true" />
+      <div className="flex items-start gap-3 border-l-[3px] border-[#3acd32] bg-[#f8faf5] px-4 py-3.5 text-xs leading-5 text-gray-700">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2fa728]" aria-hidden="true" />
         <p>
           These totals are reported at the <strong className="font-semibold text-black">Meta WABA/account level</strong>.
           They are not attributed to individual campaigns and may not match campaign-level send records.
@@ -271,7 +272,7 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
               <Metric
                 label="Approx. charges"
                 value={insights.chargesAvailable ? formatCharge(insights.totalCharges, insights.currency) : 'Unavailable'}
-                detail={insights.chargesAvailable ? 'Reported by Meta' : 'No charge data returned'}
+                detail={insights.chargesAvailable ? 'Reported by Meta' : 'Not provided for partner-billed accounts'}
                 icon={<BadgeDollarSign />}
                 tint="gold"
               />
@@ -443,8 +444,8 @@ function Metric({ label, value, detail, icon, tint }: {
   tint: 'green' | 'sage' | 'gold' | 'stone';
 }) {
   const tintClasses = {
-    green: 'bg-[#edf4eb] text-[#527a59]',
-    sage: 'bg-[#eef3ef] text-[#688174]',
+    green: 'bg-[#eaf9e8] text-[#2fa728]',
+    sage: 'bg-[#eaf9e8] text-[#278c2b]',
     gold: 'bg-[#f7f1e4] text-[#a17c3d]',
     stone: 'bg-[#f0f1ec] text-[#7a8378]',
   }[tint];
@@ -468,7 +469,7 @@ function ExportButton({ onClick, label }: { onClick: () => void; label: string }
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="print:hidden inline-flex h-8 items-center gap-1.5 border border-[#e0e6dc] bg-[#fffefa] px-2.5 text-[10px] font-semibold text-gray-800 transition-colors hover:border-[#a8b9a7] hover:bg-[#f7f9f4] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#598060]"
+      className="print:hidden inline-flex h-8 items-center gap-1.5 border border-[#dfe6dc] bg-[#fffefa] px-2.5 text-[10px] font-semibold text-gray-800 transition-colors hover:border-[#3acd32] hover:bg-[#f0ffef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3acd32]"
     >
       <Download className="h-3 w-3" aria-hidden="true" />
       CSV
@@ -488,7 +489,7 @@ function LegendItem({ color, label }: { color: string; label: string }) {
 function EmptyChart({ title, detail, compact = false }: { title: string; detail: string; compact?: boolean }) {
   return (
     <div className={`flex ${compact ? 'min-h-24' : 'h-[250px]'} flex-col items-center justify-center border border-dashed border-[#dfe6dc] bg-[#fafbf8] px-5 text-center`}>
-      <FileChartColumn className="h-5 w-5 text-[#93a391]" aria-hidden="true" />
+      <FileChartColumn className="h-5 w-5 text-[#3acd32]" aria-hidden="true" />
       <p className="mt-2 text-xs font-semibold text-black">{title}</p>
       <p className="mt-1 max-w-sm text-[11px] leading-5 text-gray-700">{detail}</p>
     </div>
