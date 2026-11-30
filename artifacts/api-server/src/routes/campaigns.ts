@@ -14,7 +14,6 @@ import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
-import { executeCampaignSend } from "../lib/campaignExecutor";
 import { resolveAudience } from "../lib/audienceResolver";
 import { getMetaMessagingAnalytics } from "../lib/whatsapp";
 import {
@@ -960,12 +959,12 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
     );
 
     const camp = campaign[0]!;
-    const enrolledRecipients = await CampaignRecipientModel.insertMany(
+    await CampaignRecipientModel.insertMany(
       recipients.map((contact) => ({
         userId,
         campaignId: camp._id,
         contactId: contact._id,
-        status: deferred ? "QUEUED" : "ACTIVE",
+        status: "QUEUED",
         currentStepId: "initial",
         ...(type === "TRIGGER"
           ? {}
@@ -991,46 +990,10 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       },
     });
 
-    if (deferred) return;
-
-    // ── Send through the shared executor asynchronously ──────────────────────
-    let sent = 0;
-    let failed = 0;
-    let limitDeferred = false;
-    for (const recipient of enrolledRecipients) {
-      try {
-        const result = await executeCampaignSend({
-          userId,
-          campaignId: camp._id,
-          recipientId: recipient._id,
-          contactId: recipient.contactId,
-          templateId: template._id,
-          variableValues,
-          headerValues,
-        });
-        if ("deferred" in result && result.deferred) {
-          limitDeferred = true;
-          break;
-        }
-        if ("sent" in result && result.sent) sent++;
-      } catch (err) {
-        failed++;
-        logger.error({ err, recipientId: String(recipient._id) }, "Shared campaign executor failed");
-      }
-    }
-    await CampaignModel.findOneAndUpdate(
-      { _id: camp._id, userId },
-      {
-        $set: {
-          status: limitDeferred
-            ? "SENDING"
-            : failed > 0 && sent === 0
-              ? "FAILED"
-              : "COMPLETED",
-        },
-      },
-    );
-    logger.info({ campaignId: String(camp._id), sent, failed, deferred: limitDeferred }, "Campaign completed");
+    // Every campaign now runs through the durable worker queue. Returning
+    // after enrollment avoids leaving request-owned ACTIVE recipients behind
+    // if the API process restarts while a large send is in progress.
+    return;
   } catch (err: unknown) {
     await session.abortTransaction().catch(() => {});
     session.endSession();

@@ -1,5 +1,6 @@
 import { CampaignModel } from "../models/Campaign";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
+import { CampaignSendModel } from "../models/CampaignSend";
 import { UserModel } from "../models/User";
 import mongoose from "mongoose";
 import { executeCampaignSend } from "./campaignExecutor";
@@ -9,9 +10,155 @@ import { checkMessagingLimitBeforeSend } from "./messagingLimit";
 
 let running = false;
 export const CAMPAIGN_SEND_PACING_MS = 350;
+const ACTIVE_RECIPIENT_STALE_MS = 30 * 60_000;
 
 function sleep(milliseconds: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function recoverStaleActiveRecipientsForTenant(userId: mongoose.Types.ObjectId) {
+  const staleBefore = new Date(Date.now() - ACTIVE_RECIPIENT_STALE_MS);
+  const staleRecipients = await CampaignRecipientModel.find({
+    userId,
+    status: "ACTIVE",
+    updatedAt: { $lte: staleBefore },
+  }).limit(100).lean();
+
+  for (const recipient of staleRecipients) {
+    const stepId = recipient.currentStepId ?? "initial";
+    const send = await CampaignSendModel.findOne({
+      userId,
+      campaignId: recipient.campaignId,
+      contactId: recipient.contactId,
+      stepId,
+    }).lean();
+
+    if (!send) {
+      // The executor creates a send record before calling Meta. Without one,
+      // no provider request was started, so this recipient is safe to requeue.
+      await CampaignRecipientModel.updateOne(
+        { _id: recipient._id, userId, status: "ACTIVE", updatedAt: { $lte: staleBefore } },
+        { $set: { status: "QUEUED", nextActionAt: new Date() } },
+      );
+      continue;
+    }
+
+    let finalSendStatus = send.status;
+    let reason = send.failureReason;
+    if (send.status === "SENDING" || send.status === "RESERVED") {
+      if (send.updatedAt && send.updatedAt > staleBefore) continue;
+      reason = "The campaign worker stopped while this message was being submitted. Delivery is unconfirmed; check WhatsApp before retrying.";
+      const recoveredSend = await CampaignSendModel.updateOne(
+        { _id: send._id, userId, status: send.status, updatedAt: { $lte: staleBefore } },
+        { $set: { status: "FAILED", failureReason: reason } },
+      );
+      if (!recoveredSend.modifiedCount) {
+        const latestSend = await CampaignSendModel.findOne({ _id: send._id, userId }).lean();
+        if (!latestSend) continue;
+        finalSendStatus = latestSend.status;
+        reason = latestSend.failureReason;
+      } else {
+        finalSendStatus = "FAILED";
+      }
+    }
+
+    const nextStatus =
+      finalSendStatus === "SENT" || finalSendStatus === "DELIVERED" || finalSendStatus === "READ"
+        ? "COMPLETED"
+        : finalSendStatus === "SKIPPED"
+          ? "SKIPPED"
+          : "FAILED";
+    const recipientUpdate = await CampaignRecipientModel.updateOne(
+      { _id: recipient._id, userId, status: "ACTIVE", updatedAt: { $lte: staleBefore } },
+      {
+        $set: {
+          status: nextStatus,
+          ...(nextStatus === "COMPLETED" ? { completedAt: new Date() } : {}),
+          ...(nextStatus === "FAILED" ? { lastError: reason || "Campaign send failed" } : {}),
+        },
+      },
+    );
+
+    if (recipientUpdate.modifiedCount && (nextStatus === "COMPLETED" || nextStatus === "FAILED")) {
+      await CampaignModel.updateOne(
+        { _id: recipient.campaignId, userId },
+        { $inc: { [`stats.${nextStatus === "COMPLETED" ? "sent" : "failed"}`]: 1 } },
+      );
+    }
+
+    if (recipientUpdate.modifiedCount) {
+      const remaining = await CampaignRecipientModel.exists({
+        campaignId: recipient.campaignId,
+        userId,
+        status: { $in: ["QUEUED", "ACTIVE", "WAITING"] },
+      });
+      if (!remaining) {
+        await CampaignModel.updateOne(
+          { _id: recipient.campaignId, userId, status: { $in: ["SENDING", "SCHEDULED"] } },
+          { $set: { status: "COMPLETED" } },
+        );
+      }
+    }
+  }
+}
+
+async function completeCampaignsWithNoOpenRecipients(userId: mongoose.Types.ObjectId) {
+  const campaigns = await CampaignModel.find({
+    userId,
+    status: "SENDING",
+    type: { $nin: ["DRIP", "TRIGGER"] },
+  }).select("_id").lean();
+
+  for (const campaign of campaigns) {
+    const openRecipient = await CampaignRecipientModel.exists({
+      userId,
+      campaignId: campaign._id,
+      status: { $in: ["QUEUED", "ACTIVE", "WAITING"] },
+    });
+    if (!openRecipient) {
+      await CampaignModel.updateOne(
+        { _id: campaign._id, userId, status: "SENDING" },
+        { $set: { status: "COMPLETED" } },
+      );
+    }
+  }
+}
+
+async function finishRecipientFromExistingSend(recipient: {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  campaignId: mongoose.Types.ObjectId;
+  contactId: mongoose.Types.ObjectId;
+  currentStepId?: string | null;
+}) {
+  const send = await CampaignSendModel.findOne({
+    userId: recipient.userId,
+    campaignId: recipient.campaignId,
+    contactId: recipient.contactId,
+    stepId: recipient.currentStepId ?? "initial",
+  }).lean();
+  if (!send) return;
+
+  const status =
+    send.status === "SENT" || send.status === "DELIVERED" || send.status === "READ"
+      ? "COMPLETED"
+      : send.status === "FAILED"
+        ? "FAILED"
+        : send.status === "SKIPPED"
+          ? "SKIPPED"
+          : null;
+  if (!status) return;
+
+  await CampaignRecipientModel.updateOne(
+    { _id: recipient._id, userId: recipient.userId, status: "ACTIVE" },
+    {
+      $set: {
+        status,
+        ...(status === "COMPLETED" ? { completedAt: new Date() } : {}),
+        ...(status === "FAILED" ? { lastError: send.failureReason || "Campaign send failed" } : {}),
+      },
+    },
+  );
 }
 
 /**
@@ -19,6 +166,8 @@ function sleep(milliseconds: number) {
  * instances from processing the same contact concurrently.
  */
 async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.ObjectId) {
+    await recoverStaleActiveRecipientsForTenant(userId);
+    await completeCampaignsWithNoOpenRecipients(userId);
     let lastSendStartedAt: number | undefined;
     for (;;) {
       const recipient = await CampaignRecipientModel.findOneAndUpdate(
@@ -76,6 +225,9 @@ async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.Obje
           contactId: recipient.contactId,
           stepId: recipient.currentStepId ?? "initial",
         });
+        if (result && "duplicate" in result && result.duplicate) {
+          await finishRecipientFromExistingSend(recipient);
+        }
         if (!("skipped" in result) && !("duplicate" in result) && !("deferred" in result)) {
           lastSendStartedAt = sendStartedAt;
         }
