@@ -600,6 +600,14 @@ export async function getMetaBillingInsights(
         ANALYTICS_GRAPH_BASE,
       );
       pricingPoints = pricing.data ?? [];
+      logger.info(
+        {
+          userId,
+          pricingRows: pricingPoints.length,
+          chargesAvailable: pricingPoints.some((point) => typeof point.cost === "number"),
+        },
+        "Loaded Meta WhatsApp pricing analytics",
+      );
     } catch (error) {
       logger.warn({ err: error, userId }, "Meta pricing analytics unavailable; returning messaging analytics without charges");
     }
@@ -684,7 +692,6 @@ export async function getMetaBillingInsights(
 
   const totalCharges = pricingPoints.reduce((total, point) => total + (point.cost ?? 0), 0);
   const currencies = [...new Set([
-    conversations.currency,
     ...pricingPoints.map((point) => point.currency),
   ].filter(Boolean))];
   const dailyMap = new Map<number, {
