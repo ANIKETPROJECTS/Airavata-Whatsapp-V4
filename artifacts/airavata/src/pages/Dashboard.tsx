@@ -5,11 +5,6 @@ import {
   CircleAlert, MessageCircle, MessageSquareReply, Send, Users, XCircle, Zap,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import {
-  getGetDailyMessagingUsageQueryKey,
-  useGetDailyMessagingUsage,
-  type DailyMessagingUsage,
-} from '@workspace/api-client-react';
 import { useAuth } from '@/context/AuthContext';
 import { useFacebookEmbeddedSignup } from '@/hooks/use-facebook-embedded-signup';
 import { toast } from 'sonner';
@@ -149,18 +144,6 @@ const formatMessagingTier = (tier: string) => {
   return tier;
 };
 const pct = (value: number, total: number) => total > 0 ? `${Math.round((value / total) * 100)}%` : '—';
-const formatUsageReset = (value: string, timezone: string) => {
-  try {
-    return new Intl.DateTimeFormat('en', {
-      timeZone: timezone,
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    }).format(new Date(value));
-  } catch {
-    return `midnight (${timezone})`;
-  }
-};
 const formatConversationTime = (value: string) => value
   ? new Date(value).toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   : '—';
@@ -407,22 +390,7 @@ export default function Dashboard() {
     (phone) => phone.status.trim().toUpperCase() === 'CONNECTED',
   ) ?? phoneData?.numbers?.[0];
   const isWhatsAppConnected = Boolean(user?.metaWabaConnected || facebookStatus?.connected || connectedPhone);
-  const {
-    data: dailyUsage,
-    isLoading: dailyUsageLoading,
-    isError: dailyUsageError,
-  } = useGetDailyMessagingUsage({
-    query: {
-      queryKey: getGetDailyMessagingUsageQueryKey(),
-      enabled: isWhatsAppConnected,
-      refetchInterval: 30_000,
-      retry: false,
-    },
-  });
   const contactTotal = contactsData?.total ?? 0;
-  const dailyUsageProgress = dailyUsage?.limitStatus === 'LIMITED' && dailyUsage.metaLimit
-    ? Math.min(100, (dailyUsage.usedUniqueContactsToday / dailyUsage.metaLimit) * 100)
-    : 0;
 
   const activeChats = conversations.filter(c => c.status.toLowerCase() === 'open').length;
   const customerReplies = conversations.reduce((sum, c) => sum + (c.unread ?? 0), 0);
@@ -776,70 +744,6 @@ export default function Dashboard() {
                   </table>
                 </div>
               </>
-            )}
-          </div>
-        </section>
-
-        <section>
-          <SectionHeading eyebrow="Account usage" title="Today's WhatsApp usage" />
-          <div className="rounded-none border border-gray-200 bg-white p-5 shadow-sm">
-            {dailyUsageLoading ? (
-              <div className="h-20 animate-pulse bg-gray-50" />
-            ) : dailyUsageError ? (
-              <p className="text-sm text-red-700">Unable to load today's WhatsApp usage.</p>
-            ) : dailyUsage ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-700">Unique contacts messaged today</p>
-                    <p className="mt-1 text-3xl font-bold tracking-tight text-black">
-                      {fmt(dailyUsage.usedUniqueContactsToday)}
-                      {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.metaLimit !== null
-                        ? <span className="ml-2 text-base font-medium text-gray-500">/ {fmt(dailyUsage.metaLimit)}</span>
-                        : null}
-                    </p>
-                  </div>
-                  <div className="text-sm text-gray-600">
-                    {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.safetyCap !== null ? (
-                      <span>Campaign safety pause at {fmt(dailyUsage.safetyCap)} contacts ({dailyUsage.safetyPercent}% of Meta limit)</span>
-                    ) : dailyUsage.limitStatus === 'UNLIMITED' ? (
-                      <span>WhatsApp messaging tier: Unlimited</span>
-                    ) : (
-                      <span>Meta messaging limit is currently unavailable</span>
-                    )}
-                  </div>
-                </div>
-                {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.metaLimit ? (
-                  <div
-                    role="progressbar"
-                    aria-label="Today's unique contacts compared with the Meta messaging limit"
-                    aria-valuemin={0}
-                    aria-valuemax={dailyUsage.metaLimit}
-                    aria-valuenow={Math.min(dailyUsage.usedUniqueContactsToday, dailyUsage.metaLimit)}
-                    className="h-2 overflow-hidden rounded-full bg-gray-100"
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all ${dailyUsage.remainingBeforePause === 0 ? 'bg-amber-500' : 'bg-green-500'}`}
-                      style={{ width: `${dailyUsageProgress}%` }}
-                    />
-                  </div>
-                ) : null}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-                  <span>
-                    {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.remainingBeforePause !== null
-                      ? `${fmt(dailyUsage.remainingBeforePause)} contacts until the safety pause`
-                      : 'Usage is counted by unique contacts with a sent, delivered, or read message'}
-                  </span>
-                  <span>Daily reset: {formatUsageReset(dailyUsage.resetAt, dailyUsage.timezone)} ({dailyUsage.timezone})</span>
-                </div>
-                {dailyUsage.remainingBeforePause === 0 ? (
-                  <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
-                    Campaign sends are paused at the safety cap and will resume after the daily reset.
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-600">Connect WhatsApp to view today's messaging usage.</p>
             )}
           </div>
         </section>

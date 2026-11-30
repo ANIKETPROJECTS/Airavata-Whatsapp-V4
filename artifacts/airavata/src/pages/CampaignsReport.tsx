@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import MetaInsightsPanel from '@/components/MetaInsightsPanel';
 import { useAuth } from '@/context/AuthContext';
+import type { DailyMessagingUsage } from '@workspace/api-client-react';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -68,6 +69,19 @@ interface Stats {
   campaignCount: number;
 }
 
+const formatUsageReset = (value: string, timezone: string) => {
+  try {
+    return new Intl.DateTimeFormat('en', {
+      timeZone: timezone,
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(new Date(value));
+  } catch {
+    return `midnight (${timezone})`;
+  }
+};
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function CampaignsReport() {
@@ -86,6 +100,17 @@ export default function CampaignsReport() {
     queryKey: ['campaigns-stats'],
     queryFn: () => api.get('/campaigns/stats/summary'),
     refetchInterval: 15_000,
+  });
+
+  const {
+    data: dailyUsage,
+    isLoading: dailyUsageLoading,
+    isError: dailyUsageError,
+  } = useQuery<DailyMessagingUsage>({
+    queryKey: ['daily-messaging-usage'],
+    queryFn: () => api.get<DailyMessagingUsage>('/messaging-usage/today'),
+    refetchInterval: 30_000,
+    retry: false,
   });
 
   const { data: campaignDetailData, isLoading: campaignDetailLoading } = useQuery<CampaignDetailResponse>({
@@ -112,6 +137,9 @@ export default function CampaignsReport() {
 
   const campaigns = data?.campaigns ?? [];
   const stats = statsData?.stats;
+  const dailyUsageProgress = dailyUsage?.limitStatus === 'LIMITED' && dailyUsage.metaLimit
+    ? Math.min(100, (dailyUsage.usedUniqueContactsToday / dailyUsage.metaLimit) * 100)
+    : 0;
 
   const avgDelivery =
     stats && stats.totalSent > 0
@@ -345,6 +373,70 @@ export default function CampaignsReport() {
           </div>
         </div>
       </div>
+
+      <section className="rounded-xl border bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-gray-900">Today’s WhatsApp usage</h2>
+            <p className="text-sm text-gray-500">Unique contacts messaged today</p>
+          </div>
+          {dailyUsageLoading ? (
+            <Loader2 className="h-5 w-5 animate-spin text-gray-400" aria-label="Loading usage" />
+          ) : dailyUsageError ? (
+            <p className="text-sm text-red-700">Unable to load today’s WhatsApp usage.</p>
+          ) : dailyUsage ? (
+            <div className="text-right">
+              <p className="text-3xl font-bold tracking-tight text-gray-900">
+                {dailyUsage.usedUniqueContactsToday.toLocaleString()}
+                {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.metaLimit !== null
+                  ? <span className="ml-2 text-base font-medium text-gray-500">/ {dailyUsage.metaLimit.toLocaleString()}</span>
+                  : null}
+              </p>
+              <p className="text-sm text-gray-600">
+                {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.safetyCap !== null
+                  ? `Campaign safety pause at ${dailyUsage.safetyCap.toLocaleString()} contacts (${dailyUsage.safetyPercent}% of Meta limit)`
+                  : dailyUsage.limitStatus === 'UNLIMITED'
+                    ? 'WhatsApp messaging tier: Unlimited'
+                    : 'Meta messaging limit is currently unavailable'}
+              </p>
+            </div>
+          ) : null}
+        </div>
+
+        {dailyUsage && dailyUsage.limitStatus === 'LIMITED' && dailyUsage.metaLimit ? (
+          <div
+            role="progressbar"
+            aria-label="Today’s unique contacts compared with the Meta messaging limit"
+            aria-valuemin={0}
+            aria-valuemax={dailyUsage.metaLimit}
+            aria-valuenow={Math.min(dailyUsage.usedUniqueContactsToday, dailyUsage.metaLimit)}
+            className="h-2 overflow-hidden rounded-full bg-gray-100"
+          >
+            <div
+              className={`h-full rounded-full transition-all ${dailyUsage.remainingBeforePause === 0 ? 'bg-amber-500' : 'bg-green-500'}`}
+              style={{ width: `${dailyUsageProgress}%` }}
+            />
+          </div>
+        ) : null}
+
+        {dailyUsage ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+              <span>
+                {dailyUsage.limitStatus === 'LIMITED' && dailyUsage.remainingBeforePause !== null
+                  ? `${dailyUsage.remainingBeforePause.toLocaleString()} contacts until the safety pause`
+                  : 'Usage counts unique contacts with a sent, delivered, or read message'}
+              </span>
+              <span>Daily reset: {formatUsageReset(dailyUsage.resetAt, dailyUsage.timezone)} ({dailyUsage.timezone})</span>
+            </div>
+            {dailyUsage.remainingBeforePause === 0 ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+                Campaign sends are paused at the safety cap and will resume after the daily reset.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </section>
 
       {/* Main Table */}
       <div className="bg-white rounded-xl border overflow-hidden">
