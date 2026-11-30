@@ -39,7 +39,7 @@ export default function MetaInsightsPanel() {
   const insights = insightsQuery.data?.insights;
 
   return (
-    <section className="space-y-4">
+    <section className="w-full min-w-0 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
           <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-black">Meta Partner Insights</p>

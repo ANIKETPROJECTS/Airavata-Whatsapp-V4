@@ -507,8 +507,9 @@ router.get("/campaigns/deep-analytics", authenticate, async (req: AuthRequest, r
       .map((id) => new mongoose.Types.ObjectId(id));
     const contactIds = [...new Set(sends.map((send) => String(send.contactId)))]
       .map((id) => new mongoose.Types.ObjectId(id));
-    const templateIds = [...new Set(sends.map((send) => send.templateId ? String(send.templateId) : ""))
-      .filter(Boolean)]
+    const templateIds = [...new Set(
+      sends.map((send) => send.templateId ? String(send.templateId) : "").filter(Boolean),
+    )]
       .map((id) => new mongoose.Types.ObjectId(id));
 
     const [campaigns, contacts, templates, inboundMessages] = await Promise.all([
