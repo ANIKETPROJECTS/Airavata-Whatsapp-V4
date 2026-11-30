@@ -181,8 +181,10 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
 
   const hasMessaging = insights.sent > 0 || insights.delivered > 0 || insights.received > 0;
   const recommendations = [
-    insights.sent > insights.delivered
-      ? 'The account-level sent total exceeds delivered. Review delivery outcomes in campaign-level reports or message records to identify any operational follow-up.'
+    insights.sent !== insights.delivered
+      ? insights.sent > insights.delivered
+        ? `Meta reported ${formatNumber(insights.sent)} sent and ${formatNumber(insights.delivered)} delivered for this date range (${formatNumber(insights.sent - insights.delivered)} fewer delivered; ${deliveryRate?.toFixed(1)}%). These are account-level totals, not matched per-message statuses.`
+        : `Meta reported ${formatNumber(insights.delivered)} delivered and ${formatNumber(insights.sent)} sent for this date range. Account-level totals can differ when delivery updates fall outside the selected period.`
       : null,
     showPricing && !insights.chargesAvailable
       ? insights.chargesUnavailableReason || 'Meta did not provide charge data for this period. Use Meta billing or invoice records for cost reconciliation.'
@@ -414,8 +416,8 @@ export function MetaCampaignAnalyticsReport({ insights, showPricing }: MetaCampa
       {recommendations.length > 0 && (
         <section aria-labelledby="meta-recommendations-title" className="border border-[#e4e2d5] bg-[#fbfaf5]">
           <div className="border-b border-[#e9e6d9] px-5 py-4 sm:px-6">
-            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-gray-700">Follow-up</p>
-            <h3 id="meta-recommendations-title" className="mt-1 text-base font-semibold tracking-tight text-black">Worth reviewing</h3>
+            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-gray-700">Account notes</p>
+            <h3 id="meta-recommendations-title" className="mt-1 text-base font-semibold tracking-tight text-black">Reporting notes</h3>
           </div>
           <ul className="divide-y divide-[#eeecdf]">
             {recommendations.map((recommendation) => (

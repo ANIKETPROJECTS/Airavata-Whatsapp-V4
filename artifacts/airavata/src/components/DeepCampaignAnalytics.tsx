@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
+import { Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { api } from '@/lib/api';
-import { useAuth } from '@/context/AuthContext';
 
 type RangeDays = 7 | 30;
 
@@ -34,36 +33,14 @@ interface AnalyticsResponse {
   rangeDays: number;
   start: string;
   end: string;
-  invoice: { status: string; message: string; billingHubUrl: string };
   campaigns: CampaignAnalytics[];
 }
 
-interface MetaInsights {
-  totalCharges?: number;
-  currency?: string | null;
-  chargesAvailable?: boolean;
-  chargesUnavailableReason?: string | null;
-  creditLine?: {
-    balance: number;
-    available: number;
-    maximum: number | null;
-    currency: string | null;
-  } | null;
-}
-
-const money = (amount: number, currency?: string | null) =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD' }).format(amount);
-const chargeLabel = (amount: number, currency?: string | null) =>
-  currency ? money(amount, currency) : `${amount.toLocaleString()} (currency not reported)`;
-
 export default function DeepCampaignAnalytics() {
-  const { user } = useAuth();
   const [, navigate] = useLocation();
   const [range, setRange] = useState<RangeDays>(30);
   const [campaignId, setCampaignId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const metaVisible = Boolean(user?.metaWabaConnected || user?.billingMode === 'meta_direct' || user?.isProtectedMasterAdmin);
-
   const analyticsQuery = useQuery<AnalyticsResponse>({
     queryKey: ['campaign-deep-analytics', range],
     queryFn: () => api.get(`/campaigns/deep-analytics?range=${range}`),
@@ -71,14 +48,6 @@ export default function DeepCampaignAnalytics() {
     refetchOnWindowFocus: true,
     refetchOnMount: 'always',
   });
-  const metaQuery = useQuery<{ insights: MetaInsights }>({
-    queryKey: ['meta-billing-insights-v2', range],
-    queryFn: () => api.get(`/meta/billing-insights?range=${range}`),
-    enabled: metaVisible,
-    staleTime: 0,
-    refetchOnMount: 'always',
-  });
-
   const campaigns = analyticsQuery.data?.campaigns ?? [];
   const selectedCampaign = useMemo(
     () => campaigns.find((campaign) => campaign.id === campaignId) ?? campaigns[0] ?? null,
@@ -87,8 +56,6 @@ export default function DeepCampaignAnalytics() {
   const responders = selectedCampaign?.responders ?? [];
   const selectable = responders.filter((responder) => responder.retargetable);
   const picked = selectedIds.filter((id) => selectable.some((responder) => responder.contactId === id));
-  const meta = metaQuery.data?.insights;
-
   const toggleResponder = (id: string) => {
     setSelectedIds((current) => current.includes(id)
       ? current.filter((contactId) => contactId !== id)
@@ -114,51 +81,6 @@ export default function DeepCampaignAnalytics() {
             <option value={30}>Last 30 days</option>
           </select>
         </label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <section className="rounded-xl border bg-white p-5">
-          <p className="text-sm font-medium text-gray-600">Meta WhatsApp charges</p>
-          {metaQuery.isLoading ? <Loader2 className="mt-3 h-5 w-5 animate-spin text-gray-500" /> :
-            meta?.chargesAvailable ? (
-              <p className="mt-2 text-2xl font-bold text-gray-900">{chargeLabel(meta.totalCharges ?? 0, meta.currency)}</p>
-            ) : (
-              <p className="mt-2 text-sm text-gray-700">
-                {meta?.chargesUnavailableReason ?? 'Charge details are not available for this account or period.'}
-              </p>
-            )}
-          <p className="mt-2 text-xs text-gray-500">
-            {meta?.chargesAvailable
-              ? 'Meta reports these charges at the WhatsApp account level, not by campaign.'
-              : 'Campaign charges are not estimated when Meta does not return a cost amount.'}
-          </p>
-        </section>
-        <section className="rounded-xl border bg-white p-5">
-          <p className="text-sm font-medium text-gray-600">Meta credit balance</p>
-          {metaQuery.isLoading ? (
-            <Loader2 className="mt-3 h-5 w-5 animate-spin text-gray-500" />
-          ) : meta?.creditLine ? (
-            <>
-              <p className="mt-2 text-xl font-bold text-gray-900">
-                {chargeLabel(meta.creditLine.available, meta.creditLine.currency)} available
-              </p>
-              <p className="mt-1 text-xs text-gray-600">
-                {chargeLabel(meta.creditLine.balance, meta.creditLine.currency)} used
-                {meta.creditLine.maximum !== null
-                  ? ` of ${chargeLabel(meta.creditLine.maximum, meta.creditLine.currency)}`
-                  : ''}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="mt-2 text-lg font-bold text-gray-900">No credit line returned</p>
-              <p className="mt-1 text-xs text-gray-600">Meta does not provide prepaid wallet funds or invoice payment status in pricing analytics.</p>
-            </>
-          )}
-          <a className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:underline" href={analyticsQuery.data?.invoice.billingHubUrl ?? 'https://business.facebook.com/billing_hub/accounts/'} target="_blank" rel="noreferrer">
-            View Meta Billing Hub <ArrowUpRight className="h-4 w-4" />
-          </a>
-        </section>
       </div>
 
       <section className="overflow-hidden rounded-xl border bg-white">

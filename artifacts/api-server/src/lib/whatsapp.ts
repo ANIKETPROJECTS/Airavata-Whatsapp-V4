@@ -588,16 +588,13 @@ export async function getMetaBillingInsights(
   let pricingPoints: PricingPoint[] = [];
   let chargesUnavailableReason: string | null = null;
   if (includePricing) {
-    const pricingParams = (metricType: "VOLUME" | "COST") => new URLSearchParams({
-        start: String(start),
-        end: String(end),
-        granularity: "DAILY",
-        dimensions: "PRICING_CATEGORY,PRICING_TYPE,COUNTRY",
-        metric_types: metricType,
-      });
+    const pricingFields = (metricType: "VOLUME" | "COST") =>
+      `pricing_analytics.start(${start}).end(${end}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY).metric_types(${metricType})`;
     const requestPricing = async (metricType: "VOLUME" | "COST") =>
-      graphFetchWithCreds<{ data?: PricingPoint[] }>(
-        `/${wabaPath}/pricing_analytics?${pricingParams(metricType).toString()}`,
+      graphFetchWithCreds<{
+        pricing_analytics?: { data?: Array<{ data_points?: PricingPoint[] }> };
+      }>(
+        `/${wabaPath}?${new URLSearchParams({ fields: pricingFields(metricType) }).toString()}`,
         credentials.accessToken,
         {},
         ANALYTICS_GRAPH_BASE,
@@ -607,6 +604,9 @@ export async function getMetaBillingInsights(
       requestPricing("COST"),
     ]);
     const rowsByKey = new Map<string, PricingPoint>();
+    const pointsFrom = (response: {
+      pricing_analytics?: { data?: Array<{ data_points?: PricingPoint[] }> };
+    }) => response.pricing_analytics?.data?.flatMap((item) => item.data_points ?? []) ?? [];
     const pointKey = (point: PricingPoint) => [
       point.start ?? "",
       point.end ?? "",
@@ -615,14 +615,14 @@ export async function getMetaBillingInsights(
       point.pricing_type ?? "",
     ].join(":");
     if (volumeResult.status === "fulfilled") {
-      for (const point of volumeResult.value.data ?? []) {
+      for (const point of pointsFrom(volumeResult.value)) {
         rowsByKey.set(pointKey(point), point);
       }
     } else {
       logger.warn({ err: volumeResult.reason, userId }, "Meta pricing volumes unavailable");
     }
     if (costResult.status === "fulfilled") {
-      for (const point of costResult.value.data ?? []) {
+      for (const point of pointsFrom(costResult.value)) {
         const key = pointKey(point);
         const existing = rowsByKey.get(key);
         rowsByKey.set(key, {

@@ -341,8 +341,6 @@ export default function CampaignsReport() {
           <TabsTrigger value="deep-analytics" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Deep Analytics</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="campaigns-report-overview mt-0 space-y-6">
-      <MetaInsightsPanel />
-
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border flex items-center gap-4">
@@ -382,6 +380,40 @@ export default function CampaignsReport() {
           </div>
         </div>
       </div>
+
+      <section aria-labelledby="meta-rate-card-title" className="rounded-xl border bg-white p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 id="meta-rate-card-title" className="text-lg font-bold text-gray-900">Meta message rates</h2>
+            <p className="text-sm text-gray-500">India rate card · INR per delivered message · effective Oct 1, 2026</p>
+          </div>
+          <a
+            href="https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs font-semibold text-[#278c2b] underline underline-offset-2"
+          >
+            Meta rate source
+          </a>
+        </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {[
+            ['Utility', '₹0.115'],
+            ['Marketing', '₹0.8631'],
+            ['Authentication', '₹0.115'],
+            ['Authentication international', '₹2.4971'],
+          ].map(([category, rate]) => (
+            <div key={category} className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+              <p className="text-xs font-medium text-gray-500">{category}</p>
+              <p className="mt-1 text-xl font-bold tabular-nums text-gray-900">{rate}</p>
+              <p className="text-[11px] text-gray-500">per delivered message</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs leading-5 text-gray-500">
+          These are Meta’s published India list rates, not your BSP invoice. The recipient’s market and eligibility for free message windows can change the amount; eligible free messages are ₹0.
+        </p>
+      </section>
 
       <section className="rounded-xl border bg-white p-5 space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -755,7 +787,8 @@ export default function CampaignsReport() {
         </div>
       )}
         </TabsContent>
-        <TabsContent value="deep-analytics" className="campaigns-report-deep mt-0">
+        <TabsContent value="deep-analytics" className="campaigns-report-deep mt-0 space-y-6">
+          <MetaInsightsPanel />
           <DeepCampaignAnalytics />
         </TabsContent>
       </Tabs>

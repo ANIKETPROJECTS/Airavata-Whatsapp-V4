@@ -122,7 +122,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <SidebarContext.Provider value={{ collapsed }}>
-      <div className="fixed inset-0 flex bg-gray-50 text-slate-900 overflow-hidden">
+      <div className="airavata-shell fixed inset-0 flex bg-gray-50 text-slate-900 overflow-hidden">
 
         {/* Sidebar */}
         <aside
