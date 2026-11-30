@@ -122,7 +122,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <SidebarContext.Provider value={{ collapsed }}>
-      <div className="flex h-screen bg-gray-50 text-slate-900 overflow-hidden">
+      <div className="fixed inset-0 flex bg-gray-50 text-slate-900 overflow-hidden">
 
         {/* Sidebar */}
         <aside
@@ -335,7 +335,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </header>
 
           {/* Page content — pages manage their own overflow */}
-          <div className="airavata-page-content flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-auto">
+          <div className="airavata-page-content flex-1 flex flex-col min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
             {children}
           </div>
         </main>
