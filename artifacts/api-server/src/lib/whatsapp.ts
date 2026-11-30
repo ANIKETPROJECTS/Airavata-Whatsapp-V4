@@ -522,14 +522,15 @@ export interface MetaBillingInsights {
 }
 
 /**
- * Fetch Meta Partner Insights-style messaging and conversation billing data.
- * This is intentionally separate from the general dashboard totals because it
- * is only available to tenants explicitly marked as Meta-direct billed.
+ * Fetch account-level messaging analytics for a connected tenant WABA.
+ * Pricing analytics are optional and should only be requested for tenants
+ * entitled to see Meta-direct billing details.
  */
 export async function getMetaBillingInsights(
   userId: string,
   rangeDays: 7 | 30,
   now = Date.now(),
+  includePricing = true,
 ): Promise<MetaBillingInsights> {
   const credentials = await getCredentials(userId, { allowEnvFallback: false });
   if (!credentials.wabaId) {
@@ -540,7 +541,7 @@ export async function getMetaBillingInsights(
   const start = Math.floor((now - rangeDays * 24 * 60 * 60 * 1000) / 1000);
   const wabaPath = encodeURIComponent(credentials.wabaId);
 
-  const [messaging, inboundMessaging, conversations] = await Promise.all([
+  const [messaging, inboundMessaging] = await Promise.all([
     graphFetchWithCreds<{
       analytics?: {
         data_points?: Array<{ start?: number; end?: number; sent?: number; delivered?: number; received?: number }>;
@@ -565,39 +566,35 @@ export async function getMetaBillingInsights(
       {},
       ANALYTICS_GRAPH_BASE,
     ),
-    graphFetchWithCreds<{
-      currency?: string;
-      pricing_analytics?: {
-        data_points?: Array<{
-          start?: number;
-          end?: number;
-          volume?: number;
-          cost?: number;
-          pricing_category?: string;
-          pricing_type?: string;
-          currency?: string;
-        }>;
-        data?: Array<{
-          data_points?: Array<{
-            start?: number;
-            end?: number;
-            volume?: number;
-            cost?: number;
-            pricing_category?: string;
-            pricing_type?: string;
-            currency?: string;
-          }>;
-        }>;
-      };
-    }>(
-      `/${wabaPath}?${new URLSearchParams({
-        fields: `currency,pricing_analytics.start(${start}).end(${end}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY)`,
-      }).toString()}`,
-      credentials.accessToken,
-      {},
-      ANALYTICS_GRAPH_BASE,
-    ),
   ]);
+
+  type PricingPoint = {
+    start?: number;
+    end?: number;
+    volume?: number;
+    cost?: number;
+    pricing_category?: string;
+    pricing_type?: string;
+    currency?: string;
+  };
+  let conversations: {
+    currency?: string;
+    pricing_analytics?: { data_points?: PricingPoint[]; data?: Array<{ data_points?: PricingPoint[] }> };
+  } = {};
+  if (includePricing) {
+    try {
+      conversations = await graphFetchWithCreds<typeof conversations>(
+        `/${wabaPath}?${new URLSearchParams({
+          fields: `currency,pricing_analytics.start(${start}).end(${end}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY)`,
+        }).toString()}`,
+        credentials.accessToken,
+        {},
+        ANALYTICS_GRAPH_BASE,
+      );
+    } catch (error) {
+      logger.warn({ err: error, userId }, "Meta pricing analytics unavailable; returning messaging analytics without charges");
+    }
+  }
 
   const messagingPoints = messaging.analytics?.data_points ?? [];
   const pricingAnalytics = conversations.pricing_analytics;
@@ -709,7 +706,8 @@ export async function getMetaMessagingAnalytics(
   now = Date.now(),
 ): Promise<MetaMessagingAnalytics> {
   const credentials = await getCredentials(userId, { allowEnvFallback: false });
-  if (!credentials.wabaId) {
+  const wabaId = credentials.wabaId;
+  if (!wabaId) {
     throw new Error("Stored WhatsApp credentials are missing a WABA ID");
   }
 
@@ -740,7 +738,7 @@ export async function getMetaMessagingAnalytics(
             }>;
           };
         }>(
-          `/${encodeURIComponent(credentials.wabaId)}?${params.toString()}`,
+          `/${encodeURIComponent(wabaId)}?${params.toString()}`,
           credentials.accessToken,
           {},
           ANALYTICS_GRAPH_BASE,
