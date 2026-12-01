@@ -1194,36 +1194,6 @@ export default function Chatbot() {
     onError: () => toast.error('Could not create the FAQ bot. Check whether a flow with this name already exists.'),
   });
 
-  const bharatDemoMutation = useMutation({
-    mutationFn: () => api.post<{ flow: ChatbotFlow }>('/chatbot/flows/bharat-botanics-demo', {}).then(result => result.flow),
-    onSuccess: flow => {
-      qc.invalidateQueries({ queryKey: ['chatbot-flows'] });
-      qc.setQueryData(['chatbot-flow', flow.id], flow);
-      setActiveFlowId(flow.id);
-      toast.success('Bharat Botanics demo created as a draft. Review it and publish when ready.');
-    },
-    onError: error => toast.error(error instanceof Error ? error.message : 'Could not create the Bharat Botanics demo.'),
-  });
-
-  const connectBharatFormMutation = useMutation({
-    mutationFn: (flowId: string) => api.post<{
-      flow: ChatbotFlow;
-      whatsappFlow: { id: string; name: string; status: string };
-    }>(`/chatbot/flows/${encodeURIComponent(flowId)}/connect-bharat-form`),
-    onSuccess: result => {
-      qc.setQueryData(['chatbot-flow', result.flow.id], result.flow);
-      qc.invalidateQueries({ queryKey: ['chatbot-flows'] });
-      qc.invalidateQueries({ queryKey: ['flows'] });
-      toast.success(
-        result.whatsappFlow.status === 'PUBLISHED'
-          ? 'Connected the existing WhatsApp form. The chatbot remains a draft.'
-          : 'Created and connected the WhatsApp form as a draft. Review it in WhatsApp Flows before publishing.',
-        { duration: 7000 },
-      );
-    },
-    onError: error => toast.error(error instanceof Error ? error.message : 'Could not create and connect the WhatsApp form.'),
-  });
-
   const deleteMutation = useMutation({
     mutationFn: deleteFlow,
     onSuccess: (_, id) => {
@@ -1319,14 +1289,12 @@ export default function Chatbot() {
         <ChatbotFlowLibrary
           flows={flows}
           isStatusUpdating={statusMutation.isPending}
-          isSaving={createMutation.isPending || detailsMutation.isPending || bharatDemoMutation.isPending || connectBharatFormMutation.isPending}
+          isSaving={createMutation.isPending || detailsMutation.isPending}
           onCreate={async details => { await createMutation.mutateAsync(details); }}
           onUpdateDetails={async (id, details) => { await detailsMutation.mutateAsync({ id, details }); }}
           onOpen={setActiveFlowId}
           onActivity={id => setLocation(`/chatbot/${encodeURIComponent(id)}/activity`)}
           onQuickSetup={() => setShowQuickFAQ(true)}
-          onCreateBharatDemo={() => bharatDemoMutation.mutate()}
-          onConnectBharatForm={id => connectBharatFormMutation.mutate(id)}
           onStatusChange={(id, status) => statusMutation.mutate({ id, status })}
           onDelete={id => deleteMutation.mutate(id)}
         />

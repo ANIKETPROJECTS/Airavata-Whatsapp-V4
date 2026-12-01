@@ -204,8 +204,6 @@ export default function ChatbotFlowLibrary({
   onOpen,
   onActivity,
   onQuickSetup,
-  onCreateBharatDemo,
-  onConnectBharatForm,
   onStatusChange,
   onDelete,
 }: {
@@ -217,8 +215,6 @@ export default function ChatbotFlowLibrary({
   onOpen: (id: string) => void;
   onActivity: (id: string) => void;
   onQuickSetup: () => void;
-  onCreateBharatDemo: () => void;
-  onConnectBharatForm: (flowId: string) => void;
   onStatusChange: (id: string, status: 'DRAFT' | 'PUBLISHED') => void;
   onDelete: (id: string) => void;
 }) {
@@ -299,33 +295,6 @@ export default function ChatbotFlowLibrary({
               <span className="hidden sm:inline">Quick FAQ setup</span>
               <span className="sm:hidden">FAQ</span>
             </button>
-            <button
-              type="button"
-              onClick={onCreateBharatDemo}
-              disabled={isSaving}
-              data-testid="button-create-bharat-botanics-demo"
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-emerald-700 bg-emerald-700 px-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:opacity-50 sm:px-3"
-            >
-              <Workflow className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Bharat Botanics demo</span>
-              <span className="sm:hidden">Demo</span>
-            </button>
-            {flows.find(flow => flow.name === 'Bharat Botanics Chatbot') && (
-              <button
-                type="button"
-                onClick={() => {
-                  const flow = flows.find(item => item.name === 'Bharat Botanics Chatbot');
-                  if (flow) onConnectBharatForm(flow.id);
-                }}
-                disabled={isSaving}
-                data-testid="button-connect-bharat-botanics-form"
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-gray-300 bg-white px-2.5 text-sm font-medium text-gray-700 transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:opacity-50 sm:px-3"
-              >
-                <Workflow className="h-4 w-4 shrink-0 text-primary" />
-                <span className="hidden sm:inline">Create &amp; connect form</span>
-                <span className="sm:hidden">Form</span>
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setDrawer({ mode: 'create' })}
