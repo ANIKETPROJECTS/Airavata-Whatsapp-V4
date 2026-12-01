@@ -112,7 +112,16 @@ async function repairBharatBotanicsInterestBranches(
     if (node.type !== "ctaButton") continue;
     const buttons = node.data["buttons"] as Array<{ id?: string }> | undefined;
     if (!buttons?.some((button) => button.id === "interested")) continue;
-    if (edges.some((edge) => edge.source === node.id && edge.sourceHandle === "interested")) continue;
+    const existingEdge = edges.find(
+      (edge) => edge.source === node.id && edge.sourceHandle === "interested",
+    );
+    if (existingEdge) {
+      if (existingEdge.target !== "whatsapp-order-form") {
+        existingEdge.target = "whatsapp-order-form";
+        changed = true;
+      }
+      continue;
+    }
     edges.push({
       id: `${node.id}-interested-form`,
       source: node.id,
@@ -134,6 +143,20 @@ async function repairBharatBotanicsInterestBranches(
   } catch (error) {
     logger.error({ flowId: String(flow._id), error: String(error) }, "Could not persist Bharat Botanics route repair");
   }
+}
+
+export async function repairBharatBotanicsInterestBranchesForUser(
+  userId: mongoose.Types.ObjectId,
+  flowId?: string,
+): Promise<void> {
+  const query: Record<string, unknown> = {
+    userId,
+    name: "Bharat Botanics Chatbot",
+    status: "PUBLISHED",
+  };
+  if (flowId) query["_id"] = new mongoose.Types.ObjectId(flowId);
+  const flow = await ChatbotFlowModel.findOne(query).lean() as ChatbotFlow | null;
+  if (flow) await repairBharatBotanicsInterestBranches(flow, userId);
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
 import { getChatbotExecutionStats, mergeChatbotExecutionStats } from "../lib/chatbotExecutionStats";
+import { repairBharatBotanicsInterestBranchesForUser } from "../lib/chatbotEngine";
 
 const router = Router();
 
@@ -16,6 +17,7 @@ const router = Router();
 router.get("/chatbot/flows", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    await repairBharatBotanicsInterestBranchesForUser(userId);
     const flows = await ChatbotFlowModel.find({ userId: req.user!.userId })
       .select("-nodes -edges -history -logs")
       .sort({ updatedAt: -1 })
@@ -331,8 +333,14 @@ router.post("/chatbot/flows/quick-faq", authenticate, async (req: AuthRequest, r
 // ── GET /api/chatbot/flows/:id ───────────────────────────────────────────────
 router.get("/chatbot/flows/:id", authenticate, async (req: AuthRequest, res) => {
   try {
+    const flowIdParam = req.params["id"];
+    const flowId = Array.isArray(flowIdParam) ? flowIdParam[0] : flowIdParam;
+    await repairBharatBotanicsInterestBranchesForUser(
+      new mongoose.Types.ObjectId(req.user!.userId),
+      flowId,
+    );
     const flow = await ChatbotFlowModel.findOne({
-      _id: new mongoose.Types.ObjectId(req.params["id"]),
+      _id: new mongoose.Types.ObjectId(flowId),
       userId: req.user!.userId,
     }).select("-logs").lean();
     if (!flow) return res.status(404).json({ error: "Flow not found" });
