@@ -97,6 +97,45 @@ export interface IncomingContext {
   sourceMessageId?: string;
 }
 
+async function repairBharatBotanicsInterestBranches(
+  flow: ChatbotFlow,
+  userId: mongoose.Types.ObjectId,
+): Promise<void> {
+  if (
+    flow.name !== "Bharat Botanics Chatbot" ||
+    !flow.nodes.some((node) => node.id === "whatsapp-order-form" && node.type === "flowReply")
+  ) return;
+
+  const edges = [...flow.edges];
+  let changed = false;
+  for (const node of flow.nodes) {
+    if (node.type !== "ctaButton") continue;
+    const buttons = node.data["buttons"] as Array<{ id?: string }> | undefined;
+    if (!buttons?.some((button) => button.id === "interested")) continue;
+    if (edges.some((edge) => edge.source === node.id && edge.sourceHandle === "interested")) continue;
+    edges.push({
+      id: `${node.id}-interested-form`,
+      source: node.id,
+      sourceHandle: "interested",
+      target: "whatsapp-order-form",
+    });
+    changed = true;
+  }
+  if (!changed) return;
+
+  flow.edges = edges;
+  try {
+    await ChatbotFlowModel.updateOne(
+      { _id: flow._id, userId, status: "PUBLISHED" },
+      { $set: { edges }, $inc: { version: 1 } },
+      { timestamps: false },
+    );
+    logger.warn({ flowId: String(flow._id) }, "Repaired missing Bharat Botanics interested-button routes");
+  } catch (error) {
+    logger.error({ flowId: String(flow._id), error: String(error) }, "Could not persist Bharat Botanics route repair");
+  }
+}
+
 // ── Constants ──────────────────────────────────────────────────────────────────
 
 /** Hard cap on sequential node executions per message to prevent infinite loops */
@@ -183,6 +222,7 @@ export async function runChatbotEngine(
     }).lean() as ChatbotFlow | null;
 
     if (flow) {
+      await repairBharatBotanicsInterestBranches(flow, userId);
       if (ctx.interactiveReplyId) {
         const replyVariables = { ...(session.variables ?? {}) };
         // Imported flows use the visible reply text in conditions and
@@ -289,6 +329,9 @@ export async function runChatbotEngine(
   // ── Find a matching trigger in all published flows ────────────────────────
   const publishedFlows = await ChatbotFlowModel.find({ userId, status: "PUBLISHED" }).lean() as ChatbotFlow[];
   if (!publishedFlows.length) return;
+  for (const flow of publishedFlows) {
+    await repairBharatBotanicsInterestBranches(flow, userId);
+  }
 
   // Priority 1 — keyword triggers (specific beats generic)
   const kwMatch = findKeywordTriggerInFlows(publishedFlows, ctx.text);

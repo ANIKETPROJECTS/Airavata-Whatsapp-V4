@@ -205,8 +205,8 @@ router.post("/chatbot/flows/:id/connect-bharat-form", authenticate, async (req: 
     const questionNodeIds = new Set(["customer-name", "size", "delivery-address", "postal-code"]);
     const edges = chatbot.edges
       .map((edge) => edge.toObject() as Record<string, unknown> & { id: string; source: string; target: string; sourceHandle?: string | null })
-      .filter((edge) => !questionNodeIds.has(edge.source) && !questionNodeIds.has(edge.target))
-      .map((edge) => edge.target === "customer-name" ? { ...edge, target: "whatsapp-order-form" } : edge);
+      .map((edge) => edge.target === "customer-name" ? { ...edge, target: "whatsapp-order-form" } : edge)
+      .filter((edge) => !questionNodeIds.has(edge.source) && !questionNodeIds.has(edge.target));
     if (!edges.some((edge) => edge.source === "whatsapp-order-form" && edge.target === "confirmation")) {
       edges.push({ id: "whatsapp-form-confirmation", source: "whatsapp-order-form", target: "confirmation" });
     }
