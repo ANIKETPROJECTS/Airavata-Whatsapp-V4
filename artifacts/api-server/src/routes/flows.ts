@@ -845,6 +845,31 @@ router.post("/flows/:id/send", authenticate, async (req: AuthRequest, res) => {
 
 // ── GET /api/flows/:id/responses ─────────────────────────────────────────────
 
+function hasCompleteFlowResponse(
+  flowData: unknown,
+  requiredFieldNames: string[],
+): boolean {
+  if (!flowData || typeof flowData !== "object" || Array.isArray(flowData)) return false;
+  const payload = flowData as Record<string, unknown>;
+  const nested = payload["data"];
+  const answers =
+    nested && typeof nested === "object" && !Array.isArray(nested)
+      ? nested as Record<string, unknown>
+      : payload;
+  if (requiredFieldNames.length === 0) {
+    return Object.entries(answers).some(([key, value]) =>
+      !["flow_token", "version", "source", "screen", "data"].includes(key) &&
+      value !== undefined &&
+      value !== null &&
+      String(value).trim() !== "",
+    );
+  }
+  return requiredFieldNames.every((fieldName) => {
+    const value = answers[fieldName] ?? payload[fieldName];
+    return value !== undefined && value !== null && String(value).trim() !== "";
+  });
+}
+
 router.get("/flows/:id/responses", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
@@ -868,8 +893,19 @@ router.get("/flows/:id/responses", authenticate, async (req: AuthRequest, res) =
       ],
     }).sort({ createdAt: -1 }).lean();
 
+    const requiredFieldNames = (flow.screens as Array<{
+      components?: Array<{ name?: string; required?: boolean }>;
+    }>).flatMap((screen) =>
+      (screen.components ?? [])
+        .filter((component) => component.required && component.name)
+        .map((component) => component.name!),
+    );
+    const completedSubmissions = messages.filter((message) =>
+      hasCompleteFlowResponse(message.flowData, requiredFieldNames),
+    );
+
     const shaped = await Promise.all(
-      messages.map(async (m) => {
+      completedSubmissions.map(async (m) => {
         const contact = await ContactModel.findById(m.contactId).lean();
         return {
           id: String(m._id),
