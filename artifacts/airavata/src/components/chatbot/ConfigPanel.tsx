@@ -673,9 +673,10 @@ function FlowReplyConfig({ data, update }: { data: Record<string, unknown>; upda
     queryKey: ['whatsapp-flows-for-chatbot'],
     queryFn: () => api.get<{ flows: Array<{ id: string; name: string; status: string; metaFlowId?: string }> }>('/flows'),
   });
-  const publishedFlows = (flowResponse?.flows ?? []).filter(
-    flow => flow.status === 'PUBLISHED' && flow.metaFlowId,
+  const selectableFlows = (flowResponse?.flows ?? []).filter(
+    flow => flow.status !== 'DEPRECATED',
   );
+  const selectedFlow = selectableFlows.find(flow => flow.id === data.flowId);
 
   return (
     <>
@@ -688,22 +689,30 @@ function FlowReplyConfig({ data, update }: { data: Record<string, unknown>; upda
             disabled={isLoading}
           >
             <option value="">{isLoading ? 'Loading flows…' : 'Select a published Flow…'}</option>
-            {publishedFlows.map(flow => (
-              <option key={flow.id} value={flow.id}>{flow.name}</option>
+            {selectableFlows.map(flow => (
+              <option key={flow.id} value={flow.id}>
+                {flow.name}{flow.status === 'DRAFT' ? ' (Draft — publish before testing)' : ''}
+              </option>
             ))}
             {/* Older chatbot nodes may still contain a Meta ID. Keep it visible
                 until the user replaces it with an internal Flow selection. */}
-            {Boolean(data.flowId) && !publishedFlows.some(flow => flow.id === data.flowId) && (
+            {Boolean(data.flowId) && !selectableFlows.some(flow => flow.id === data.flowId) && (
               <option value={String(data.flowId)}>Existing Meta Flow ({String(data.flowId)})</option>
             )}
           </select>
           <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-gray-400 pointer-events-none" />
         </div>
       </Field>
-      {publishedFlows.length === 0 && !isLoading && (
+      {selectableFlows.length === 0 && !isLoading && (
         <div className="bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-          <p className="text-[10px] text-amber-700 font-medium">No published WhatsApp Flows yet</p>
-          <p className="text-[10px] text-amber-600 mt-0.5">Create the appointment form in WhatsApp Flows, publish it to Meta, then select it here.</p>
+          <p className="text-[10px] text-amber-700 font-medium">No WhatsApp Flows yet</p>
+          <p className="text-[10px] text-amber-600 mt-0.5">Create a form in WhatsApp Flows, then select it here.</p>
+        </div>
+      )}
+      {selectedFlow?.status === 'DRAFT' && (
+        <div className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2">
+          <p className="text-[10px] font-medium text-amber-700">This form is still a draft.</p>
+          <p className="mt-0.5 text-[10px] text-amber-600">Review and publish it in WhatsApp Flows before testing this chatbot on WhatsApp.</p>
         </div>
       )}
       <Field label="Header Text" hint="optional">

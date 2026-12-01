@@ -160,6 +160,24 @@ type ResponseItem = {
   };
 };
 
+const SIZE_LABELS: Record<string, string> = {
+  groundnut_1l: 'Groundnut Oil · 1L · ₹320',
+  groundnut_5l: 'Groundnut Oil · 5L · ₹1,500',
+  groundnut_15l: 'Groundnut Oil · 15L · ₹4,200',
+  a2_ghee_250ml: 'A2 Gir Cow Ghee · 250ml · ₹450',
+  a2_ghee_500ml: 'A2 Gir Cow Ghee · 500ml · ₹850',
+  a2_ghee_1l: 'A2 Gir Cow Ghee · 1L · ₹1,650',
+  bilona_250ml: 'Desi Bilona Ghee · 250ml · ₹300',
+  bilona_500ml: 'Desi Bilona Ghee · 500ml · ₹470',
+  bilona_1l: 'Desi Bilona Ghee · 1L · ₹900',
+  bilona_5l: 'Desi Bilona Ghee · 5L · ₹4,300',
+  honey_250ml: 'Wild Forest Honey · 250ml · ₹190',
+  honey_500ml: 'Wild Forest Honey · 500ml · ₹300',
+  honey_1l: 'Wild Forest Honey · 1L · ₹550',
+  sunflower_1l: 'Sunflower Oil · 1L · ₹320',
+  sunflower_5l: 'Sunflower Oil · 5L · ₹1,500',
+};
+
 function ChatbotResponses({ flowId }: { flowId: string }) {
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ['chatbot-responses', flowId],
@@ -213,7 +231,7 @@ function ChatbotResponses({ flowId }: { flowId: string }) {
                 const orderLabel = !row.order ? 'No Airavata payment order' : verified ? 'Verified paid' : row.order.sendStatus === 'sent' ? 'Awaiting payment' : row.order.sendStatus === 'failed' ? 'Payment request failed' : 'Payment status not verified';
                 return <tr key={row.id} className="text-sm text-gray-700">
                   <td className="px-4 py-3"><strong className="block">{String(answers.customer_name ?? answers.full_name ?? row.contact.name ?? 'Customer')}</strong><span className="text-xs text-gray-500">{row.contact.phone}</span></td>
-                  <td className="px-4 py-3"><span className="block">{selected}</span>{answers.size ? <span className="text-xs text-gray-500">Size: {String(answers.size)}</span> : null}</td>
+                  <td className="px-4 py-3"><span className="block">{selected}</span>{answers.size ? <span className="text-xs text-gray-500">Size: {SIZE_LABELS[String(answers.size)] ?? String(answers.size)}</span> : null}{answers.quantity ? <span className="block text-xs text-gray-500">Quantity: {String(answers.quantity)}</span> : null}</td>
                   <td className="max-w-[240px] px-4 py-3 text-xs">{details || '—'}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs">{formatDateTime(row.submittedAt)}</td>
                   <td className="px-4 py-3"><span className={verified ? 'font-semibold text-emerald-700' : 'text-gray-600'}>{orderLabel}</span>{row.order && <span className="block text-xs text-gray-500">{row.order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')} · {money(row.order.amountValue, row.order.currency)}</span>}</td>

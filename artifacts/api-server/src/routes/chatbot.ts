@@ -4,6 +4,7 @@ import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
 import { ChatbotResponseModel } from "../models/ChatbotResponse";
 import { WaPayOrderModel } from "../models/WaPayOrder";
+import { FlowModel } from "../models/Flow";
 import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
@@ -98,7 +99,7 @@ router.post("/chatbot/flows/bharat-botanics-demo", authenticate, async (req: Aut
       { id: "size", type: "question", position: { x: 1250, y: 570 }, data: { label: "Selected size", question: "Which product size would you like?", variable: "size", required: true } },
       { id: "delivery-address", type: "question", position: { x: 1250, y: 690 }, data: { label: "Delivery address", question: "What is your delivery address?", variable: "delivery_address", required: true } },
       { id: "postal-code", type: "question", position: { x: 1250, y: 810 }, data: { label: "Postal code", question: "What is your six-digit PIN code?", variable: "postal_code", required: true } },
-      { id: "confirmation", type: "textReply", position: { x: 1250, y: 930 }, data: { label: "Order enquiry received", message: "Thanks {{customer_name}}. We’ve recorded your enquiry for {{selected_option}} ({{size}}). Our team will confirm availability and send a WhatsApp payment request. Your payment status will appear in Responses after an Airavata payment order is created.", typingDelay: 0 } },
+      { id: "confirmation", type: "textReply", position: { x: 1250, y: 930 }, data: { label: "Order enquiry received", message: "Thanks {{customer_name}}. We’ve recorded your enquiry for {{selected_option}}. Our team will review your selected size and quantity, confirm availability and send a WhatsApp payment request. Your payment status will appear in Responses after an Airavata payment order is created.", typingDelay: 0 } },
       { id: "not-now", type: "textReply", position: { x: 1000, y: 360 }, data: { label: "Return to products", message: "No problem. Send “products” any time to browse again.", typingDelay: 0 } },
     ];
     const edges = [
@@ -127,6 +128,105 @@ router.post("/chatbot/flows/bharat-botanics-demo", authenticate, async (req: Aut
     res.status(201).json({ flow: { ...flow.toObject(), id: String(flow._id) } });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Could not create the Bharat Botanics demo." });
+  }
+});
+
+router.post("/chatbot/flows/:id/connect-bharat-form", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const chatbotId = req.params["id"];
+    if (typeof chatbotId !== "string" || !mongoose.isValidObjectId(chatbotId)) {
+      res.status(400).json({ error: "Invalid chatbot ID." });
+      return;
+    }
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const chatbot = await ChatbotFlowModel.findOne({ _id: new mongoose.Types.ObjectId(chatbotId), userId });
+    if (!chatbot || chatbot.name !== "Bharat Botanics Chatbot") {
+      res.status(404).json({ error: "Bharat Botanics Chatbot not found." });
+      return;
+    }
+
+    let whatsappFlow = await FlowModel.findOne({ userId, name: "Bharat Botanics Order Details" });
+    if (!whatsappFlow) {
+      whatsappFlow = await FlowModel.create({
+        userId,
+        name: "Bharat Botanics Order Details",
+        categories: ["SHOPPING"],
+        status: "DRAFT",
+        screens: [{
+          id: "ORDER_DETAILS",
+          title: "Order details",
+          isTerminal: true,
+          components: [
+            { type: "TextHeading", text: "Complete your enquiry" },
+            { type: "TextBody", text: "Choose a size for the product you selected, then share your delivery details. The team will confirm your order and payment request." },
+            { type: "Dropdown", name: "size", label: "Product size", required: true, options: [
+              { id: "groundnut_1l", title: "Groundnut Oil · 1L · ₹320" },
+              { id: "groundnut_5l", title: "Groundnut Oil · 5L · ₹1,500" },
+              { id: "groundnut_15l", title: "Groundnut Oil · 15L · ₹4,200" },
+              { id: "a2_ghee_250ml", title: "A2 Gir Cow Ghee · 250ml · ₹450" },
+              { id: "a2_ghee_500ml", title: "A2 Gir Cow Ghee · 500ml · ₹850" },
+              { id: "a2_ghee_1l", title: "A2 Gir Cow Ghee · 1L · ₹1,650" },
+              { id: "bilona_250ml", title: "Desi Bilona Ghee · 250ml · ₹300" },
+              { id: "bilona_500ml", title: "Desi Bilona Ghee · 500ml · ₹470" },
+              { id: "bilona_1l", title: "Desi Bilona Ghee · 1L · ₹900" },
+              { id: "bilona_5l", title: "Desi Bilona Ghee · 5L · ₹4,300" },
+              { id: "honey_250ml", title: "Wild Forest Honey · 250ml · ₹190" },
+              { id: "honey_500ml", title: "Wild Forest Honey · 500ml · ₹300" },
+              { id: "honey_1l", title: "Wild Forest Honey · 1L · ₹550" },
+              { id: "sunflower_1l", title: "Sunflower Oil · 1L · ₹320" },
+              { id: "sunflower_5l", title: "Sunflower Oil · 5L · ₹1,500" },
+            ] },
+            { type: "TextInput", name: "quantity", label: "Quantity", inputType: "number", required: true },
+            { type: "TextInput", name: "customer_name", label: "Full name", inputType: "text", required: true },
+            { type: "TextArea", name: "delivery_address", label: "Delivery address", required: true },
+            { type: "TextInput", name: "postal_code", label: "PIN code", inputType: "text", required: true },
+          ],
+        }],
+      });
+    }
+
+    const nodes = chatbot.nodes
+      .map((node) => node.toObject() as Record<string, unknown> & { id: string; type: string })
+      .filter((node) =>
+      !["customer-name", "size", "delivery-address", "postal-code", "whatsapp-order-form"].includes(node.id),
+    );
+    nodes.push({
+      id: "whatsapp-order-form",
+      type: "flowReply",
+      position: { x: 1250, y: 570 },
+      data: {
+        label: "Bharat Botanics order form",
+        flowId: String(whatsappFlow._id),
+        headerText: "Bharat Botanics",
+        bodyText: "Complete this form to continue with your selected product.",
+        ctaLabel: "Continue",
+      },
+    });
+    const questionNodeIds = new Set(["customer-name", "size", "delivery-address", "postal-code"]);
+    const edges = chatbot.edges
+      .map((edge) => edge.toObject() as Record<string, unknown> & { id: string; source: string; target: string; sourceHandle?: string | null })
+      .filter((edge) => !questionNodeIds.has(edge.source) && !questionNodeIds.has(edge.target))
+      .map((edge) => edge.target === "customer-name" ? { ...edge, target: "whatsapp-order-form" } : edge);
+    if (!edges.some((edge) => edge.source === "whatsapp-order-form" && edge.target === "confirmation")) {
+      edges.push({ id: "whatsapp-form-confirmation", source: "whatsapp-order-form", target: "confirmation" });
+    }
+    const snapshot = { version: chatbot.version, nodes: chatbot.nodes, edges: chatbot.edges, savedAt: new Date() };
+    chatbot.set("history", [...(chatbot.history ?? []), snapshot].slice(-20));
+    chatbot.set("version", chatbot.version + 1);
+    chatbot.set("nodes", nodes);
+    chatbot.set("edges", edges);
+    const previousStatus = chatbot.status;
+    chatbot.set("status", "DRAFT");
+    await chatbot.save();
+    if (previousStatus === "PUBLISHED") {
+      await clearChatbotFlowSessions(String(chatbot._id), String(userId));
+    }
+    res.json({
+      flow: { ...chatbot.toObject(), id: String(chatbot._id) },
+      whatsappFlow: { id: String(whatsappFlow._id), name: whatsappFlow.name, status: whatsappFlow.status },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Could not create and connect the Bharat Botanics form." });
   }
 });
 
