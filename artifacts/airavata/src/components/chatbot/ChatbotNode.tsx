@@ -51,6 +51,13 @@ function NodePreview({ type, data }: { type: string; data: Record<string, unknow
         </div>
       );
     }
+    case 'question':
+      return (
+        <div className="rounded-lg border border-teal-100 bg-teal-50 px-2 py-1.5">
+          <p className="text-[10px] font-medium text-teal-800">{String(data.question || 'Ask a question')}</p>
+          <p className="mt-1 text-[9px] text-teal-600">Save as: {String(data.variable || 'not set')}</p>
+        </div>
+      );
 
     case 'mediaReply': {
       const type2 = String(data.mediaType || 'image');

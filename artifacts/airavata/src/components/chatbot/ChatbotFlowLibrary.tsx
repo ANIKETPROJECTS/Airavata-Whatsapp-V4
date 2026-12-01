@@ -204,6 +204,7 @@ export default function ChatbotFlowLibrary({
   onOpen,
   onActivity,
   onQuickSetup,
+  onCreateBharatDemo,
   onStatusChange,
   onDelete,
 }: {
@@ -215,6 +216,7 @@ export default function ChatbotFlowLibrary({
   onOpen: (id: string) => void;
   onActivity: (id: string) => void;
   onQuickSetup: () => void;
+  onCreateBharatDemo: () => void;
   onStatusChange: (id: string, status: 'DRAFT' | 'PUBLISHED') => void;
   onDelete: (id: string) => void;
 }) {
@@ -294,6 +296,17 @@ export default function ChatbotFlowLibrary({
               <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
               <span className="hidden sm:inline">Quick FAQ setup</span>
               <span className="sm:hidden">FAQ</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCreateBharatDemo}
+              disabled={isSaving}
+              data-testid="button-create-bharat-botanics-demo"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap border border-emerald-700 bg-emerald-700 px-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-800 disabled:opacity-50 sm:px-3"
+            >
+              <Workflow className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">Bharat Botanics demo</span>
+              <span className="sm:hidden">Demo</span>
             </button>
             <button
               type="button"

@@ -49,6 +49,17 @@ export const NODE_DEFS: NodeDef[] = [
     defaultData: { message: '', typingDelay: 1 },
   },
   {
+    type: 'question',
+    label: 'Collect a reply',
+    color: '#0f766e',
+    bg: '#ccfbf1',
+    textColor: '#115e59',
+    icon: 'MessageSquare',
+    category: 'message',
+    description: 'Ask for and store a text answer',
+    defaultData: { question: '', variable: '', required: true },
+  },
+  {
     type: 'mediaReply',
     label: 'Media Reply',
     color: '#d97706',

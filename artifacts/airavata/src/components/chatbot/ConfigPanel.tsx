@@ -137,6 +137,24 @@ function TextReplyConfig({ data, update }: { data: Record<string, unknown>; upda
   );
 }
 
+function QuestionConfig({ data, update }: { data: Record<string, unknown>; update: (p: Record<string, unknown>) => void }) {
+  return (
+    <>
+      <Field label="Question">
+        <textarea className={input} rows={3} value={String(data.question ?? '')} onChange={event => update({ question: event.target.value })} placeholder="What should the customer answer?" />
+      </Field>
+      <Field label="Save answer as">
+        <input className={input} value={String(data.variable ?? '')} onChange={event => update({ variable: event.target.value.replace(/[^a-zA-Z0-9_]/g, '') })} placeholder="customer_name" />
+      </Field>
+      <Field label="Required">
+        <select className={select} value={data.required === false ? 'no' : 'yes'} onChange={event => update({ required: event.target.value === 'yes' })}>
+          <option value="yes">Yes</option><option value="no">No</option>
+        </select>
+      </Field>
+    </>
+  );
+}
+
 function MediaReplyConfig({ data, update }: { data: Record<string, unknown>; update: (p: Record<string, unknown>) => void }) {
   const mediaType = String(data.mediaType ?? 'image');
   const icons: Record<string, string> = { image: '🖼️', video: '🎥', document: '📄', audio: '🎵', sticker: '🎭' };
@@ -903,6 +921,7 @@ export default function ConfigPanel({ node, onChange, onClose, onDuplicate }: Pr
       case 'start': return <StartConfig data={localData} update={update} />;
       case 'keyword': return <KeywordConfig data={localData} update={update} />;
       case 'textReply': return <TextReplyConfig data={localData} update={update} />;
+      case 'question': return <QuestionConfig data={localData} update={update} />;
       case 'mediaReply': return <MediaReplyConfig data={localData} update={update} />;
       case 'listReply': return <ListReplyConfig data={localData} update={update} />;
       case 'ctaButton': return <CtaButtonConfig data={localData} update={update} />;

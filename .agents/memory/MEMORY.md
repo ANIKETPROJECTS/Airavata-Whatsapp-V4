@@ -41,6 +41,7 @@
 - [Contact CSV exports](contact-csv-export.md) — include a UTF-8 BOM and standard CSV escaping; preserve phone strings rather than wrapping them in spreadsheet formulas.
 - [AutoGamma sender boundary](autogamma-sender-boundary.md) — Airavata records accepted AutoGamma sends only; it never becomes a second sender or triggers send side effects.
 - [Chatbot activity history](chatbot-activity-history.md) — keep runs metadata-only, link to Live Chat, and preserve the chatbot module’s flat list and typography.
+- [Chatbot response placement](chatbot-response-placement.md) — keep order and payment reporting inside each chatbot’s Responses area, not a separate sidebar page.
 - [OpenAPI search request codegen](openapi-search-request-codegen.md) — use named JSON request schemas when generated query-parameter types collide.
 - [Shared React Query context](shared-react-query-context.md) — shared generated hooks must resolve the same TanStack Query instance as the app provider.
 - [Orval email schema compatibility](orval-email-schema-compatibility.md) — keep OpenAPI email fields as plain strings unless Orval and the workspace Zod version are aligned.

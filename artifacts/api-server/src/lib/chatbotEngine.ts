@@ -12,6 +12,7 @@
 import mongoose from "mongoose";
 import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
+import { ChatbotResponseModel } from "../models/ChatbotResponse";
 import { ContactModel } from "../models/Contact";
 import { MessageModel } from "../models/Message";
 import { FlowModel } from "../models/Flow";
@@ -360,6 +361,36 @@ export async function resumeChatbotAfterFlowSubmission(
   for (const [key, value] of Object.entries(formValues)) {
     if (!internalKeys.has(key)) variables[key] = value;
   }
+  if (session.executionId && mongoose.isValidObjectId(session.executionId)) {
+    const safeAnswers = Object.fromEntries(
+      Object.entries(formValues)
+        .filter(([key, value]) =>
+          !internalKeys.has(key) &&
+          /^[a-zA-Z0-9_-]{1,60}$/.test(key) &&
+          ["string", "number", "boolean"].includes(typeof value),
+        )
+        .slice(0, 40)
+        .map(([key, value]) => [key, typeof value === "string" ? value.slice(0, 1000) : value]),
+    );
+    await ChatbotResponseModel.updateOne(
+      {
+        userId,
+        flowId: new mongoose.Types.ObjectId(session.flowId),
+        executionId: new mongoose.Types.ObjectId(session.executionId),
+      },
+      {
+        $setOnInsert: {
+          userId,
+          flowId: new mongoose.Types.ObjectId(session.flowId),
+          executionId: new mongoose.Types.ObjectId(session.executionId),
+          contactId,
+          submittedAt: new Date(),
+          answers: safeAnswers,
+        },
+      },
+      { upsert: true },
+    );
+  }
 
   const nextEdge = flow.edges.find((edge) => edge.source === session.currentNodeId);
   if (!nextEdge) {
@@ -685,6 +716,53 @@ async function executeFlowNodes(
   }
 
   // Flow finished — clear the session and finalize its lightweight run record.
+  if (terminalStatus === "COMPLETED" && executionId) {
+    try {
+      const answerKeys = [
+        "selected_option",
+        "selected_option_id",
+        "button_reply",
+        "button_reply_id",
+        "customer_name",
+        "size",
+        "quantity",
+        "delivery_address",
+        "postal_code",
+      ];
+      const answers = Object.fromEntries(
+        answerKeys
+          .filter((key) => variables[key] !== undefined && variables[key] !== null)
+          .map((key) => [key, variables[key]]),
+      );
+      if (!["customer_name", "delivery_address", "postal_code"].some((key) => answers[key] !== undefined)) {
+        await clearSession(contactId, userId, terminalStatus, executionId, String(flow._id));
+        return;
+      }
+      await ChatbotResponseModel.updateOne(
+        {
+          userId,
+          flowId: flow._id,
+          executionId: new mongoose.Types.ObjectId(executionId),
+        },
+        {
+          $set: { answers },
+          $setOnInsert: {
+            userId,
+            flowId: flow._id,
+            executionId: new mongoose.Types.ObjectId(executionId),
+            contactId,
+            submittedAt: new Date(),
+          },
+        },
+        { upsert: true },
+      );
+    } catch (error) {
+      logger.error(
+        { flowId: String(flow._id), executionId, error: String(error) },
+        "Chatbot response could not be saved",
+      );
+    }
+  }
   await clearSession(contactId, userId, terminalStatus, executionId, String(flow._id));
 }
 

@@ -2,6 +2,8 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
+import { ChatbotResponseModel } from "../models/ChatbotResponse";
+import { WaPayOrderModel } from "../models/WaPayOrder";
 import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
@@ -61,6 +63,70 @@ router.post("/chatbot/flows", authenticate, async (req: AuthRequest, res) => {
     res.status(201).json({ flow: { ...flow.toObject(), id: String(flow._id) } });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+router.post("/chatbot/flows/bharat-botanics-demo", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = req.user!.userId;
+    const name = "Bharat Botanics Chatbot";
+    const existing = await ChatbotFlowModel.findOne({ userId, name });
+    if (existing) {
+      res.json({ flow: { ...existing.toObject(), id: String(existing._id) } });
+      return;
+    }
+    const products = [
+      { id: "groundnut", name: "Wood Pressed Groundnut Oil", choice: "Groundnut Oil", image: "https://bharatbotanics.com/cdn/shop/files/pomelli_photoshoot_image_1_1_1016.png?v=1792129505&width=1500", details: "1L ₹320 · 5L ₹1,500 · 15L ₹4,200" },
+      { id: "a2-ghee", name: "A2 Gir Cow Ghee", choice: "A2 Gir Cow Ghee", image: "https://bharatbotanics.com/cdn/shop/files/A2_Gir_Ghee_1.png?v=1774942830&width=1500", details: "250ml ₹450 · 500ml ₹850 · 1L ₹1,650" },
+      { id: "bilona-ghee", name: "Desi Bilona Cow Ghee", choice: "Desi Bilona Ghee", image: "https://bharatbotanics.com/cdn/shop/files/Desi_Bilona_Cow_Ghee_10d50e7f-80c5-4048-a1db-7161718ca1f5.png?v=1774955950&width=1500", details: "250ml ₹300 · 500ml ₹470 · 1L ₹900 · 5L ₹4,300" },
+      { id: "honey", name: "100% Natural Wild Forest Honey", choice: "Wild Forest Honey", image: "https://bharatbotanics.com/cdn/shop/files/Honey_Product.png?v=1774955024&width=1500", details: "250ml ₹190 · 500ml ₹300 · 1L ₹550" },
+      { id: "sunflower", name: "Wood Pressed Sunflower Oil", choice: "Sunflower Oil", image: "https://bharatbotanics.com/cdn/shop/files/Sunflower_707011f9-a5e8-421e-a290-2010ae16d10e.png?v=1787055708&width=1500", details: "1L ₹320 · 5L ₹1,500" },
+    ];
+    const nodes: Array<Record<string, unknown>> = [
+      { id: "start", type: "start", position: { x: 250, y: 30 }, data: { label: "Start" } },
+      { id: "trigger", type: "keyword", position: { x: 250, y: 150 }, data: { label: "Product enquiry", keywords: ["product", "products", "buy", "price", "shop"], matchType: "contains", caseSensitive: false } },
+      { id: "products", type: "listReply", position: { x: 250, y: 280 }, data: { label: "Choose a product", body: "Welcome to Bharat Botanics. Which product would you like to explore?", buttonText: "View products", sections: [{ title: "Bharat Botanics", rows: products.map((product) => ({ id: product.id, title: product.choice, description: "View sizes and prices" })) }] } },
+      ...products.flatMap((product, index) => {
+        const y = 450 + index * 210;
+        return [
+          { id: `${product.id}-image`, type: "mediaReply", position: { x: 650, y }, data: { label: `${product.name} image`, mediaType: "image", mediaUrl: product.image, caption: product.name } },
+          { id: `${product.id}-details`, type: "textReply", position: { x: 650, y: y + 90 }, data: { label: `${product.name} sizes and prices`, message: `${product.name}\n${product.details}\nWhich size would you like?`, typingDelay: 0 } },
+          { id: `${product.id}-interest`, type: "ctaButton", position: { x: 650, y: y + 180 }, data: { label: "Purchase interest", body: "Would you like to continue?", buttons: [{ id: "interested", title: "I’m interested" }, { id: "not-now", title: "Not now" }] } },
+        ];
+      }),
+      { id: "customer-name", type: "question", position: { x: 1250, y: 450 }, data: { label: "Customer name", question: "Great. What name should we use for your order?", variable: "customer_name", required: true } },
+      { id: "size", type: "question", position: { x: 1250, y: 570 }, data: { label: "Selected size", question: "Which product size would you like?", variable: "size", required: true } },
+      { id: "delivery-address", type: "question", position: { x: 1250, y: 690 }, data: { label: "Delivery address", question: "What is your delivery address?", variable: "delivery_address", required: true } },
+      { id: "postal-code", type: "question", position: { x: 1250, y: 810 }, data: { label: "Postal code", question: "What is your six-digit PIN code?", variable: "postal_code", required: true } },
+      { id: "confirmation", type: "textReply", position: { x: 1250, y: 930 }, data: { label: "Order enquiry received", message: "Thanks {{customer_name}}. We’ve recorded your enquiry for {{selected_option}} ({{size}}). Our team will confirm availability and send a WhatsApp payment request. Your payment status will appear in Responses after an Airavata payment order is created.", typingDelay: 0 } },
+      { id: "not-now", type: "textReply", position: { x: 1000, y: 360 }, data: { label: "Return to products", message: "No problem. Send “products” any time to browse again.", typingDelay: 0 } },
+    ];
+    const edges = [
+      { id: "start-trigger", source: "start", target: "trigger" },
+      { id: "trigger-products", source: "trigger", target: "products" },
+      ...products.flatMap((product) => [
+        { id: `select-${product.id}`, source: "products", sourceHandle: product.id, target: `${product.id}-image` },
+        { id: `${product.id}-image-details`, source: `${product.id}-image`, target: `${product.id}-details` },
+        { id: `${product.id}-details-interest`, source: `${product.id}-details`, target: `${product.id}-interest` },
+        { id: `${product.id}-interested`, source: `${product.id}-interest`, sourceHandle: "interested", target: "customer-name" },
+        { id: `${product.id}-not-now`, source: `${product.id}-interest`, sourceHandle: "not-now", target: "not-now" },
+      ]),
+      { id: "name-size", source: "customer-name", target: "size" },
+      { id: "size-address", source: "size", target: "delivery-address" },
+      { id: "address-pin", source: "delivery-address", target: "postal-code" },
+      { id: "pin-confirmation", source: "postal-code", target: "confirmation" },
+    ];
+    const flow = await ChatbotFlowModel.create({
+      userId,
+      name,
+      description: "Bharat Botanics product discovery, lead capture, and payment follow-up demo.",
+      status: "DRAFT",
+      nodes,
+      edges,
+    });
+    res.status(201).json({ flow: { ...flow.toObject(), id: String(flow._id) } });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Could not create the Bharat Botanics demo." });
   }
 });
 
@@ -246,6 +312,110 @@ router.put("/chatbot/flows/:id", authenticate, async (req: AuthRequest, res) => 
   }
 });
 
+// ── GET /api/chatbot/flows/:id/responses ────────────────────────────────────
+router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const flowId = req.params["id"];
+    if (typeof flowId !== "string" || !mongoose.isValidObjectId(flowId)) {
+      res.status(400).json({ error: "Invalid chatbot ID." });
+      return;
+    }
+    const flowObjectId = new mongoose.Types.ObjectId(flowId);
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const ownedFlow = await ChatbotFlowModel.exists({ _id: flowObjectId, userId });
+    if (!ownedFlow) {
+      res.status(404).json({ error: "Chatbot not found." });
+      return;
+    }
+    const requestedLimit = Number(req.query["limit"] ?? 50);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(100, Math.max(1, Math.floor(requestedLimit))) : 50;
+    const fromValue = typeof req.query["from"] === "string" ? req.query["from"] : "";
+    const toValue = typeof req.query["to"] === "string" ? req.query["to"] : "";
+    const from = fromValue ? new Date(fromValue) : undefined;
+    const to = toValue ? new Date(toValue) : undefined;
+    if ((from && Number.isNaN(from.getTime())) || (to && Number.isNaN(to.getTime()))) {
+      res.status(400).json({ error: "Invalid date filter." });
+      return;
+    }
+    const filter: Record<string, unknown> = { userId, flowId: flowObjectId };
+    if (from || to) filter.submittedAt = { ...(from ? { $gte: from } : {}), ...(to ? { $lt: to } : {}) };
+    const rows = await ChatbotResponseModel.find(filter)
+      .sort({ submittedAt: -1, _id: -1 })
+      .limit(limit)
+      .populate({ path: "contactId", select: "name phone", match: { userId } })
+      .lean() as unknown as Array<Record<string, unknown>>;
+    const contactIds: mongoose.Types.ObjectId[] = rows.flatMap((row) => {
+      const contact = row["contactId"] as Record<string, unknown> | null;
+      return contact?._id instanceof mongoose.Types.ObjectId ? [contact._id] : [];
+    });
+    const orders = contactIds.length
+      ? await WaPayOrderModel.find({ userId, contactId: { $in: contactIds } })
+          .sort({ createdAt: -1 })
+          .select("contactId items amountValue currency sendStatus paymentStatus verificationState orderStatus createdAt")
+          .lean()
+      : [];
+    const ordersByContact = new Map<string, typeof orders>();
+    for (const order of orders) {
+      const key = String(order.contactId);
+      ordersByContact.set(key, [...(ordersByContact.get(key) ?? []), order]);
+    }
+    const linkedOrderIds = new Set<string>();
+    const responses = rows.flatMap((row) => {
+      const contact = row["contactId"] as Record<string, unknown> | null;
+      if (!contact?._id) return [];
+      const answers = row["answers"] as Record<string, unknown> | undefined;
+      const selectedProduct = String(answers?.["selected_option"] ?? answers?.["product"] ?? "").toLowerCase();
+      const order = (ordersByContact.get(String(contact._id)) ?? []).find((candidate) =>
+        !linkedOrderIds.has(String(candidate._id)) &&
+        new Date(candidate.createdAt).getTime() >= new Date(String(row["submittedAt"])).getTime() &&
+        selectedProduct.length > 0 &&
+        candidate.items.some((item) => selectedProduct.includes(item.name.toLowerCase()) || item.name.toLowerCase().includes(selectedProduct)),
+      );
+      if (order) linkedOrderIds.add(String(order._id));
+      return [{
+        id: String(row["_id"]),
+        submittedAt: row["submittedAt"],
+        answers: answers ?? {},
+        contact: {
+          id: String(contact._id),
+          name: typeof contact["name"] === "string" ? contact["name"] : "",
+          phone: typeof contact["phone"] === "string" ? contact["phone"] : "",
+        },
+        order: order ? {
+          amountValue: order.amountValue,
+          currency: order.currency,
+          sendStatus: order.sendStatus,
+          paymentStatus: order.paymentStatus,
+          verificationState: order.verificationState,
+          orderStatus: order.orderStatus,
+          createdAt: order.createdAt,
+          items: order.items.map((item) => ({ name: item.name, quantity: item.quantity })),
+        } : null,
+      }];
+    });
+    const indiaNow = new Date(Date.now() + 330 * 60 * 1000);
+    indiaNow.setUTCHours(0, 0, 0, 0);
+    const dayStart = new Date(indiaNow.getTime() - 330 * 60 * 1000);
+    const todayCount = await ChatbotResponseModel.countDocuments({
+      userId,
+      flowId: flowObjectId,
+      submittedAt: { $gte: dayStart },
+    });
+    const paidCount = responses.filter((item) =>
+      item.order?.paymentStatus === "captured" && item.order?.verificationState === "verified",
+    ).length;
+    const pendingCount = responses.filter((item) =>
+      item.order?.paymentStatus === "pending" && item.order?.sendStatus === "sent",
+    ).length;
+    res.json({
+      responses,
+      summary: { today: todayCount, shown: responses.length, verifiedPaid: paidCount, awaitingPayment: pendingCount },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Could not load chatbot responses." });
+  }
+});
+
 // ── DELETE /api/chatbot/flows/:id ────────────────────────────────────────────
 router.delete("/chatbot/flows/:id", authenticate, async (req: AuthRequest, res) => {
   try {
@@ -253,6 +423,7 @@ router.delete("/chatbot/flows/:id", authenticate, async (req: AuthRequest, res) 
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
     await clearChatbotFlowSessions(String(flowId), String(userId));
     await ChatbotExecutionModel.deleteMany({ flowId, userId });
+    await ChatbotResponseModel.deleteMany({ flowId, userId });
     await ChatbotFlowModel.deleteOne({
       _id: flowId,
       userId,

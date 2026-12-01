@@ -1194,6 +1194,17 @@ export default function Chatbot() {
     onError: () => toast.error('Could not create the FAQ bot. Check whether a flow with this name already exists.'),
   });
 
+  const bharatDemoMutation = useMutation({
+    mutationFn: () => api.post<{ flow: ChatbotFlow }>('/chatbot/flows/bharat-botanics-demo', {}).then(result => result.flow),
+    onSuccess: flow => {
+      qc.invalidateQueries({ queryKey: ['chatbot-flows'] });
+      qc.setQueryData(['chatbot-flow', flow.id], flow);
+      setActiveFlowId(flow.id);
+      toast.success('Bharat Botanics demo created as a draft. Review it and publish when ready.');
+    },
+    onError: error => toast.error(error instanceof Error ? error.message : 'Could not create the Bharat Botanics demo.'),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: deleteFlow,
     onSuccess: (_, id) => {
@@ -1289,12 +1300,13 @@ export default function Chatbot() {
         <ChatbotFlowLibrary
           flows={flows}
           isStatusUpdating={statusMutation.isPending}
-          isSaving={createMutation.isPending || detailsMutation.isPending}
+          isSaving={createMutation.isPending || detailsMutation.isPending || bharatDemoMutation.isPending}
           onCreate={async details => { await createMutation.mutateAsync(details); }}
           onUpdateDetails={async (id, details) => { await detailsMutation.mutateAsync({ id, details }); }}
           onOpen={setActiveFlowId}
           onActivity={id => setLocation(`/chatbot/${encodeURIComponent(id)}/activity`)}
           onQuickSetup={() => setShowQuickFAQ(true)}
+          onCreateBharatDemo={() => bharatDemoMutation.mutate()}
           onStatusChange={(id, status) => statusMutation.mutate({ id, status })}
           onDelete={id => deleteMutation.mutate(id)}
         />
