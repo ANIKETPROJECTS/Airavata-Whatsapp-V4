@@ -77,6 +77,10 @@ interface ChatbotFlow {
   edges: ChatbotEdge[];
 }
 
+export const BHARAT_BOTANICS_CONFIRMATION_MESSAGE =
+  "Thank you. We’ve noted your requirement and delivery details. Our team will review them and contact you shortly to confirm availability and share the next steps for payment. No payment has been collected at this stage.";
+export const BHARAT_BOTANICS_FORM_CTA_LABEL = "Submit details";
+
 interface Session {
   flowId: string;
   currentNodeId: string;
@@ -108,6 +112,27 @@ async function repairBharatBotanicsInterestBranches(
 
   const edges = [...flow.edges];
   let changed = false;
+  const nodes = flow.nodes.map((node) => {
+    if (node.id === "confirmation" && node.type === "textReply") {
+      if (node.data["message"] !== BHARAT_BOTANICS_CONFIRMATION_MESSAGE) {
+        changed = true;
+        return {
+          ...node,
+          data: { ...node.data, message: BHARAT_BOTANICS_CONFIRMATION_MESSAGE },
+        };
+      }
+    }
+    if (node.id === "whatsapp-order-form" && node.type === "flowReply") {
+      if (node.data["ctaLabel"] !== BHARAT_BOTANICS_FORM_CTA_LABEL) {
+        changed = true;
+        return {
+          ...node,
+          data: { ...node.data, ctaLabel: BHARAT_BOTANICS_FORM_CTA_LABEL },
+        };
+      }
+    }
+    return node;
+  });
   for (const node of flow.nodes) {
     if (node.type !== "ctaButton") continue;
     const buttons = node.data["buttons"] as Array<{ id?: string }> | undefined;
@@ -133,10 +158,11 @@ async function repairBharatBotanicsInterestBranches(
   if (!changed) return;
 
   flow.edges = edges;
+  flow.nodes = nodes;
   try {
     await ChatbotFlowModel.updateOne(
       { _id: flow._id, userId, status: "PUBLISHED" },
-      { $set: { edges }, $inc: { version: 1 } },
+      { $set: { edges, nodes }, $inc: { version: 1 } },
       { timestamps: false },
     );
     logger.warn({ flowId: String(flow._id) }, "Repaired missing Bharat Botanics interested-button routes");

@@ -9,7 +9,11 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
 import { getChatbotExecutionStats, mergeChatbotExecutionStats } from "../lib/chatbotExecutionStats";
-import { repairBharatBotanicsInterestBranchesForUser } from "../lib/chatbotEngine";
+import {
+  BHARAT_BOTANICS_CONFIRMATION_MESSAGE,
+  BHARAT_BOTANICS_FORM_CTA_LABEL,
+  repairBharatBotanicsInterestBranchesForUser,
+} from "../lib/chatbotEngine";
 
 const router = Router();
 
@@ -101,7 +105,7 @@ router.post("/chatbot/flows/bharat-botanics-demo", authenticate, async (req: Aut
       { id: "size", type: "question", position: { x: 1250, y: 570 }, data: { label: "Selected size", question: "Which product size would you like?", variable: "size", required: true } },
       { id: "delivery-address", type: "question", position: { x: 1250, y: 690 }, data: { label: "Delivery address", question: "What is your delivery address?", variable: "delivery_address", required: true } },
       { id: "postal-code", type: "question", position: { x: 1250, y: 810 }, data: { label: "Postal code", question: "What is your six-digit PIN code?", variable: "postal_code", required: true } },
-      { id: "confirmation", type: "textReply", position: { x: 1250, y: 930 }, data: { label: "Order enquiry received", message: "Thanks {{customer_name}}. We’ve recorded your enquiry for {{selected_option}}. Our team will review your selected size and quantity, confirm availability and send a WhatsApp payment request. Your payment status will appear in Responses after an Airavata payment order is created.", typingDelay: 0 } },
+      { id: "confirmation", type: "textReply", position: { x: 1250, y: 930 }, data: { label: "Order enquiry received", message: BHARAT_BOTANICS_CONFIRMATION_MESSAGE, typingDelay: 0 } },
       { id: "not-now", type: "textReply", position: { x: 1000, y: 360 }, data: { label: "Return to products", message: "No problem. Send “products” any time to browse again.", typingDelay: 0 } },
     ];
     const edges = [
@@ -188,7 +192,13 @@ router.post("/chatbot/flows/:id/connect-bharat-form", authenticate, async (req: 
     }
 
     const nodes = chatbot.nodes
-      .map((node) => node.toObject() as Record<string, unknown> & { id: string; type: string })
+      .map((node) => {
+        const plain = node.toObject() as Record<string, unknown> & { id: string; type: string; data: Record<string, unknown> };
+        if (plain.id === "confirmation" && plain.type === "textReply") {
+          plain.data = { ...plain.data, message: BHARAT_BOTANICS_CONFIRMATION_MESSAGE };
+        }
+        return plain;
+      })
       .filter((node) =>
       !["customer-name", "size", "delivery-address", "postal-code", "whatsapp-order-form"].includes(node.id),
     );
@@ -201,7 +211,7 @@ router.post("/chatbot/flows/:id/connect-bharat-form", authenticate, async (req: 
         flowId: String(whatsappFlow._id),
         headerText: "Bharat Botanics",
         bodyText: "Complete this form to continue with your selected product.",
-        ctaLabel: "Continue",
+        ctaLabel: BHARAT_BOTANICS_FORM_CTA_LABEL,
       },
     });
     const questionNodeIds = new Set(["customer-name", "size", "delivery-address", "postal-code"]);
