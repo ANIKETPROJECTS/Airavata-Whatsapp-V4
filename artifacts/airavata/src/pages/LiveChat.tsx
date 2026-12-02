@@ -1085,6 +1085,7 @@ export default function LiveChat() {
   const [showTemplateDialog, setShowTemplateDialog] = useState(false);
   const [showCannedMessages, setShowCannedMessages] = useState(false);
   const [cannedSearch, setCannedSearch] = useState('');
+  const [selectedConversationIds, setSelectedConversationIds] = useState<Set<string>>(new Set());
   const [attachment, setAttachment] = useState<AttachmentFile | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1131,6 +1132,20 @@ export default function LiveChat() {
   const conversations = convsData?.conversations ?? [];
   const activeConv = conversations.find(c => c.id === activeConvId) ?? null;
   const requestedConversationId = new URLSearchParams(location.split('?')[1] ?? '').get('conversationId');
+  const deleteConversationsMutation = useMutation({
+    mutationFn: (contactIds: string[]) =>
+      api.post('/conversations/bulk-delete', { contactIds }) as Promise<{ deleted: number }>,
+    onSuccess: async (result) => {
+      setSelectedConversationIds(new Set());
+      setActiveConvId(null);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['conversations'] }),
+        qc.invalidateQueries({ queryKey: ['messages'] }),
+      ]);
+      toast.success(`Removed ${result.deleted} conversation${result.deleted === 1 ? '' : 's'} from Live Chat`);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   // Open the conversation requested by the dashboard link, otherwise select the first one.
   useEffect(() => {
@@ -1319,6 +1334,26 @@ export default function LiveChat() {
   };
 
   const tabs: ConversationTab[] = ['Sent', 'Open', 'Closed'];
+  const visibleIds = filtered.map(conversation => conversation.contactId);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedConversationIds.has(id));
+
+  const toggleConversationSelection = (contactId: string) => {
+    setSelectedConversationIds(current => {
+      const next = new Set(current);
+      if (next.has(contactId)) next.delete(contactId);
+      else next.add(contactId);
+      return next;
+    });
+  };
+
+  const handleDeleteSelected = () => {
+    const contactIds = [...selectedConversationIds];
+    if (!contactIds.length) return;
+    const confirmed = window.confirm(
+      `Permanently delete the chat history for ${contactIds.length} selected conversation${contactIds.length === 1 ? '' : 's'} and remove their contact records from Airavata? This cannot be undone. Messages will still exist in WhatsApp.`,
+    );
+    if (confirmed) deleteConversationsMutation.mutate(contactIds);
+  };
 
   const getLocalDayKey = (value: string | Date) => {
     const date = value instanceof Date ? value : new Date(value);
@@ -1555,6 +1590,34 @@ export default function LiveChat() {
               <span className="shrink-0">{dateFiltered.length} after date filter</span>
             )}
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedConversationIds(current => {
+                const next = new Set(current);
+                if (allVisibleSelected) visibleIds.forEach(id => next.delete(id));
+                else visibleIds.forEach(id => next.add(id));
+                return next;
+              })}
+              disabled={visibleIds.length === 0}
+              className="text-sm font-medium text-gray-600 underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {allVisibleSelected ? 'Deselect visible' : 'Select visible'}
+            </button>
+            {selectedConversationIds.size > 0 && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                disabled={deleteConversationsMutation.isPending}
+                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 px-2.5 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+              >
+                {deleteConversationsMutation.isPending
+                  ? <Loader2 className="h-4 w-4 animate-spin" />
+                  : <Trash2 className="h-4 w-4" />}
+                Delete selected ({selectedConversationIds.size})
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
@@ -1588,34 +1651,44 @@ export default function LiveChat() {
             </div>
           ) : (
             filtered.map(conv => (
-              <button
+              <div
                 key={conv.id}
-                onClick={() => setActiveConvId(conv.id)}
-                className={`mx-2 mb-1 w-[calc(100%-1rem)] border-b border-gray-200 last:border-b-0 bg-white p-5 text-left transition-colors duration-150 flex gap-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400 ${
+                className={`mx-2 mb-1 flex w-[calc(100%-1rem)] items-center gap-3 border-b border-gray-200 last:border-b-0 p-3 transition-colors duration-150 ${
                   activeConvId === conv.id
                     ? 'bg-gray-100'
                     : 'hover:bg-gray-50'
                 }`}
               >
-                <div className="relative shrink-0">
-                  <ContactAvatar className="h-12 w-12" />
-                  {conv.unread > 0 && (
-                    <div className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-primary text-white text-xs font-bold flex items-center justify-center rounded-full border-2 border-white">
-                      {conv.unread > 99 ? '99+' : conv.unread}
+                <input
+                  type="checkbox"
+                  checked={selectedConversationIds.has(conv.contactId)}
+                  onChange={() => toggleConversationSelection(conv.contactId)}
+                  aria-label={`Select conversation with ${conv.contactName} ${conv.contactPhone}`}
+                  className="h-4 w-4 shrink-0 accent-red-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setActiveConvId(conv.id)}
+                  className="flex min-w-0 flex-1 gap-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400"
+                >
+                  <div className="relative shrink-0">
+                    <ContactAvatar className="h-12 w-12" />
+                    {conv.unread > 0 && (
+                      <div className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-primary text-white text-xs font-bold flex items-center justify-center rounded-full border-2 border-white">
+                        {conv.unread > 99 ? '99+' : conv.unread}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="font-semibold text-gray-900 text-base truncate">{conv.contactName}</span>
+                      <span className="text-xs text-gray-500 shrink-0">{formatConversationTime(conv.lastMessageAt)}</span>
                     </div>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="font-semibold text-gray-900 text-base truncate">{conv.contactName}</span>
-                    <span className="text-xs text-gray-500 shrink-0">{formatConversationTime(conv.lastMessageAt)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
                     <p className="text-sm text-gray-500 truncate">{conv.contactPhone}</p>
+                    <p className="mt-1 text-sm text-gray-600 truncate">{conv.lastMessage || '—'}</p>
                   </div>
-                  <p className="mt-1 text-sm text-gray-600 truncate">{conv.lastMessage || '—'}</p>
-                </div>
-              </button>
+                </button>
+              </div>
             ))
           )}
         </div>

@@ -163,6 +163,39 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
   }
 });
 
+// Delete selected conversation histories and their tenant-owned contacts.
+router.post("/conversations/bulk-delete", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const rawIds = (req.body as { contactIds?: unknown }).contactIds;
+    if (
+      !Array.isArray(rawIds) ||
+      rawIds.length === 0 ||
+      rawIds.length > 100 ||
+      rawIds.some((id) => typeof id !== "string" || !mongoose.isValidObjectId(id))
+    ) {
+      res.status(400).json({ error: "contactIds must contain between 1 and 100 valid IDs" });
+      return;
+    }
+
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const requestedIds = [...new Set(rawIds as string[])].map((id) => new mongoose.Types.ObjectId(id));
+    const ownedContacts = await ContactModel.find({ _id: { $in: requestedIds }, userId })
+      .select("_id")
+      .lean();
+    const ownedIds = ownedContacts.map((contact) => contact._id);
+
+    if (ownedIds.length > 0) {
+      await MessageModel.deleteMany({ userId, contactId: { $in: ownedIds } });
+      await ContactModel.deleteMany({ userId, _id: { $in: ownedIds } });
+    }
+
+    res.json({ ok: true, deleted: ownedIds.length });
+  } catch (err: unknown) {
+    logger.error({ err }, "POST /conversations/bulk-delete failed");
+    res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
 // ── POST /api/conversations/:contactId/read
 // Mark all inbound messages currently in a conversation as read for this agent.
 router.post("/conversations/:contactId/read", authenticate, async (req: AuthRequest, res) => {
