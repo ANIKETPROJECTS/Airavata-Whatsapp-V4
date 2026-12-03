@@ -55,3 +55,4 @@
 - [Expo Go media saving](expo-media-library-platform-split.md) — avoid MediaLibraryNext; save Android attachments to a user-approved folder instead of opening app-sharing targets.
 - [Meta tech-provider onboarding](meta-tech-provider-onboarding.md) — AtWassup is an approved Tech Provider using the Airavata_Solution app for client Embedded Signup.
 - [Meta campaign financial attribution](meta-campaign-financial-attribution.md) — distinguish WABA charges from campaign spend and invoice balances; show unavailable rather than infer missing billing data.
+- [ATwassup Smart Bot fallback](atwassup-smart-bot.md) — tenant-enabled AI answers only after keyword automation misses; preserve tenant knowledge isolation, active flows, and the five-minute idle handoff.

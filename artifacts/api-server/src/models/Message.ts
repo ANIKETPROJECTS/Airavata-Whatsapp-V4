@@ -16,6 +16,7 @@ const messageSchema = new Schema(
     whatsappMessageId: { type: String, index: true },
     externalMessageId: { type: String },
     externalRequestHash: { type: String },
+    isAiSmartBotReply: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["QUEUED", "SENT", "DELIVERED", "READ", "FAILED", "RECEIVED"],

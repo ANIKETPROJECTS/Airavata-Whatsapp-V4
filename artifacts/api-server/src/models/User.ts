@@ -19,6 +19,8 @@ const userSchema = new Schema(
     timezone: { type: String, default: "Asia/Kolkata" },
     role: { type: String, enum: ["admin", "client"], default: "client" },
     active: { type: Boolean, default: true, index: true },
+    aiSmartBotEnabled: { type: Boolean, default: false },
+    aiSmartBotKnowledge: { type: String, default: "", maxlength: 12000 },
     permissions: {
       type: [String],
       default: [

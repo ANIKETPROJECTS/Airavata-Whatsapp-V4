@@ -67,6 +67,8 @@ function publicUser(user: any, connection?: any) {
     timezone: user.timezone ?? "Asia/Kolkata",
     role: user.role ?? "client",
     active: user.active !== false,
+    aiSmartBotEnabled: user.aiSmartBotEnabled === true,
+    aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? "",
     permissions: user.permissions ?? DEFAULT_PERMISSIONS,
     protectedAccount,
     creditBalance: user.creditBalance ?? 0,
@@ -128,9 +130,9 @@ router.get("/master-admin/users", async (_req, res) => {
   }
 });
 
-router.post("/master-admin/users", async (req, res) => {
+router.post("/master-admin/users", async (req: AuthRequest, res) => {
   try {
-    const { businessName, email, password, phone, serviceStartDate, servicePaidThroughDate, role, permissions, active, billingMode } = req.body as Record<string, any>;
+    const { businessName, email, password, phone, serviceStartDate, servicePaidThroughDate, role, permissions, active, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge } = req.body as Record<string, any>;
     if (
       typeof businessName !== "string" ||
       businessName.trim().length < 2 ||
@@ -153,6 +155,14 @@ router.post("/master-admin/users", async (req, res) => {
       res.status(400).json({ error: "Billing mode must be unknown, airavata_credits, or meta_direct" });
       return;
     }
+    if (aiSmartBotEnabled !== undefined && typeof aiSmartBotEnabled !== "boolean") {
+      res.status(400).json({ error: "ATwassup Smart Bot must be enabled or disabled" });
+      return;
+    }
+    if (aiSmartBotKnowledge !== undefined && (typeof aiSmartBotKnowledge !== "string" || aiSmartBotKnowledge.length > 12000)) {
+      res.status(400).json({ error: "Business information must be 12,000 characters or fewer" });
+      return;
+    }
     const normalizedEmail = email.toLowerCase().trim();
     if (await UserModel.exists({ email: normalizedEmail })) {
       res.status(409).json({ error: "An account with this email already exists" });
@@ -169,6 +179,8 @@ router.post("/master-admin/users", async (req, res) => {
       role: role === "admin" ? "admin" : "client",
       permissions: Array.isArray(permissions) ? permissions : DEFAULT_PERMISSIONS,
       active: active !== false,
+      aiSmartBotEnabled: aiSmartBotEnabled === true,
+      aiSmartBotKnowledge: typeof aiSmartBotKnowledge === "string" ? aiSmartBotKnowledge.trim() : "",
       billingMode: requestedBillingMode,
       ...(billingMode !== undefined
         ? {
@@ -196,11 +208,12 @@ router.post("/master-admin/users", async (req, res) => {
   }
 });
 
-router.put("/master-admin/users/:id", async (req, res) => {
+router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
   try {
-    const id = validId(req.params.id);
+    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const id = validId(rawId);
     if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode } = req.body as Record<string, any>;
+    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge } = req.body as Record<string, any>;
     const update: Record<string, any> = {};
     if (typeof businessName === "string" && businessName.trim()) {
       if (businessName.trim().length < 2 || businessName.trim().length > 100) {
@@ -245,6 +258,20 @@ router.put("/master-admin/users/:id", async (req, res) => {
     if (role === "admin" || role === "client") update.role = role;
     if (Array.isArray(permissions)) update.permissions = permissions;
     if (typeof active === "boolean") update.active = active;
+    if (aiSmartBotEnabled !== undefined) {
+      if (typeof aiSmartBotEnabled !== "boolean") {
+        res.status(400).json({ error: "ATwassup Smart Bot must be enabled or disabled" });
+        return;
+      }
+      update.aiSmartBotEnabled = aiSmartBotEnabled;
+    }
+    if (aiSmartBotKnowledge !== undefined) {
+      if (typeof aiSmartBotKnowledge !== "string" || aiSmartBotKnowledge.length > 12000) {
+        res.status(400).json({ error: "Business information must be 12,000 characters or fewer" });
+        return;
+      }
+      update.aiSmartBotKnowledge = aiSmartBotKnowledge.trim();
+    }
     if (billingMode !== undefined) {
       if (!BILLING_MODES.includes(billingMode as BillingMode)) {
         res.status(400).json({ error: "Billing mode must be unknown, airavata_credits, or meta_direct" });
@@ -315,7 +342,7 @@ router.get("/master-admin/notifications", async (_req, res) => {
 
     res.json({ notifications, unreadCount: notifications.length, today });
   } catch (error) {
-    req.log?.error?.(error, "Unable to load Master Admin notifications");
+    _req.log?.error?.(error, "Unable to load Master Admin notifications");
     res.status(500).json({ error: "Unable to load Master Admin notifications" });
   }
 });

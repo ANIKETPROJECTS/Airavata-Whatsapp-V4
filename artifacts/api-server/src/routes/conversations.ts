@@ -233,6 +233,9 @@ router.put("/conversations/:contactId/status", authenticate, async (req: AuthReq
           chatState: requestedStatus === "Resolved" ? "CLOSED" : "ACTIVE",
           ...(requestedStatus === "Resolved" ? { lastReadAt: new Date() } : {}),
         },
+        ...(requestedStatus === "Resolved"
+          ? { $unset: { aiSmartBotSessionStartedAt: 1, aiSmartBotLastActivityAt: 1 } }
+          : {}),
       },
       { returnDocument: "after" },
     ).lean();

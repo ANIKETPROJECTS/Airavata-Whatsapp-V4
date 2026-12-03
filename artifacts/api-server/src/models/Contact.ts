@@ -25,6 +25,9 @@ const contactSchema = new Schema(
     lastReadAt: { type: Date },
     // Chatbot engine session — tracks which flow node the contact is currently at
     chatbotSession: { type: Schema.Types.Mixed },
+    // AI fallback conversation window; expires after five minutes of inactivity.
+    aiSmartBotSessionStartedAt: { type: Date },
+    aiSmartBotLastActivityAt: { type: Date },
   },
   { timestamps: true },
 );

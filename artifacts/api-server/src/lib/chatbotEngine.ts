@@ -39,6 +39,7 @@ import {
 } from "./templateComponents";
 import { resolvePricingLookupForUser } from "./pricing";
 import { withCreditCharge, type MessageCategory } from "./creditDeduction";
+import { runAtWassupSmartBot } from "./atWassupSmartBot";
 
 // ── Internal Types ─────────────────────────────────────────────────────────────
 
@@ -377,7 +378,6 @@ export async function runChatbotEngine(
 
   // ── Find a matching trigger in all published flows ────────────────────────
   const publishedFlows = await ChatbotFlowModel.find({ userId, status: "PUBLISHED" }).lean() as ChatbotFlow[];
-  if (!publishedFlows.length) return;
   for (const flow of publishedFlows) {
     await repairBharatBotanicsInterestBranches(flow, userId);
   }
@@ -385,6 +385,10 @@ export async function runChatbotEngine(
   // Priority 1 — keyword triggers (specific beats generic)
   const kwMatch = findKeywordTriggerInFlows(publishedFlows, ctx.text);
   if (kwMatch) {
+    await ContactModel.updateOne(
+      { _id: contactId, userId },
+      { $unset: { aiSmartBotSessionStartedAt: 1, aiSmartBotLastActivityAt: 1 } },
+    );
     await startTrackedFlow(
       kwMatch.flow, kwMatch.startNodeId, phone, contact, userId, contactId, {},
       "KEYWORD", ctx.sourceMessageId,
@@ -392,7 +396,11 @@ export async function runChatbotEngine(
     return;
   }
 
-  // Priority 2 — start triggers (fire on any message when no session is active)
+  // Unmatched messages may continue an AI conversation or start a new one.
+  // Active chatbot flows and keyword matches always keep priority.
+  if (await runAtWassupSmartBot(contactId, userId, ctx.text)) return;
+
+  // Default start triggers run only when the AI fallback did not handle it.
   const startMatch = findStartTrigger(publishedFlows);
   if (startMatch) {
     await startTrackedFlow(

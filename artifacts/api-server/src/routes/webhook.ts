@@ -477,6 +477,9 @@ async function handleIncomingMessage(
         chatState: "ACTIVE",
         ...(isOptOut ? { status: "unsubscribed" } : {}),
       },
+      ...(isOptOut
+        ? { $unset: { aiSmartBotSessionStartedAt: 1, aiSmartBotLastActivityAt: 1 } }
+        : {}),
     },
   );
 
