@@ -15,6 +15,7 @@ import { UserModel } from "../models/User";
 import { WhatsAppCredentialModel } from "../models/WhatsAppCredential";
 import { runWithTenant } from "../lib/tenantDatabase";
 import { decryptToken, encryptToken } from "../lib/credentialCrypto";
+import { getRequiredWabaId } from "../lib/tenantWabaPolicy";
 import { logger } from "../lib/logger";
 import {
   getEcosystemWhatsAppCredentialIds,
@@ -470,7 +471,7 @@ async function onboardWhatsApp(req: AuthRequest, res: Response): Promise<void> {
       res.status(400).json({ error: "Master Admin connections require a target user" });
       return;
     }
-    const owner = await UserModel.findById(ownerUserId).select("email isProtectedMasterAdmin").lean();
+    const owner = await UserModel.findById(ownerUserId).select("email businessName isProtectedMasterAdmin").lean();
     if (!owner) {
       res.status(404).json({ error: "Target user not found" });
       return;
@@ -651,6 +652,22 @@ async function onboardWhatsApp(req: AuthRequest, res: Response): Promise<void> {
           "Meta business account lookup failed",
         );
       }
+    }
+
+    const requiredWabaId = getRequiredWabaId(owner.businessName);
+    if (requiredWabaId && wabaId !== requiredWabaId) {
+      logger.warn(
+        {
+          userId: ownerUserId,
+          expectedWabaId: requiredWabaId,
+          receivedWabaId: wabaId ?? null,
+        },
+        "Rejected Embedded Signup with a WABA outside the tenant's allowed account",
+      );
+      res.status(409).json({
+        error: `AutoGamma must connect its existing WhatsApp Business Account (${requiredWabaId}). In Meta, cancel this signup and select that existing account.`,
+      });
+      return;
     }
 
     /**
@@ -920,7 +937,7 @@ router.get(
     try {
       const userId = new mongoose.Types.ObjectId(req.user!.userId);
       const userIdString = String(userId);
-      const user = await UserModel.findById(userId).select("isProtectedMasterAdmin").lean();
+      const user = await UserModel.findById(userId).select("businessName isProtectedMasterAdmin").lean();
       if (isProtectedMasterAdminUser(user)) {
         res.json({
           isProtectedMasterAdmin: true,
@@ -1030,6 +1047,14 @@ router.post(
         return;
       }
 
+      const requiredWabaId = getRequiredWabaId(user?.businessName);
+      if (requiredWabaId && legacyCredential.wabaId !== requiredWabaId) {
+        res.status(409).json({
+          error: "The saved connection is not AutoGamma's required WhatsApp Business Account. Reconnect through Facebook and select the approved existing account.",
+        });
+        return;
+      }
+
       try {
         decryptToken(legacyCredential.accessTokenEncrypted);
       } catch {
@@ -1123,7 +1148,7 @@ router.post(
     try {
       const userId = new mongoose.Types.ObjectId(userIdString);
       const user = await UserModel.findById(userId)
-        .select("isProtectedMasterAdmin metaPhoneNumberId metaWabaId metaWabaConnected")
+        .select("businessName isProtectedMasterAdmin metaPhoneNumberId metaWabaId metaWabaConnected")
         .lean();
       if (!user) {
         res.status(404).json({ error: "Account not found" });
@@ -1141,6 +1166,14 @@ router.post(
       );
       if (!credential) {
         res.status(404).json({ error: "No saved WhatsApp connection was found for this account" });
+        return;
+      }
+
+      const requiredWabaId = getRequiredWabaId(user.businessName);
+      if (requiredWabaId && credential.wabaId !== requiredWabaId) {
+        res.status(409).json({
+          error: "This connection is not AutoGamma's required WhatsApp Business Account; webhook repair was blocked.",
+        });
         return;
       }
 
