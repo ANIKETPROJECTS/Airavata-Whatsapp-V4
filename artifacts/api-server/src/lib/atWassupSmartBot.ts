@@ -3,12 +3,14 @@ import { ContactModel } from "../models/Contact";
 import { MessageModel } from "../models/Message";
 import { UserModel } from "../models/User";
 import { decryptToken } from "./credentialCrypto";
+import { createAiKnowledgeBase, deleteAiKnowledgeBase } from "./aiKnowledgeBase";
 import { logger } from "./logger";
 import { sendTextMessage } from "./whatsapp";
 
 const SESSION_IDLE_MS = 5 * 60 * 1000;
 const MAX_HISTORY_MESSAGES = 8;
 const MAX_HISTORY_CHARS = 2000;
+const knowledgeIndexJobs = new Map<string, Promise<string>>();
 
 type StoredMessage = {
   direction: "INBOUND" | "OUTBOUND";
@@ -24,6 +26,49 @@ type OpenAIResponse = {
   }>;
   error?: { message?: string };
 };
+
+async function ensureKnowledgeStore(
+  userId: mongoose.Types.ObjectId,
+  knowledge: string,
+  apiKey: string,
+): Promise<string> {
+  const id = String(userId);
+  const existingJob = knowledgeIndexJobs.get(id);
+  if (existingJob) return existingJob;
+
+  const job = (async () => {
+    const created = await createAiKnowledgeBase(apiKey, knowledge);
+    const saved = await UserModel.updateOne(
+      {
+        _id: userId,
+        aiSmartBotVectorStoreId: { $in: [null, ""] },
+        aiSmartBotKnowledge: knowledge,
+      },
+      {
+        $set: {
+          aiSmartBotVectorStoreId: created.vectorStoreId,
+          aiSmartBotVectorFileId: created.fileId,
+          aiSmartBotKnowledgeSyncedAt: new Date(),
+        },
+      },
+    );
+    if (saved.modifiedCount > 0) return created.vectorStoreId;
+
+    const current = await UserModel.findById(userId)
+      .select("+aiSmartBotVectorStoreId")
+      .lean();
+    await deleteAiKnowledgeBase(apiKey, created.vectorStoreId, created.fileId);
+    if (current?.aiSmartBotVectorStoreId) return current.aiSmartBotVectorStoreId;
+    throw new Error("Tenant knowledge changed before indexing could be saved");
+  })();
+
+  knowledgeIndexJobs.set(id, job);
+  try {
+    return await job;
+  } finally {
+    if (knowledgeIndexJobs.get(id) === job) knowledgeIndexJobs.delete(id);
+  }
+}
 
 function getResponseText(response: OpenAIResponse): string {
   const directText = response.output_text?.trim();
@@ -49,7 +94,7 @@ export async function runAtWassupSmartBot(
   if (!text?.trim()) return false;
 
   const user = await UserModel.findById(userId)
-    .select("businessName aiSmartBotEnabled +aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId")
+    .select("businessName aiSmartBotEnabled aiSmartBotKnowledge +aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId")
     .lean();
   if (!user?.aiSmartBotEnabled) return false;
 
@@ -64,9 +109,21 @@ export async function runAtWassupSmartBot(
     logger.error({ userId: String(userId) }, "Unable to decrypt tenant ATwassup Smart Bot API key");
     return false;
   }
-  if (!user.aiSmartBotVectorStoreId) {
-    logger.warn({ userId: String(userId) }, "ATwassup Smart Bot knowledge store is not ready");
+  const knowledge = String(user.aiSmartBotKnowledge ?? "").trim();
+  if (!knowledge) {
+    logger.warn({ userId: String(userId) }, "ATwassup Smart Bot has no approved business information");
     return false;
+  }
+  let vectorStoreId = user.aiSmartBotVectorStoreId;
+  if (!vectorStoreId) {
+    try {
+      vectorStoreId = await ensureKnowledgeStore(userId, knowledge, apiKey);
+    } catch (error) {
+      logger.warn(
+        { userId: String(userId), error: error instanceof Error ? error.message : String(error) },
+        "ATwassup Smart Bot could not create the tenant knowledge store; using temporary prompt fallback",
+      );
+    }
   }
 
   const contact = await ContactModel.findOne({ _id: contactId, userId })
@@ -135,7 +192,9 @@ export async function runAtWassupSmartBot(
 
   const instructions = [
     `You are ATwassup Smart Bot for ${user.businessName}.`,
-    "Search the connected business knowledge store before answering, and use only facts it returns.",
+    vectorStoreId
+      ? "Search the connected business knowledge store before answering, and use only facts it returns."
+      : `Use only facts from this approved business information:\n${knowledge}`,
     "Be friendly, concise, and reply in the language used by the customer.",
     "Do not invent facts, prices, policies, availability, or promises.",
     "If the information does not answer the question, say you will connect them with the team.",
@@ -155,11 +214,15 @@ export async function runAtWassupSmartBot(
         model: "gpt-6-luna",
         instructions,
         input: conversation,
-        tools: [{
-          type: "file_search",
-          vector_store_ids: [user.aiSmartBotVectorStoreId],
-          max_num_results: 4,
-        }],
+        ...(vectorStoreId
+          ? {
+              tools: [{
+                type: "file_search",
+                vector_store_ids: [vectorStoreId],
+                max_num_results: 4,
+              }],
+            }
+          : {}),
         max_output_tokens: 300,
       }),
       signal: AbortSignal.timeout(20_000),
@@ -168,7 +231,7 @@ export async function runAtWassupSmartBot(
     const payload = await response.json().catch(() => ({})) as OpenAIResponse;
     if (!response.ok) {
       logger.error(
-        { userId: String(userId), status: response.status },
+        { userId: String(userId), status: response.status, providerError: payload.error?.message?.slice(0, 500) },
         "ATwassup Smart Bot provider request failed",
       );
       return false;
