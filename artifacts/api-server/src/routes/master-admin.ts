@@ -12,6 +12,7 @@ import {
   renameTenantDatabase,
 } from "../lib/tenantMigration";
 import { signToken } from "../lib/jwt";
+import { encryptToken } from "../lib/credentialCrypto";
 import { authenticate, requireMasterAdmin, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import {
@@ -69,6 +70,7 @@ function publicUser(user: any, connection?: any) {
     active: user.active !== false,
     aiSmartBotEnabled: user.aiSmartBotEnabled === true,
     aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? "",
+    aiSmartBotHasApiKey: Boolean(user.aiSmartBotApiKeyEncrypted),
     permissions: user.permissions ?? DEFAULT_PERMISSIONS,
     protectedAccount,
     creditBalance: user.creditBalance ?? 0,
@@ -114,7 +116,7 @@ router.get("/master-admin/me", (_req, res) => {
 
 router.get("/master-admin/users", async (_req, res) => {
   try {
-    const users = await UserModel.find().sort({ createdAt: -1 }).lean();
+    const users = await UserModel.find().select("+aiSmartBotApiKeyEncrypted").sort({ createdAt: -1 }).lean();
     const ids = users.map((user) => user._id);
     const connections = await Promise.all(
       ids.map((id) =>
@@ -161,6 +163,10 @@ router.post("/master-admin/users", async (req: AuthRequest, res) => {
     }
     if (aiSmartBotKnowledge !== undefined && (typeof aiSmartBotKnowledge !== "string" || aiSmartBotKnowledge.length > 12000)) {
       res.status(400).json({ error: "Business information must be 12,000 characters or fewer" });
+      return;
+    }
+    if (aiSmartBotEnabled === true) {
+      res.status(400).json({ error: "Save this user's AI API key before enabling ATwassup Smart Bot" });
       return;
     }
     const normalizedEmail = email.toLowerCase().trim();
@@ -213,8 +219,34 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
     const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const id = validId(rawId);
     if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge } = req.body as Record<string, any>;
+    const existingUser = await UserModel.findById(id)
+      .select("businessName phone email isProtectedMasterAdmin aiSmartBotEnabled +aiSmartBotApiKeyEncrypted")
+      .lean();
+    if (!existingUser) { res.status(404).json({ error: "User not found" }); return; }
+    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge, aiSmartBotApiKey, clearAiSmartBotApiKey } = req.body as Record<string, any>;
     const update: Record<string, any> = {};
+    if (aiSmartBotApiKey !== undefined && (typeof aiSmartBotApiKey !== "string" || aiSmartBotApiKey.length > 512)) {
+      res.status(400).json({ error: "AI API key must be 512 characters or fewer" });
+      return;
+    }
+    if (clearAiSmartBotApiKey !== undefined && typeof clearAiSmartBotApiKey !== "boolean") {
+      res.status(400).json({ error: "AI API key removal flag must be true or false" });
+      return;
+    }
+    if (clearAiSmartBotApiKey === true && aiSmartBotEnabled === true) {
+      res.status(400).json({ error: "Disable ATwassup Smart Bot before removing its API key" });
+      return;
+    }
+    const submittedAiKey = typeof aiSmartBotApiKey === "string" ? aiSmartBotApiKey.trim() : "";
+    if (submittedAiKey && clearAiSmartBotApiKey === true) {
+      res.status(400).json({ error: "Save a replacement key or remove the existing key, not both" });
+      return;
+    }
+    if (submittedAiKey) update.aiSmartBotApiKeyEncrypted = encryptToken(submittedAiKey);
+    if (clearAiSmartBotApiKey === true) {
+      update.aiSmartBotApiKeyEncrypted = "";
+      update.aiSmartBotEnabled = false;
+    }
     if (typeof businessName === "string" && businessName.trim()) {
       if (businessName.trim().length < 2 || businessName.trim().length > 100) {
         res.status(400).json({ error: "Business name must be between 2 and 100 characters" });
@@ -289,9 +321,15 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
       }
       update.passwordHash = await bcrypt.hash(password, 12);
     }
+    const willBeEnabled = update.aiSmartBotEnabled ?? (existingUser.aiSmartBotEnabled === true);
+    const willHaveAiKey = clearAiSmartBotApiKey === true
+      ? false
+      : Boolean(submittedAiKey || existingUser.aiSmartBotApiKeyEncrypted);
+    if (willBeEnabled && !willHaveAiKey) {
+      res.status(400).json({ error: "Save this user's AI API key before enabling ATwassup Smart Bot" });
+      return;
+    }
     if (!Object.keys(update).length) { res.status(400).json({ error: "No valid changes provided" }); return; }
-    const existingUser = await UserModel.findById(id).select("businessName phone email isProtectedMasterAdmin").lean();
-    if (!existingUser) { res.status(404).json({ error: "User not found" }); return; }
     if (isProtectedMasterAdminUser(existingUser)) {
       update.isProtectedMasterAdmin = true;
     }
@@ -302,7 +340,9 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
         typeof existingUser.phone === "string" ? existingUser.phone : undefined,
       );
     }
-    const user = await UserModel.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true }).lean();
+    const user = await UserModel.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true })
+      .select("+aiSmartBotApiKeyEncrypted")
+      .lean();
     if (!user) { res.status(404).json({ error: "User not found" }); return; }
     const connection = await runWithTenant(String(id), () =>
       WhatsAppCredentialModel.findOne({ userId: id }).lean(),

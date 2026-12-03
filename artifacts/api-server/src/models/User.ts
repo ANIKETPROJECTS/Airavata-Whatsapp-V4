@@ -21,6 +21,7 @@ const userSchema = new Schema(
     active: { type: Boolean, default: true, index: true },
     aiSmartBotEnabled: { type: Boolean, default: false },
     aiSmartBotKnowledge: { type: String, default: "", maxlength: 12000 },
+    aiSmartBotApiKeyEncrypted: { type: String, select: false },
     permissions: {
       type: [String],
       default: [

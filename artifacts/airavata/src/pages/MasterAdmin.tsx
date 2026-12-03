@@ -22,7 +22,7 @@ type ManagedUser = {
   billingMode: 'unknown' | 'airavata_credits' | 'meta_direct';
   billingModeSetAt?: string | null; billingModeSetBy?: string | null;
   billingModeSetSource?: 'system_default' | 'master_admin';
-  aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string;
+  aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string; aiSmartBotHasApiKey: boolean;
   protectedAccount?: boolean;
   createdAt: string; connection: { connected: boolean; wabaId?: string | null; phoneNumberId?: string | null };
 };
@@ -249,6 +249,8 @@ export default function MasterAdmin() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [form, setForm] = useState<UserForm>(blankForm);
   const [showForm, setShowForm] = useState(false);
+  const [aiKeyUserId, setAiKeyUserId] = useState('');
+  const [aiKeyDraft, setAiKeyDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
   const [location, navigate] = useLocation();
@@ -336,6 +338,10 @@ export default function MasterAdmin() {
       toast.error('Business information must be 12,000 characters or fewer');
       return;
     }
+    if (form.aiSmartBotEnabled && !selected?.aiSmartBotHasApiKey) {
+      toast.error('Save this user’s Luna API key before enabling ATwassup Smart Bot');
+      return;
+    }
     try {
       const body = { ...form, ...(form.password ? {} : { password: undefined }) };
       if (selected) await masterApi.put(`/master-admin/users/${selected.id}`, body);
@@ -349,6 +355,29 @@ export default function MasterAdmin() {
       setShowForm(false);
       await load();
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Unable to save user'); }
+  };
+  const saveAiApiKey = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!aiKeyUserId) { toast.error('Select a user first'); return; }
+    if (!aiKeyDraft.trim() || aiKeyDraft.length > 512) {
+      toast.error('Enter an API key up to 512 characters');
+      return;
+    }
+    try {
+      await masterApi.put(`/master-admin/users/${aiKeyUserId}`, { aiSmartBotApiKey: aiKeyDraft.trim() });
+      setAiKeyDraft('');
+      toast.success('Tenant API key saved securely');
+      await load();
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Unable to save API key'); }
+  };
+  const removeAiApiKey = async () => {
+    if (!aiKeyUserId) { toast.error('Select a user first'); return; }
+    try {
+      await masterApi.put(`/master-admin/users/${aiKeyUserId}`, { clearAiSmartBotApiKey: true });
+      setAiKeyDraft('');
+      toast.success('API key removed and Smart Bot disabled for this user');
+      await load();
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'Unable to remove API key'); }
   };
   const removeUser = async (user: ManagedUser) => {
     if (user.protectedAccount) {
@@ -512,6 +541,28 @@ export default function MasterAdmin() {
               )}
             </section>
           )}
+          {activePage === 'users' && <section className="rounded-xl bg-white border p-6">
+            <div className="mb-4">
+              <h2 className="text-lg font-bold">Tenant GPT-6 Luna API keys</h2>
+              <p className="mt-1 text-sm text-slate-500">Save a separate key for each user. Keys are encrypted on the server and never shown again.</p>
+            </div>
+            <form onSubmit={saveAiApiKey} className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
+              <label className="text-sm font-medium">User
+                <select required value={aiKeyUserId} onChange={e => setAiKeyUserId(e.target.value)} className="mt-1 w-full rounded-lg border bg-white px-3 py-2">
+                  <option value="">Select a user</option>
+                  {users.map(user => <option key={user.id} value={user.id}>{user.businessName} {user.aiSmartBotHasApiKey ? '· key saved' : '· no key'}</option>)}
+                </select>
+              </label>
+              <label className="text-sm font-medium">API key
+                <input required type="password" autoComplete="new-password" value={aiKeyDraft} onChange={e => setAiKeyDraft(e.target.value.slice(0, 512))} maxLength={512} placeholder="Paste or replace this user’s key" className="mt-1 w-full rounded-lg border px-3 py-2" />
+              </label>
+              <button disabled={!aiKeyUserId || !aiKeyDraft.trim()} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save key</button>
+            </form>
+            {users.find(user => user.id === aiKeyUserId)?.aiSmartBotHasApiKey && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+              <span>A key is saved for this user. Saving a new one replaces it.</span>
+              <button type="button" onClick={removeAiApiKey} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">Remove key and disable bot</button>
+            </div>}
+          </section>}
           {activePage === 'connections' && <section className="rounded-xl bg-white border overflow-hidden"><div className="p-6 border-b"><h2 className="text-xl font-bold">Facebook & WhatsApp connections</h2><p className="text-sm text-slate-500 mt-1">Connect, reconnect, inspect and disconnect any user account. Meta credentials remain encrypted and hidden.</p></div><div className="p-5 border-b"><AdminToolbar search={directorySearch} onSearch={setDirectorySearch} searchPlaceholder="Search connection owners…" filter={directoryFilter} onFilter={setDirectoryFilter} filterOptions={[['all', 'All users'], ['connected', 'Connected'], ['unconnected', 'Not connected'], ['active', 'Active accounts'], ['inactive', 'Inactive accounts']]} sort={directorySort} onSort={setDirectorySort} sortOptions={[['newest', 'Newest first'], ['name', 'Name A–Z'], ['credits', 'Highest balance']]} viewMode={directoryView} onViewMode={setDirectoryView} /></div><div className={directoryView === 'grid' ? 'grid md:grid-cols-2 gap-4 p-5' : 'divide-y'}>{visibleUsers.map(user => <div key={user.id} className={`p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${directoryView === 'grid' ? 'rounded-xl border' : ''}`}><div className="flex items-center gap-3"><div className={`rounded-lg p-2 ${user.connection.connected ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}`}><Link2Off className="w-5 h-5" /></div><div><p className="font-semibold">{user.businessName}</p><p className="text-xs text-slate-500">{user.email}</p><p className={`text-xs mt-1 ${user.connection.connected ? 'text-emerald-600' : 'text-slate-400'}`}>{user.connection.connected ? `Connected · ${user.connection.phoneNumberId ?? 'Phone ID unavailable'}` : 'Not connected'}</p>{user.connection.connected && <p className="text-[11px] text-slate-400 mt-1">WABA: {user.connection.wabaId ?? 'Unavailable'}</p>}</div></div><div className="flex flex-wrap gap-2"><button disabled={isConnectingFacebook} onClick={() => launchFacebookSignup(user.id)} className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">{isConnectingFacebook ? 'Connecting…' : user.connection.connected ? 'Reconnect Facebook' : 'Connect Facebook'}</button>{user.connection.connected && <button onClick={() => disconnect(user)} className="rounded-lg border border-amber-200 px-3 py-2 text-sm text-amber-700 hover:bg-amber-50">Disconnect</button>}</div></div>)}</div>{!visibleUsers.length && <div className="p-8 text-center text-sm text-slate-500">No connections match these filters.</div>}</section>}
           {activePage === 'reports' && !reportUserId && <section className="rounded-xl bg-white border overflow-hidden"><div className="p-6 border-b"><h2 className="text-xl font-bold">User reports</h2><p className="text-sm text-slate-500 mt-1">Each account has a dedicated report with detailed usage, balances and transaction history.</p></div><div className="p-5 border-b"><AdminToolbar search={directorySearch} onSearch={setDirectorySearch} searchPlaceholder="Search reports by user name or email…" filter={directoryFilter} onFilter={setDirectoryFilter} filterOptions={[['all', 'All users'], ['active', 'Active accounts'], ['inactive', 'Inactive accounts'], ['connected', 'Connected'], ['unconnected', 'Not connected']]} sort={directorySort} onSort={setDirectorySort} sortOptions={[['newest', 'Newest first'], ['name', 'Name A–Z'], ['credits', 'Highest balance']]} viewMode={directoryView} onViewMode={setDirectoryView} /></div><div className={directoryView === 'grid' ? 'grid md:grid-cols-2 gap-4 p-5' : 'divide-y'}>{visibleUsers.map(user => <div key={user.id} className={`p-5 flex items-center justify-between gap-4 ${directoryView === 'grid' ? 'rounded-xl border' : ''}`}><div><p className="font-semibold">{user.businessName}</p><p className="text-xs text-slate-500">{user.email} · Started {new Date(user.createdAt).toLocaleDateString()}</p><p className="text-xs text-slate-400 mt-1">{user.creditBalance.toLocaleString()} current credits · {user.active ? 'Active account' : 'Inactive account'}</p></div><button onClick={() => showReport(user)} className="shrink-0 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700">Open detailed report</button></div>)}</div>{!visibleUsers.length && <div className="p-8 text-center text-sm text-slate-500">No reports match these filters.</div>}</section>}
           {activePage === 'reports' && reportUserId && <section className="space-y-6">{!report && <div className="rounded-xl bg-white border p-10 text-center text-slate-500">Loading detailed report…</div>}{report && <><button onClick={() => goTo('reports')} className="text-sm font-semibold text-emerald-700 hover:underline">← Back to all reports</button><div className="rounded-xl bg-white border p-6 flex flex-col lg:flex-row lg:items-start justify-between gap-5"><div><p className="text-xs uppercase tracking-wider text-emerald-600 font-semibold">Account report</p><h2 className="text-2xl font-bold mt-1">{report.user.businessName}</h2><p className="text-sm text-slate-500 mt-1">{report.user.email} · Joined {new Date(report.user.createdAt).toLocaleDateString()}</p></div><div className="flex gap-2"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${report.user.active ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{report.user.active ? 'Active' : 'Inactive'}</span><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{report.user.role}</span></div></div><div className="grid grid-cols-2 lg:grid-cols-5 gap-4">{[['Current balance', report.user.creditBalance], ['Used today', report.usage.dayUsed], ['Used this week', report.usage.weekUsed], ['Used this month', report.usage.monthUsed], ['Total purchased', report.usage.totalPurchased]].map(([label, value]) => <div key={label} className="rounded-xl bg-white border p-5"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-bold">{Number(value).toLocaleString()}</p><p className="text-xs text-slate-400 mt-1">credits</p></div>)}</div><div className="grid lg:grid-cols-3 gap-6"><section className="lg:col-span-2 rounded-xl bg-white border overflow-hidden"><div className="p-5 border-b"><h3 className="font-bold">Credit activity</h3><p className="text-sm text-slate-500 mt-1">{report.usage.totalTransactions} total transactions recorded for this account.</p></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-slate-500"><tr><th className="px-5 py-3">Date</th><th className="px-5 py-3">Type</th><th className="px-5 py-3">Amount</th><th className="px-5 py-3">Balance after</th><th className="px-5 py-3">Description</th></tr></thead><tbody className="divide-y">{report.transactions.map((item: any) => <tr key={item.id}><td className="px-5 py-3 whitespace-nowrap">{new Date(item.createdAt).toLocaleString()}</td><td className="px-5 py-3">{item.type}</td><td className="px-5 py-3 font-semibold">{item.amount.toLocaleString()}</td><td className="px-5 py-3">{item.balanceAfter.toLocaleString()}</td><td className="px-5 py-3 text-slate-500">{item.description || '—'}</td></tr>)}</tbody></table>{!report.transactions.length && <div className="p-8 text-center text-sm text-slate-500">No transactions recorded.</div>}</div></section><section className="rounded-xl bg-white border p-5"><h3 className="font-bold">Account details</h3><div className="mt-4 space-y-4 text-sm"><div className="flex justify-between gap-3"><span className="text-slate-500">Connection</span><span className={report.user.metaWabaConnected ? 'text-emerald-600 font-semibold' : 'text-slate-500'}>{report.user.metaWabaConnected ? 'Connected' : 'Not connected'}</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Total used</span><span className="font-semibold">{Number(report.usage.totalUsed).toLocaleString()} credits</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Transactions</span><span className="font-semibold">{report.usage.totalTransactions}</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Report period</span><span className="font-semibold">Last 30 days</span></div></div><button onClick={() => openCreditEditor(users.find(user => user.id === reportUserId) ?? selected as ManagedUser)} className="mt-6 w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white">Adjust user credits</button></section></div></>}</section>}

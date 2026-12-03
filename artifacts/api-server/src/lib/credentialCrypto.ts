@@ -1,5 +1,6 @@
 /**
- * AES-256-GCM encrypt/decrypt helpers for WhatsApp access tokens.
+ * AES-256-GCM encrypt/decrypt helpers for server-held credentials, including
+ * WhatsApp access tokens and tenant AI API keys.
  *
  * Storage format (base64-encoded): IV (12 bytes) | authTag (16 bytes) | ciphertext
  *

@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { ContactModel } from "../models/Contact";
 import { MessageModel } from "../models/Message";
 import { UserModel } from "../models/User";
+import { decryptToken } from "./credentialCrypto";
 import { logger } from "./logger";
 import { sendTextMessage } from "./whatsapp";
 
@@ -47,7 +48,7 @@ export async function runAtWassupSmartBot(
   if (!text?.trim()) return false;
 
   const user = await UserModel.findById(userId)
-    .select("businessName aiSmartBotEnabled aiSmartBotKnowledge")
+    .select("businessName aiSmartBotEnabled aiSmartBotKnowledge +aiSmartBotApiKeyEncrypted")
     .lean();
   if (!user?.aiSmartBotEnabled) return false;
 
@@ -57,9 +58,15 @@ export async function runAtWassupSmartBot(
     return false;
   }
 
-  const apiKey = process.env.CHAT_GPT_LUNA_API_KEY;
-  if (!apiKey) {
-    logger.error({ userId: String(userId) }, "ATwassup Smart Bot API key is not configured");
+  if (!user.aiSmartBotApiKeyEncrypted) {
+    logger.warn({ userId: String(userId) }, "ATwassup Smart Bot has no tenant API key");
+    return false;
+  }
+  let apiKey: string;
+  try {
+    apiKey = decryptToken(user.aiSmartBotApiKeyEncrypted);
+  } catch {
+    logger.error({ userId: String(userId) }, "Unable to decrypt tenant ATwassup Smart Bot API key");
     return false;
   }
 
