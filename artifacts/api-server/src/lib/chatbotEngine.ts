@@ -56,6 +56,11 @@ interface ChatbotEdge {
   sourceHandle?: string | null;
 }
 
+function looksLikeCustomerQuestion(text: string): boolean {
+  return /[?？¿؟]/u.test(text) ||
+    /\b(what|who|where|when|why|how|which|can you|could you|do you|is there|are there|tell me about)\b/i.test(text);
+}
+
 async function resolveTemplateDetails(
   userId: mongoose.Types.ObjectId,
   templateName: string,
@@ -317,6 +322,15 @@ export async function runChatbotEngine(
 
       // User sent a plain text message while mid-flow.
       const waitingNode = flow.nodes.find((n) => n.id === session.currentNodeId);
+      if (
+        ctx.text &&
+        !ctx.interactiveReplyId &&
+        waitingNode?.type === "question" &&
+        looksLikeCustomerQuestion(ctx.text) &&
+        await runAtWassupSmartBot(contactId, userId, ctx.text)
+      ) {
+        return;
+      }
       if (ctx.text && waitingNode?.type === "question") {
         const variable = String(waitingNode.data["variable"] ?? "").trim();
         const nextVariables = { ...(session.variables ?? {}) };
@@ -367,6 +381,10 @@ export async function runChatbotEngine(
         );
         return;
       }
+
+      // Give unmatched free text to the AI fallback while preserving the
+      // flow state for a later valid button/list reply.
+      if (ctx.text && !ctx.interactiveReplyId && await runAtWassupSmartBot(contactId, userId, ctx.text)) return;
 
       // Stay in session, no action — wait for valid button press
       return;
