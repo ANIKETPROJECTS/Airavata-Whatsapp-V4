@@ -22,7 +22,7 @@ type ManagedUser = {
   billingMode: 'unknown' | 'airavata_credits' | 'meta_direct';
   billingModeSetAt?: string | null; billingModeSetBy?: string | null;
   billingModeSetSource?: 'system_default' | 'master_admin';
-  aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string; aiSmartBotHasApiKey: boolean;
+  aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string; aiSmartBotHasApiKey: boolean; aiSmartBotKnowledgeReady: boolean;
   protectedAccount?: boolean;
   createdAt: string; connection: { connected: boolean; wabaId?: string | null; phoneNumberId?: string | null };
 };
@@ -544,7 +544,7 @@ export default function MasterAdmin() {
           {activePage === 'users' && <section className="rounded-xl bg-white border p-6">
             <div className="mb-4">
               <h2 className="text-lg font-bold">Tenant GPT-6 Luna API keys</h2>
-              <p className="mt-1 text-sm text-slate-500">Save a separate key for each user. Keys are encrypted on the server and never shown again.</p>
+              <p className="mt-1 text-sm text-slate-500">Save a separate key for each user. Keys are encrypted on the server and never shown again. Business information is uploaded to that user’s OpenAI knowledge store.</p>
             </div>
             <form onSubmit={saveAiApiKey} className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
               <label className="text-sm font-medium">User
@@ -558,6 +558,13 @@ export default function MasterAdmin() {
               </label>
               <button disabled={!aiKeyUserId || !aiKeyDraft.trim()} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save key</button>
             </form>
+            {users.find(user => user.id === aiKeyUserId) && <p className="mt-3 text-xs text-slate-600">
+              {users.find(user => user.id === aiKeyUserId)?.aiSmartBotKnowledgeReady
+                ? 'Business information is indexed for this user.'
+                : users.find(user => user.id === aiKeyUserId)?.aiSmartBotHasApiKey
+                  ? 'Key is saved. Add or save business information to index it.'
+                  : 'Save a key and business information before enabling Smart Bot.'}
+            </p>}
             {users.find(user => user.id === aiKeyUserId)?.aiSmartBotHasApiKey && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
               <span>A key is saved for this user. Saving a new one replaces it.</span>
               <button type="button" onClick={removeAiApiKey} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">Remove key and disable bot</button>

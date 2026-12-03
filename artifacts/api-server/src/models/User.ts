@@ -22,6 +22,9 @@ const userSchema = new Schema(
     aiSmartBotEnabled: { type: Boolean, default: false },
     aiSmartBotKnowledge: { type: String, default: "", maxlength: 12000 },
     aiSmartBotApiKeyEncrypted: { type: String, select: false },
+    aiSmartBotVectorStoreId: { type: String, select: false },
+    aiSmartBotVectorFileId: { type: String, select: false },
+    aiSmartBotKnowledgeSyncedAt: { type: Date, select: false },
     permissions: {
       type: [String],
       default: [

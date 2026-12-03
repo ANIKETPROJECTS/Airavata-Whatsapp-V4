@@ -12,7 +12,8 @@ import {
   renameTenantDatabase,
 } from "../lib/tenantMigration";
 import { signToken } from "../lib/jwt";
-import { encryptToken } from "../lib/credentialCrypto";
+import { decryptToken, encryptToken } from "../lib/credentialCrypto";
+import { createAiKnowledgeBase, deleteAiKnowledgeBase } from "../lib/aiKnowledgeBase";
 import { authenticate, requireMasterAdmin, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import {
@@ -71,6 +72,7 @@ function publicUser(user: any, connection?: any) {
     aiSmartBotEnabled: user.aiSmartBotEnabled === true,
     aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? "",
     aiSmartBotHasApiKey: Boolean(user.aiSmartBotApiKeyEncrypted),
+    aiSmartBotKnowledgeReady: Boolean(user.aiSmartBotVectorStoreId),
     permissions: user.permissions ?? DEFAULT_PERMISSIONS,
     protectedAccount,
     creditBalance: user.creditBalance ?? 0,
@@ -116,7 +118,10 @@ router.get("/master-admin/me", (_req, res) => {
 
 router.get("/master-admin/users", async (_req, res) => {
   try {
-    const users = await UserModel.find().select("+aiSmartBotApiKeyEncrypted").sort({ createdAt: -1 }).lean();
+    const users = await UserModel.find()
+      .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
+      .sort({ createdAt: -1 })
+      .lean();
     const ids = users.map((user) => user._id);
     const connections = await Promise.all(
       ids.map((id) =>
@@ -220,7 +225,7 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
     const id = validId(rawId);
     if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
     const existingUser = await UserModel.findById(id)
-      .select("businessName phone email isProtectedMasterAdmin aiSmartBotEnabled +aiSmartBotApiKeyEncrypted")
+      .select("businessName phone email isProtectedMasterAdmin aiSmartBotEnabled aiSmartBotKnowledge +aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
       .lean();
     if (!existingUser) { res.status(404).json({ error: "User not found" }); return; }
     const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge, aiSmartBotApiKey, clearAiSmartBotApiKey } = req.body as Record<string, any>;
@@ -329,6 +334,58 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
       res.status(400).json({ error: "Save this user's AI API key before enabling ATwassup Smart Bot" });
       return;
     }
+    const nextKnowledge = String(update.aiSmartBotKnowledge ?? existingUser.aiSmartBotKnowledge ?? "").trim();
+    if (willBeEnabled && !nextKnowledge) {
+      res.status(400).json({ error: "Add business information before enabling ATwassup Smart Bot" });
+      return;
+    }
+    const oldVectorStoreId = String(existingUser.aiSmartBotVectorStoreId ?? "");
+    const oldVectorFileId = String(existingUser.aiSmartBotVectorFileId ?? "");
+    const keyChanged = Boolean(submittedAiKey || clearAiSmartBotApiKey === true);
+    const knowledgeChanged = update.aiSmartBotKnowledge !== undefined;
+    let oldApiKey = "";
+    let nextApiKey = submittedAiKey;
+    const needsExistingKey = !submittedAiKey && clearAiSmartBotApiKey !== true &&
+      Boolean(nextKnowledge) && (knowledgeChanged || !oldVectorStoreId);
+    const needsOldKeyForCleanup = Boolean(oldVectorStoreId) && (keyChanged || !nextKnowledge);
+    if ((needsExistingKey || needsOldKeyForCleanup) && existingUser.aiSmartBotApiKeyEncrypted) {
+      try {
+        oldApiKey = decryptToken(existingUser.aiSmartBotApiKeyEncrypted);
+      } catch {
+        if (needsExistingKey) {
+          res.status(400).json({ error: "The saved AI key could not be read. Save the user's key again." });
+          return;
+        }
+      }
+    }
+    if (!submittedAiKey && clearAiSmartBotApiKey !== true) nextApiKey = oldApiKey;
+
+    let newKnowledgeBase: { vectorStoreId: string; fileId: string } | null = null;
+    const shouldSyncKnowledge = Boolean(nextKnowledge && nextApiKey) &&
+      (keyChanged || knowledgeChanged || !oldVectorStoreId);
+    if (shouldSyncKnowledge) {
+      try {
+        newKnowledgeBase = await createAiKnowledgeBase(
+          nextApiKey,
+          nextKnowledge,
+        );
+      } catch {
+        res.status(502).json({ error: "Could not index this user's business information. No changes were saved." });
+        return;
+      }
+      update.aiSmartBotVectorStoreId = newKnowledgeBase.vectorStoreId;
+      update.aiSmartBotVectorFileId = newKnowledgeBase.fileId;
+      update.aiSmartBotKnowledgeSyncedAt = new Date();
+    } else if (!nextKnowledge || clearAiSmartBotApiKey === true) {
+      update.aiSmartBotVectorStoreId = "";
+      update.aiSmartBotVectorFileId = "";
+      update.aiSmartBotKnowledgeSyncedAt = null;
+    }
+    const willHaveKnowledgeBase = Boolean(newKnowledgeBase?.vectorStoreId || oldVectorStoreId);
+    if (willBeEnabled && !willHaveKnowledgeBase) {
+      res.status(400).json({ error: "Save a user's API key and business information to build its knowledge store before enabling Smart Bot" });
+      return;
+    }
     if (!Object.keys(update).length) { res.status(400).json({ error: "No valid changes provided" }); return; }
     if (isProtectedMasterAdminUser(existingUser)) {
       update.isProtectedMasterAdmin = true;
@@ -340,10 +397,33 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
         typeof existingUser.phone === "string" ? existingUser.phone : undefined,
       );
     }
-    const user = await UserModel.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true })
-      .select("+aiSmartBotApiKeyEncrypted")
-      .lean();
-    if (!user) { res.status(404).json({ error: "User not found" }); return; }
+    let user: any;
+    try {
+      user = await UserModel.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true })
+        .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
+        .lean();
+    } catch (error) {
+      if (newKnowledgeBase) {
+        await deleteAiKnowledgeBase(nextApiKey, newKnowledgeBase.vectorStoreId, newKnowledgeBase.fileId);
+      }
+      throw error;
+    }
+    if (!user) {
+      if (newKnowledgeBase) {
+        await deleteAiKnowledgeBase(nextApiKey, newKnowledgeBase.vectorStoreId, newKnowledgeBase.fileId);
+      }
+      res.status(404).json({ error: "User not found" });
+      return;
+    }
+    if (oldVectorStoreId && oldVectorStoreId !== String(user?.aiSmartBotVectorStoreId ?? "")) {
+      if (oldApiKey) {
+        try {
+          await deleteAiKnowledgeBase(oldApiKey, oldVectorStoreId, oldVectorFileId);
+        } catch {
+          logger.warn({ userId: String(id) }, "Could not remove replaced ATwassup Smart Bot knowledge store");
+        }
+      }
+    }
     const connection = await runWithTenant(String(id), () =>
       WhatsAppCredentialModel.findOne({ userId: id }).lean(),
     );
@@ -390,7 +470,9 @@ router.get("/master-admin/notifications", async (_req, res) => {
 router.delete("/master-admin/users/:id", async (req, res) => {
   const id = validId(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-  const user = await UserModel.findById(id);
+  const user = await UserModel.findById(id)
+    .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
+    .lean();
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   if (isProtectedMasterAdminUser(user)) {
     res.status(403).json({ error: "This protected Master Admin account cannot be deleted" });
@@ -401,6 +483,19 @@ router.delete("/master-admin/users/:id", async (req, res) => {
   } catch {
     res.status(503).json({ error: "Unable to remove the user's workspace database" });
     return;
+  }
+  if (user.aiSmartBotVectorStoreId) {
+    try {
+      if (!user.aiSmartBotApiKeyEncrypted) throw new Error("Tenant AI key is missing");
+      await deleteAiKnowledgeBase(
+        decryptToken(user.aiSmartBotApiKeyEncrypted),
+        user.aiSmartBotVectorStoreId,
+        user.aiSmartBotVectorFileId ?? undefined,
+      );
+    } catch {
+      res.status(503).json({ error: "The workspace was removed, but its OpenAI knowledge store could not be deleted. Retry account deletion to finish cleanup." });
+      return;
+    }
   }
   await UserModel.deleteOne({ _id: id });
   res.json({ ok: true });
