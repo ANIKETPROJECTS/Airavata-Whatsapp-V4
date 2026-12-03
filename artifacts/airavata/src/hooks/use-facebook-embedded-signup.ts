@@ -84,7 +84,12 @@ export function useFacebookEmbeddedSignup(
       const data = message as {
         type?: string;
         event?: string;
-        data?: { waba_id?: string; phone_number_id?: string };
+      data?: {
+        waba_id?: string;
+        messaging_account_ids?: string[];
+        phone_number_id?: string;
+        is_on_biz_app?: boolean;
+      };
       };
 
       if (data.type !== "WA_EMBEDDED_SIGNUP") return;
@@ -96,14 +101,18 @@ export function useFacebookEmbeddedSignup(
         hasPhoneNumberId: Boolean(data.data?.phone_number_id),
       });
 
-      if (data.event === "FINISH" && data.data) {
+      const isSignupFinished =
+        data.event === "FINISH" ||
+        data.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+      if (isSignupFinished && data.data) {
         signupIdsRef.current = {
-          wabaId: data.data.waba_id,
+          wabaId: data.data.waba_id ?? data.data.messaging_account_ids?.[0],
           phoneNumberId: data.data.phone_number_id,
         };
         console.log("[WhatsApp Embedded Signup] FINISH IDs captured", {
-          wabaId: data.data.waba_id,
+          wabaId: data.data.waba_id ?? data.data.messaging_account_ids?.[0],
           phoneNumberId: data.data.phone_number_id,
+          isOnBusinessApp: data.data.is_on_biz_app ?? null,
         });
       }
     };
@@ -137,8 +146,8 @@ export function useFacebookEmbeddedSignup(
     setIsConnecting(true);
     signupIdsRef.current = {};
     if (isAutoGamma) {
-      toast.info("Select Auto Gamma’s existing WhatsApp account", {
-        description: `Choose WABA ${AUTOGAMMA_REQUIRED_WABA_ID}. Do not create a new WhatsApp account.`,
+      toast.info("Connect Auto Gamma’s existing WhatsApp Business app", {
+        description: `Choose the existing-account option. Airavata will only accept WABA ${AUTOGAMMA_REQUIRED_WABA_ID}.`,
       });
     }
     console.group("[WhatsApp Embedded Signup] Starting OAuth dialog");
@@ -213,20 +222,20 @@ export function useFacebookEmbeddedSignup(
         response_type: "code",
         override_default_response_type: true,
 
-        extras: {
-          version: "v4",
-          sessionInfoVersion: 3,
-          featureType: "whatsapp_business_app_onboarding",
-          ...(isAutoGamma
-            ? {
-                setup: {
-                  business: {
-                    id: AUTOGAMMA_BUSINESS_PORTFOLIO_ID,
-                  },
+        extras: isAutoGamma
+          ? {
+              version: "v5",
+              setup: {
+                business: {
+                  id: AUTOGAMMA_BUSINESS_PORTFOLIO_ID,
                 },
-              }
-            : {}),
-        },
+              },
+            }
+          : {
+              version: "v4",
+              sessionInfoVersion: 3,
+              featureType: "whatsapp_business_app_onboarding",
+            },
       },
     );
   }, [onSuccess, targetBusinessName, targetUserId]);
