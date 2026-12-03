@@ -14,6 +14,16 @@ import { toast } from "sonner";
 import { api, masterApi, masterTokenStorage } from "@/lib/api";
 
 const CONFIG_ID = "2519748081877556";
+const AUTOGAMMA_BUSINESS_PORTFOLIO_ID = "1095808928435058";
+const AUTOGAMMA_REQUIRED_WABA_ID = "1389597003041842";
+
+function isAutoGammaBusiness(businessName?: string) {
+  return String(businessName ?? "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .startsWith("autogamma");
+}
 
 declare global {
   interface Window {
@@ -40,7 +50,11 @@ interface FBLoginResponse {
   };
 }
 
-export function useFacebookEmbeddedSignup(onSuccess?: () => void, targetUserId?: string) {
+export function useFacebookEmbeddedSignup(
+  onSuccess?: () => void,
+  targetUserId?: string,
+  targetBusinessName?: string,
+) {
   const [isConnecting, setIsConnecting] = useState(false);
   const signupIdsRef = useRef<{ wabaId?: string; phoneNumberId?: string }>({});
 
@@ -98,8 +112,10 @@ export function useFacebookEmbeddedSignup(onSuccess?: () => void, targetUserId?:
     return () => window.removeEventListener("message", handleSignupMessage);
   }, []);
 
-  const launch = useCallback((overrideTargetUserId?: string) => {
+  const launch = useCallback((overrideTargetUserId?: string, overrideBusinessName?: string) => {
     const connectionTargetUserId = overrideTargetUserId ?? targetUserId;
+    const connectionBusinessName = overrideBusinessName ?? targetBusinessName;
+    const isAutoGamma = isAutoGammaBusiness(connectionBusinessName);
     if (
       connectionTargetUserId &&
       !/^[a-f\d]{24}$/i.test(connectionTargetUserId)
@@ -120,6 +136,11 @@ export function useFacebookEmbeddedSignup(onSuccess?: () => void, targetUserId?:
 
     setIsConnecting(true);
     signupIdsRef.current = {};
+    if (isAutoGamma) {
+      toast.info("Select Auto Gamma’s existing WhatsApp account", {
+        description: `Choose WABA ${AUTOGAMMA_REQUIRED_WABA_ID}. Do not create a new WhatsApp account.`,
+      });
+    }
     console.group("[WhatsApp Embedded Signup] Starting OAuth dialog");
     console.log("Current page:", window.location.href);
     console.log("config_id:", CONFIG_ID);
@@ -196,10 +217,19 @@ export function useFacebookEmbeddedSignup(onSuccess?: () => void, targetUserId?:
           version: "v4",
           sessionInfoVersion: 3,
           featureType: "whatsapp_business_app_onboarding",
+          ...(isAutoGamma
+            ? {
+                setup: {
+                  business: {
+                    id: AUTOGAMMA_BUSINESS_PORTFOLIO_ID,
+                  },
+                },
+              }
+            : {}),
         },
       },
     );
-  }, [onSuccess, targetUserId]);
+  }, [onSuccess, targetBusinessName, targetUserId]);
 
   return {
     launch,

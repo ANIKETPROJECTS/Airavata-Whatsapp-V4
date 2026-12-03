@@ -252,7 +252,11 @@ export default function Dashboard() {
   const refreshAfterFacebookSignup = useCallback(() => {
     void refreshUser();
   }, [refreshUser]);
-  const { launch: launchFbSignup, isConnecting: fbConnecting } = useFacebookEmbeddedSignup(refreshAfterFacebookSignup);
+  const { launch: launchFbSignup, isConnecting: fbConnecting } = useFacebookEmbeddedSignup(
+    refreshAfterFacebookSignup,
+    undefined,
+    user?.businessName,
+  );
   const [restoringFacebookConnection, setRestoringFacebookConnection] = useState(false);
   const [retryingWhatsAppSetup, setRetryingWhatsAppSetup] = useState(false);
   const { data: recoveryStatus } = useQuery<FacebookRecoveryStatus>({

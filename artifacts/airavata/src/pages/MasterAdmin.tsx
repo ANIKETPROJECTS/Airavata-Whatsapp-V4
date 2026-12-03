@@ -277,7 +277,7 @@ export default function MasterAdmin() {
       toast.error('Your Master Admin session has expired. Sign in again before connecting this account.');
       return;
     }
-    launchFacebookSignupRaw(targetUserId);
+    launchFacebookSignupRaw(targetUserId, target.businessName);
   };
   const pathParts = location.split('/').filter(Boolean);
   const reportUserId = pathParts[1] === 'reports' && pathParts[2] ? pathParts[2] : null;
