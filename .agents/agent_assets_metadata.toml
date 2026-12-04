@@ -252,3 +252,17 @@ mtime_ms = 1796367868876
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/367abda3-f96f-4315-a625-12e42e3e8bcd/8b9761aa-0a88-4e58-881a-b9907c550f4a"
 storage_version_token = "1796368372815694"
 content_type = "text/html"
+
+[[outputs]]
+id = "zYScYRdcdzsm4sjVtnmNN"
+uri = "file://attached_assets/Appointment_ContactUs_Fallback_Updated.json"
+type = "unspecified"
+title = "Updated Appointment chatbot JSON"
+description = "Preserves the Appointment flow, adds all 15 requested phrase triggers to the Contact Us quote reply, and routes unmatched messages to the same reply."
+logical_id = "8b2c7dfd-bed5-4deb-a057-9f693070dd16"
+content_hash = "sha256:ce34164d514eff4a2760e4722b0d2dfc53cebaffe1c9eb67352e162566ea7b30"
+size = 58509
+mtime_ms = 1796370303868
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/8b2c7dfd-bed5-4deb-a057-9f693070dd16/697caf20-e21f-450b-856e-b7d0ec6aeda4"
+storage_version_token = "1796370309874935"
+content_type = "application/octet-stream"
