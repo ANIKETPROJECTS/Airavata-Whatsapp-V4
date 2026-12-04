@@ -6,19 +6,20 @@
  */
 import { Router } from "express";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
-import { getCredentials } from "../lib/whatsapp";
+import { getCredentials, logMetaTokenAuthFailure } from "../lib/whatsapp";
 
 const router = Router();
 
 const GRAPH_BASE = "https://graph.facebook.com/v20.0";
 
-router.get("/phonenumbers", authenticate, async (req: AuthRequest, res) => {
+router.get("/phonenumbers", authenticate, async (req: AuthRequest, res): Promise<void> => {
   try {
     const { wabaId, accessToken } = await getCredentials(req.user!.userId, {
       allowEnvFallback: false,
     });
     if (!wabaId) {
-      return res.status(409).json({ error: "WhatsApp is not connected for this account" });
+      res.status(409).json({ error: "WhatsApp is not connected for this account" });
+      return;
     }
 
     const resp = await fetch(
@@ -35,11 +36,35 @@ router.get("/phonenumbers", authenticate, async (req: AuthRequest, res) => {
         whatsapp_business_manager_messaging_limit?: string | number;
         status: string;
       }>;
-      error?: { message: string };
+      error?: {
+        message?: string;
+        type?: string;
+        code?: number;
+        error_subcode?: number;
+        fbtrace_id?: string;
+      };
     };
 
     if (data.error) {
-      return res.status(502).json({ error: data.error.message });
+      if (data.error.code === 190) {
+        void logMetaTokenAuthFailure({
+          accessToken,
+          tenantUserId: req.user!.userId,
+          wabaId,
+          apiPath: `${encodeURIComponent(wabaId)}/phone_numbers`,
+          method: "GET",
+          error: {
+            httpStatus: resp.status,
+            code: data.error.code,
+            subcode: data.error.error_subcode,
+            type: data.error.type,
+            fbtraceId: data.error.fbtrace_id,
+            message: data.error.message,
+          },
+        });
+      }
+      res.status(502).json({ error: data.error.message });
+      return;
     }
 
     const numbers = (data.data ?? []).map((pn) => ({
@@ -56,10 +81,11 @@ router.get("/phonenumbers", authenticate, async (req: AuthRequest, res) => {
       verified: true,
     }));
 
-    return res.json({ numbers });
+    res.json({ numbers });
   } catch (err: unknown) {
     if (err instanceof Error && err.message === "WhatsApp is not connected for this account") {
-      return res.status(409).json({ error: err.message });
+      res.status(409).json({ error: err.message });
+      return;
     }
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }

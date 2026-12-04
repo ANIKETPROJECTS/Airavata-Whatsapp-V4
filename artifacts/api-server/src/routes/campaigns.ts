@@ -1352,7 +1352,10 @@ router.get(
         metaWindow,
       });
     } catch (err: unknown) {
-      logger.error({ err }, "GET /messages/stats/summary failed");
+      logger.error(
+        { err, tenantUserId: req.user!.userId },
+        "GET /messages/stats/summary failed",
+      );
       res
         .status(500)
         .json({ error: err instanceof Error ? err.message : "Unknown error" });

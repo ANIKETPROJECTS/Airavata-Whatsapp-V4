@@ -1113,6 +1113,7 @@ router.post(
         await ensureWhatsAppWebhookSubscription(
           legacyCredential.wabaId,
           decryptToken(legacyCredential.accessTokenEncrypted),
+          userIdString,
         );
         webhookSubscriptionConfirmed = true;
       } catch (error) {
@@ -1232,7 +1233,11 @@ router.post(
         );
       }
 
-      await ensureWhatsAppWebhookSubscription(credential.wabaId, accessToken);
+      await ensureWhatsAppWebhookSubscription(
+        credential.wabaId,
+        accessToken,
+        userIdString,
+      );
       res.json({ ok: true, subscribed: true, mappingReconciled: mappingNeedsRepair });
     } catch (error) {
       logger.error(

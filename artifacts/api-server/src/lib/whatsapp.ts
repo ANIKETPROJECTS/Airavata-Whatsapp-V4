@@ -4,6 +4,7 @@
  * decrypted at send time. The shared env-var token is retained only as a fallback.
  */
 
+import { createHash } from "node:crypto";
 import { WhatsAppCredentialModel } from "../models/WhatsAppCredential";
 import { UserModel } from "../models/User";
 import { decryptToken } from "./credentialCrypto";
@@ -45,6 +46,141 @@ export class MetaApiError extends Error {
   }
 }
 
+type MetaAuthErrorDetails = {
+  httpStatus: number;
+  code?: number;
+  subcode?: number;
+  type?: string;
+  fbtraceId?: string;
+  message?: string;
+};
+
+type MetaTokenDiagnosticState = {
+  lastLoggedAt: number;
+  suppressedOccurrences: number;
+};
+
+const META_AUTH_LOG_COOLDOWN_MS = 15 * 60_000;
+const recentMetaAuthFailures = new Map<string, MetaTokenDiagnosticState>();
+
+/**
+ * Log a Meta token rejection with safe token metadata for troubleshooting.
+ * Never log the access token or the app secret. Repeated dashboard polling is
+ * collapsed per credential/path so one expired token does not flood logs.
+ */
+export async function logMetaTokenAuthFailure(input: {
+  accessToken: string;
+  apiPath: string;
+  method: string;
+  wabaId?: string;
+  tenantUserId?: string;
+  error: MetaAuthErrorDetails;
+}): Promise<void> {
+  const tokenFingerprint = createHash("sha256")
+    .update(input.accessToken)
+    .digest("hex")
+    .slice(0, 16);
+  const key = `${tokenFingerprint}:${input.apiPath}`;
+  const now = Date.now();
+  const prior = recentMetaAuthFailures.get(key);
+  if (prior && now - prior.lastLoggedAt < META_AUTH_LOG_COOLDOWN_MS) {
+    prior.suppressedOccurrences += 1;
+    return;
+  }
+  recentMetaAuthFailures.set(key, {
+    lastLoggedAt: now,
+    suppressedOccurrences: prior?.suppressedOccurrences ?? 0,
+  });
+  if (recentMetaAuthFailures.size > 500) {
+    for (const [fingerprint, state] of recentMetaAuthFailures) {
+      if (now - state.lastLoggedAt >= META_AUTH_LOG_COOLDOWN_MS) {
+        recentMetaAuthFailures.delete(fingerprint);
+      }
+    }
+  }
+
+  const logContext = {
+    tenantUserId: input.tenantUserId,
+    wabaId: input.wabaId,
+    apiPath: input.apiPath,
+    method: input.method,
+    tokenFingerprint,
+    httpStatus: input.error.httpStatus,
+    metaCode: input.error.code,
+    metaSubcode: input.error.subcode,
+    metaType: input.error.type,
+    fbtraceId: input.error.fbtraceId,
+    metaMessage: input.error.message
+      ?.replaceAll(input.accessToken, "[redacted]")
+      .slice(0, 400),
+    suppressedOccurrences: prior?.suppressedOccurrences ?? 0,
+  };
+
+  const appId = process.env.META_APP_ID?.trim();
+  const appSecret = process.env.META_APP_SECRET;
+  let tokenMetadata: {
+    isValid?: boolean;
+    appId?: string;
+    type?: string;
+    expiresAt?: number;
+    dataAccessExpiresAt?: number;
+    scopes?: string[];
+  } | undefined;
+  let debugFailure: { httpStatus?: number; metaCode?: number } | undefined;
+
+  if (appId && appSecret) {
+    try {
+      const params = new URLSearchParams({
+        input_token: input.accessToken,
+        access_token: `${appId}|${appSecret}`,
+      });
+      const response = await fetch(
+        `https://graph.facebook.com/v23.0/debug_token?${params.toString()}`,
+        { signal: AbortSignal.timeout(5_000) },
+      );
+      const body = await response.json() as {
+        data?: {
+          is_valid?: boolean;
+          app_id?: string;
+          type?: string;
+          expires_at?: number;
+          data_access_expires_at?: number;
+          scopes?: string[];
+        };
+        error?: { code?: number };
+      };
+      if (response.ok && body.data) {
+        tokenMetadata = {
+          isValid: body.data.is_valid,
+          appId: body.data.app_id,
+          type: body.data.type,
+          expiresAt: body.data.expires_at,
+          dataAccessExpiresAt: body.data.data_access_expires_at,
+          scopes: body.data.scopes,
+        };
+      } else {
+        debugFailure = {
+          httpStatus: response.status,
+          metaCode: body.error?.code,
+        };
+      }
+    } catch {
+      debugFailure = {};
+    }
+  } else {
+    debugFailure = {};
+  }
+
+  logger.error(
+    {
+      ...logContext,
+      ...(tokenMetadata ? { tokenMetadata } : {}),
+      ...(debugFailure ? { tokenDebugUnavailable: debugFailure } : {}),
+    },
+    "Meta rejected a saved WhatsApp access token",
+  );
+}
+
 /** Meta Cloud API recipient format: digits only, including the country code. */
 export function normalizeWhatsAppPhone(phone: string): string {
   return normalizeContactPhone(phone).slice(1);
@@ -58,6 +194,7 @@ export function normalizeWhatsAppPhone(phone: string): string {
 export async function ensureWhatsAppWebhookSubscription(
   wabaId: string,
   accessToken: string,
+  tenantUserId?: string,
 ): Promise<void> {
   const response = await fetch(`${GRAPH_BASE}/${encodeURIComponent(wabaId)}/subscribed_apps`, {
     method: "POST",
@@ -70,11 +207,36 @@ export async function ensureWhatsAppWebhookSubscription(
   const raw = await response.text();
   if (!response.ok) {
     let message = raw;
+    let metaError: {
+      message?: string;
+      type?: string;
+      code?: number;
+      error_subcode?: number;
+      fbtrace_id?: string;
+    } = {};
     try {
-      const parsed = JSON.parse(raw) as { error?: { message?: string } };
-      message = parsed.error?.message ?? raw;
+      const parsed = JSON.parse(raw) as { error?: typeof metaError };
+      metaError = parsed.error ?? {};
+      message = metaError.message ?? raw;
     } catch {
       // Keep the raw response in the error for diagnostics.
+    }
+    if (metaError.code === 190) {
+      void logMetaTokenAuthFailure({
+        accessToken,
+        tenantUserId,
+        wabaId,
+        apiPath: `${encodeURIComponent(wabaId)}/subscribed_apps`,
+        method: "POST",
+        error: {
+          httpStatus: response.status,
+          code: metaError.code,
+          subcode: metaError.error_subcode,
+          type: metaError.type,
+          fbtraceId: metaError.fbtrace_id,
+          message,
+        },
+      });
     }
     throw new Error(`Meta webhook subscription failed (${response.status}): ${message}`);
   }
@@ -110,6 +272,7 @@ export async function ensureTenantWebhookSubscriptions(): Promise<void> {
       await ensureWhatsAppWebhookSubscription(
         String(credential.wabaId ?? user.metaWabaId),
         accessToken,
+        userId,
       );
       return userId;
     }),
@@ -186,16 +349,35 @@ async function graphFetchWithCreds<T>(
 
   if (!res.ok) {
     const e = data.error ?? {};
-    console.error(
-      "[graphFetchWithCreds] Meta error response\n" +
-      `  HTTP status   : ${res.status}\n` +
-      `  error.code    : ${e.code ?? "(none)"}\n` +
-      `  error.type    : ${e.type ?? "(none)"}\n` +
-      `  error.message : ${e.message ?? "(none)"}\n` +
-      `  error_subcode : ${e.error_subcode ?? "(none)"}\n` +
-      `  fbtrace_id    : ${e.fbtrace_id ?? "(none)"}\n` +
-      `  full body     : ${rawText}`,
-    );
+    if (e.code === 190) {
+      void logMetaTokenAuthFailure({
+        accessToken,
+        apiPath: path,
+        method: options.method ?? "GET",
+        error: {
+          httpStatus: res.status,
+          code: e.code,
+          subcode: e.error_subcode,
+          type: e.type,
+          fbtraceId: e.fbtrace_id,
+          message: e.message,
+        },
+      });
+    } else {
+      logger.error(
+        {
+          httpStatus: res.status,
+          apiPath: path,
+          method: options.method ?? "GET",
+          metaCode: e.code,
+          metaSubcode: e.error_subcode,
+          metaType: e.type,
+          fbtraceId: e.fbtrace_id,
+          metaMessage: e.message?.slice(0, 400),
+        },
+        "Meta Graph API request failed",
+      );
+    }
     throw new MetaApiError(
       `Meta API HTTP ${res.status} | code=${e.code ?? "-"} subcode=${e.error_subcode ?? "-"} ` +
       `type=${e.type ?? "-"} fbtrace=${e.fbtrace_id ?? "-"} | ${e.message ?? rawText}`,
