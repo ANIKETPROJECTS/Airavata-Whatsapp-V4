@@ -224,3 +224,17 @@ mtime_ms = 1796364664328
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/0aae0e8b-c6e8-4a92-abc1-2377954174f9/6043ec2b-9e05-46bb-a719-ecd50767c99a"
 storage_version_token = "1796365488183930"
 content_type = "text/html"
+
+[[outputs]]
+id = "iB01FNbBbUB6cNDQq0X1B"
+uri = "file://attached_assets/AutoGamma_Appointment_Unmatched_Fallback_Download.html"
+type = "html"
+title = "Add Contact Us for unmatched messages"
+description = "Download the Appointment JSON with a true catch-all reply for messages outside the existing menu."
+logical_id = "6adb0f62-8fb5-4b7d-b762-b6b7d3851d1c"
+content_hash = "sha256:2c7907a83e39bd89c37e07a73bae9ded9c18a4254ce786bce2b0eb9a5937ed6c"
+size = 123948
+mtime_ms = 1796365807009
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/6adb0f62-8fb5-4b7d-b762-b6b7d3851d1c/8267772a-f89f-4620-ade7-e1b1f55f5c9b"
+storage_version_token = "1796365809313249"
+content_type = "text/html"

@@ -386,6 +386,27 @@ export async function runChatbotEngine(
       // flow state for a later valid button/list reply.
       if (ctx.text && !ctx.interactiveReplyId && await runAtWassupSmartBot(contactId, userId, ctx.text)) return;
 
+      // A configured default fallback handles free-text messages that do not
+      // match a keyword while the customer is paused at a menu/button node.
+      // Question nodes were handled above so their answers remain intact.
+      const fallbackMatch = findDefaultFallbackTrigger(published);
+      if (ctx.text && !ctx.interactiveReplyId && fallbackMatch) {
+        const legacyExecutionId = session.executionId ?? await createChatbotExecution(
+          flow,
+          userId,
+          contactId,
+          "LEGACY_SESSION",
+          undefined,
+          new Date(session.startedAt),
+        );
+        await clearSession(contactId, userId, "INTERRUPTED", legacyExecutionId, String(flow._id));
+        await startTrackedFlow(
+          fallbackMatch.flow, fallbackMatch.startNodeId, phone, contact, userId, contactId, {},
+          "DEFAULT", ctx.sourceMessageId,
+        );
+        return;
+      }
+
       // Stay in session, no action — wait for valid button press
       return;
     }
@@ -579,12 +600,30 @@ function findKeywordTriggerInFlows(
 function findStartTrigger(
   flows: ChatbotFlow[],
 ): { flow: ChatbotFlow; startNodeId: string } | null {
+  const fallback = findDefaultFallbackTrigger(flows);
+  if (fallback) return fallback;
+
   for (const flow of flows) {
     const startNode = flow.nodes.find((n) => n.type === "start");
     if (startNode) {
       const edge = flow.edges.find((e) => e.source === startNode.id);
       return { flow, startNodeId: edge?.target ?? startNode.id };
     }
+  }
+  return null;
+}
+
+function findDefaultFallbackTrigger(
+  flows: ChatbotFlow[],
+): { flow: ChatbotFlow; startNodeId: string } | null {
+  for (const flow of flows) {
+    const startNode = flow.nodes.find(
+      (node) => node.type === "start" && node.data["unmatchedMessageFallback"] === true,
+    );
+    if (!startNode) continue;
+
+    const edge = flow.edges.find((item) => item.source === startNode.id);
+    return { flow, startNodeId: edge?.target ?? startNode.id };
   }
   return null;
 }
