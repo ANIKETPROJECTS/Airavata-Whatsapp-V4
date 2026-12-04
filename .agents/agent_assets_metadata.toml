@@ -210,3 +210,17 @@ mtime_ms = 1796362396600
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/1e98424c-5673-4153-95d6-6b6b4a93528e/d5700f3b-ab50-4faa-bb6c-99cce0807dd5"
 storage_version_token = "1796362398806480"
 content_type = "text/html"
+
+[[outputs]]
+id = "Bqy9NFfCuY7Z94snmDG3g"
+uri = "file://attached_assets/AutoGamma_Appointment_Download_v2.html"
+type = "html"
+title = "Appointment chatbot: shop enquiry added"
+description = "Download the updated flow JSON, including the tested branches and a clarification reply for the shop question."
+logical_id = "0aae0e8b-c6e8-4a92-abc1-2377954174f9"
+content_hash = "sha256:62219cdb93c22c1b731164fbd8cba5f0740ed4828962a6efcbc90b2e7b20998c"
+size = 124342
+mtime_ms = 1796364664328
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/0aae0e8b-c6e8-4a92-abc1-2377954174f9/ebe1ef51-06cd-480e-83ac-c85f765bcd76"
+storage_version_token = "1796364666040971"
+content_type = "text/html"
