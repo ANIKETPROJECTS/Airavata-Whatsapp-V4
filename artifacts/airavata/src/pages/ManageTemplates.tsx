@@ -284,7 +284,7 @@ export default function ManageTemplates() {
             onClick={() => refetch()}
             disabled={isFetching}
             className="p-2 border rounded-lg text-gray-500 hover:bg-gray-50 disabled:opacity-50"
-            title="Sync statuses from Meta"
+            title="Sync template details from Meta"
           >
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
           </button>

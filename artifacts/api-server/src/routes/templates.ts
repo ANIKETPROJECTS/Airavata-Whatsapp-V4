@@ -42,6 +42,22 @@ function toUpper<T extends string>(v: unknown, fallback: T): T {
   return (typeof v === "string" ? v.toUpperCase() : fallback) as T;
 }
 
+function metaTemplateCategory(value: unknown): TemplateCategory | undefined {
+  if (typeof value !== "string") return undefined;
+  const category = value.toUpperCase();
+  return category === "MARKETING" || category === "UTILITY" || category === "AUTHENTICATION"
+    ? category
+    : undefined;
+}
+
+function metaTemplateStatus(value: unknown): "PENDING" | "APPROVED" | "REJECTED" | undefined {
+  if (typeof value !== "string") return undefined;
+  const status = value.toUpperCase();
+  return status === "PENDING" || status === "APPROVED" || status === "REJECTED"
+    ? status
+    : undefined;
+}
+
 function shape(t: Record<string, unknown> & { _id: unknown; createdAt?: unknown; updatedAt?: unknown }) {
   return {
     id: String(t._id),
@@ -124,17 +140,23 @@ router.get("/templates", authenticate, async (req: AuthRequest, res) => {
           const metaTemplate = metaByName.get(t.name);
           return Boolean(metaTemplate);
         })
-        .map((t) => ({
-          updateOne: {
-            filter: { _id: t._id },
-            update: {
-              $set: {
-                status: metaByName.get(t.name)!.status,
-                metaComponents: metaByName.get(t.name)!.components ?? [],
+        .map((t) => {
+          const live = metaByName.get(t.name)!;
+          const category = metaTemplateCategory(live.category);
+          const status = metaTemplateStatus(live.status);
+          return {
+            updateOne: {
+              filter: { _id: t._id },
+              update: {
+                $set: {
+                  ...(status ? { status } : {}),
+                  ...(category ? { category } : {}),
+                  metaComponents: live.components ?? [],
+                },
               },
             },
-          },
-        }));
+          };
+        });
 
       // This is a background status refresh, not a template edit. Keep it
       // from bumping updatedAt every time the Manage Templates page is opened.
@@ -151,10 +173,13 @@ router.get("/templates", authenticate, async (req: AuthRequest, res) => {
     res.json({
       templates: templates.map((template) => {
         const live = metaByName.get(String(template.name));
+        const category = metaTemplateCategory(live?.category);
+        const status = metaTemplateStatus(live?.status);
         return shape({
           ...template,
           ...(live?.components ? { metaComponents: live.components } : {}),
-          ...(live?.status ? { status: live.status } : {}),
+          ...(status ? { status } : {}),
+          ...(category ? { category } : {}),
         });
       }),
     });
