@@ -196,3 +196,17 @@ mtime_ms = 1795099309097
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/332bb441-34aa-4485-a70d-b38c4e4e29de/28649d47-db05-45d5-b304-f99e9b6cdede"
 storage_version_token = "1795099361830108"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "ERpLERCsSH4LriRc3lcfM"
+uri = "file://attached_assets/AutoGamma_Appointment_Download.html"
+type = "html"
+title = "Updated AutoGamma Appointment flow"
+description = "Open this page and download the additive chatbot JSON export."
+logical_id = "1e98424c-5673-4153-95d6-6b6b4a93528e"
+content_hash = "sha256:2c091f52862a0c8a26407adc0ca2860366ac08164f4b7fb96e2c3acf3b20c493"
+size = 122290
+mtime_ms = 1796362396600
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/1e98424c-5673-4153-95d6-6b6b4a93528e/d5700f3b-ab50-4faa-bb6c-99cce0807dd5"
+storage_version_token = "1796362398806480"
+content_type = "text/html"
