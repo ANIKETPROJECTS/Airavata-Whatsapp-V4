@@ -6,7 +6,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
-  ChevronDown, Upload, Loader2, AlertTriangle, Search, X, UserPlus,
+  ChevronDown, Upload, Loader2, AlertTriangle, Search, X, UserPlus, Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
@@ -45,6 +45,18 @@ interface ParsedCsvBatch {
   invalid: string[];
   duplicates: number;
   error?: string;
+}
+
+function previewableMediaUrl(value?: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' || url.protocol === 'blob:'
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── Country codes ─────────────────────────────────────────────────────────────
@@ -566,6 +578,10 @@ export default function CreateCampaign() {
   // ── Template variable detection ────────────────────────────────────────────
 
   const selectedTemplate = approvedTemplates.find(t => t.id === templateId) ?? null;
+  const headerMediaPreviewUrl = useMemo(
+    () => previewableMediaUrl(headerValues.media),
+    [headerValues.media],
+  );
   const templateStructure = useMemo(() => {
     const components = selectedTemplate?.metaComponents ?? [];
     const bodyComponent = components.find(component => String(component.type).toUpperCase() === 'BODY');
@@ -930,11 +946,34 @@ export default function CreateCampaign() {
             <div className="p-3">
               <div className="bg-white rounded-lg rounded-tl-none shadow-sm max-w-[90%]">
                 {/* Header */}
-                {selectedTemplate.headerType && selectedTemplate.headerType !== 'NONE' && selectedTemplate.headerContent && (
-                  <div className="px-3 pt-3 pb-1 font-semibold text-gray-900 text-sm border-b border-gray-100">
-                    {selectedTemplate.headerContent}
+                {templateStructure.headerFormat === 'VIDEO' ? (
+                  <div className="px-3 pt-3">
+                    {headerMediaPreviewUrl ? (
+                      <video
+                        src={headerMediaPreviewUrl}
+                        controls
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full max-h-40 rounded-md bg-black object-contain"
+                        aria-label={`${selectedTemplate.name} video header preview`}
+                      />
+                    ) : (
+                      <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md bg-gray-100 px-3 text-center text-gray-500">
+                        <Video className="h-7 w-7" aria-hidden="true" />
+                        <span className="text-xs">
+                          {headerValues.media
+                            ? 'Meta media IDs cannot be previewed here'
+                            : 'Add a video URL or Meta media ID to preview this header'}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                )}
+                ) : templateStructure.headerFormat === 'TEXT' && templateStructure.headerText ? (
+                  <div className="px-3 pt-3 pb-1 font-semibold text-gray-900 text-sm border-b border-gray-100">
+                    {templateStructure.headerText}
+                  </div>
+                ) : null}
 
                 {/* Body */}
                 <div className="px-3 py-2.5 text-[13px] text-gray-800 leading-[1.5]">
