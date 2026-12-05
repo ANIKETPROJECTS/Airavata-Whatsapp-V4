@@ -84,6 +84,11 @@ async function copyCollection(
         { projection: { _id: 1 } },
       );
       if (existing) {
+        // The shared control-plane credential is only a migration source.
+        // Once a tenant database has a credential, it may be newer than that
+        // legacy copy (for example, after Embedded Signup). Never restore the
+        // stale shared token over the tenant's current credential on startup.
+        if (collectionName === "whatsappcredentials") continue;
         filter = { _id: existing._id };
         replacement = { ...document, _id: existing._id };
       }
