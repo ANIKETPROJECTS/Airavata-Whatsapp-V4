@@ -6,6 +6,7 @@ import {
   getTenantDatabaseName,
 } from "./tenantDatabase";
 import { UserModel } from "../models/User";
+import { logger } from "./logger";
 
 const TENANT_COLLECTIONS = [
   "agents",
@@ -88,7 +89,13 @@ async function copyCollection(
         // Once a tenant database has a credential, it may be newer than that
         // legacy copy (for example, after Embedded Signup). Never restore the
         // stale shared token over the tenant's current credential on startup.
-        if (collectionName === "whatsappcredentials") continue;
+        if (collectionName === "whatsappcredentials") {
+          logger.warn(
+            { userId: String(document.userId) },
+            "Preserved existing tenant WhatsApp credential during legacy migration",
+          );
+          continue;
+        }
         filter = { _id: existing._id };
         replacement = { ...document, _id: existing._id };
       }
