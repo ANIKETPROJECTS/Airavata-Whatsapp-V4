@@ -7,7 +7,7 @@ import {
   useRef,
   ReactNode,
 } from 'react';
-import { api, tokenStorage, USER_PROFILE_CHANGED_KEY } from '../lib/api';
+import { api, setApiDiagnosticsTenant, tokenStorage, USER_PROFILE_CHANGED_KEY } from '../lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 
 export interface AuthUser {
@@ -50,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(null);
 
   const setSessionUser = useCallback(async (nextUser: AuthUser | null) => {
+    setApiDiagnosticsTenant(nextUser?.businessName);
     if (userIdRef.current !== nextUser?.id) {
       await queryClient.cancelQueries();
       queryClient.clear();

@@ -950,12 +950,15 @@ async function executeNode(
         if (message) {
           const ms = Number(d["typingDelay"] ?? 0);
           if (ms > 0 && ms <= 5000) await sleep(ms);
-          await withCreditCharge({
+          const result = await withCreditCharge({
             userId,
             description: `Chatbot text message to ${phone}`,
             send: () => sendTextMessage(phone, message, userId.toString()),
           });
-          await storeOutbound(userId, contactId, message);
+          const whatsappMessageId = result.messages?.[0]?.id;
+          await storeOutbound(userId, contactId, message, {
+            ...(whatsappMessageId ? { whatsappMessageId } : {}),
+          });
         }
         return {};
       }
@@ -999,7 +1002,7 @@ async function executeNode(
           return {}; // don't hang: advance to next node
         }
         logger.info({ nodeId: node.id, body, buttonCount: buttons.length }, "Sending interactive buttons");
-        await withCreditCharge({
+        const result = await withCreditCharge({
           userId,
           description: `Chatbot button message to ${phone}`,
           send: () =>
@@ -1011,7 +1014,10 @@ async function executeNode(
               userId.toString(),
             ),
         });
-        await storeOutbound(userId, contactId, body);
+        const whatsappMessageId = result.messages?.[0]?.id;
+        await storeOutbound(userId, contactId, body, {
+          ...(whatsappMessageId ? { whatsappMessageId } : {}),
+        });
         return { waitForInput: true };
       }
 
@@ -1046,7 +1052,7 @@ async function executeNode(
           { nodeId: node.id, body, sectionCount: sections.length, rowCounts: sections.map((s) => s.rows.length) },
           "Sending interactive list",
         );
-        await withCreditCharge({
+        const result = await withCreditCharge({
           userId,
           description: `Chatbot list message to ${phone}`,
           send: () =>
@@ -1060,7 +1066,10 @@ async function executeNode(
               userId.toString(),
             ),
         });
-        await storeOutbound(userId, contactId, body);
+        const whatsappMessageId = result.messages?.[0]?.id;
+        await storeOutbound(userId, contactId, body, {
+          ...(whatsappMessageId ? { whatsappMessageId } : {}),
+        });
         return { waitForInput: true };
       }
 
@@ -1148,18 +1157,21 @@ async function executeNode(
         const action = String(d["action"] ?? "request");
         if (action === "request") {
           const message = String(d["message"] ?? "Please share your location.");
-          await withCreditCharge({
+          const result = await withCreditCharge({
             userId,
             description: `Chatbot location request to ${phone}`,
             send: () =>
               sendLocationRequest(phone, message, userId.toString()),
           });
-          await storeOutbound(userId, contactId, message);
+          const whatsappMessageId = result.messages?.[0]?.id;
+          await storeOutbound(userId, contactId, message, {
+            ...(whatsappMessageId ? { whatsappMessageId } : {}),
+          });
         } else {
           const lat = String(d["lat"] ?? "0");
           const lng = String(d["lng"] ?? "0");
           const name = d["locationName"] ? String(d["locationName"]) : undefined;
-          await withCreditCharge({
+          const result = await withCreditCharge({
             userId,
             description: `Chatbot location message to ${phone}`,
             send: () =>
@@ -1171,7 +1183,13 @@ async function executeNode(
                 userId.toString(),
               ),
           });
-          await storeOutbound(userId, contactId, `[location${name ? `: ${name}` : ""}]`);
+          const whatsappMessageId = result.messages?.[0]?.id;
+          await storeOutbound(
+            userId,
+            contactId,
+            `[location${name ? `: ${name}` : ""}]`,
+            { ...(whatsappMessageId ? { whatsappMessageId } : {}) },
+          );
         }
         return {};
       }
@@ -1301,12 +1319,15 @@ async function executeNode(
       case "question": {
         const message = interpolate(String(d["question"] ?? ""), variables, contact);
         if (message) {
-          await withCreditCharge({
+          const result = await withCreditCharge({
             userId,
             description: `Chatbot question message to ${phone}`,
             send: () => sendTextMessage(phone, message, userId.toString()),
           });
-          await storeOutbound(userId, contactId, message);
+          const whatsappMessageId = result.messages?.[0]?.id;
+          await storeOutbound(userId, contactId, message, {
+            ...(whatsappMessageId ? { whatsappMessageId } : {}),
+          });
         }
         return { waitForInput: true };
       }

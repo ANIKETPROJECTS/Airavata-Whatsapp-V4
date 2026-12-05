@@ -29,6 +29,11 @@ app.use(
     },
   }),
 );
+app.use((req, res, next) => {
+  const requestId = (req as typeof req & { id?: string }).id;
+  if (requestId) res.setHeader("x-request-id", requestId);
+  next();
+});
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
 const flowWriteJsonParser = express.json({ limit: "5mb" });

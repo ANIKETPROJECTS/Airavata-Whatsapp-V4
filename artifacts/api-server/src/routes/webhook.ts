@@ -757,8 +757,16 @@ async function handleStatusUpdate(
         "Ignored duplicate or stale message status",
       );
     } else {
+      const metaError = status.errors?.[0];
       logger.warn(
-        { id: status.id, status: status.status },
+        {
+          id: status.id,
+          status: status.status,
+          phoneNumberId,
+          ...(typeof metaError?.code === "number" ? { metaErrorCode: metaError.code } : {}),
+          ...(metaError?.title ? { metaErrorTitle: metaError.title } : {}),
+          ...(metaError?.details ? { metaErrorDetails: metaError.details } : {}),
+        },
         "Ignored status for unknown message",
       );
     }
