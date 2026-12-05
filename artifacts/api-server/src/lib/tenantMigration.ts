@@ -110,7 +110,9 @@ async function copyCollection(
     });
   }
 
-  await targetCollection.bulkWrite(operations, { ordered: false });
+  if (operations.length > 0) {
+    await targetCollection.bulkWrite(operations, { ordered: false });
+  }
 
   const targetCount = await targetCollection.countDocuments({ userId });
   return { collectionName, sourceCount: documents.length, targetCount };
