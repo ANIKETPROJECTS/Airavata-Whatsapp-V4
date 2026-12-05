@@ -9,6 +9,7 @@
  */
 
 import { Router, type Response } from "express";
+import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import { authenticate, requireAdmin, requireMasterAdmin, type AuthRequest } from "../middlewares/authenticate";
 import { UserModel } from "../models/User";
@@ -778,9 +779,26 @@ async function onboardWhatsApp(req: AuthRequest, res: Response): Promise<void> {
         ),
       );
 
+      const tokenFingerprint = createHash("sha256")
+        .update(accessToken)
+        .digest("hex")
+        .slice(0, 16);
+      const isAutoGamma =
+        String(owner.businessName ?? "")
+          .normalize("NFKD")
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")
+          .startsWith("autogamma");
       logger.info(
-        { userId: ownerUserId, wabaId, phoneNumberId },
-        "WhatsApp credentials encrypted and stored in whatsappcredentials",
+        {
+          userId: ownerUserId,
+          wabaId,
+          phoneNumberId,
+          ...(isAutoGamma ? { tokenFingerprint } : {}),
+        },
+        isAutoGamma
+          ? "AutoGamma WhatsApp credential saved with safe token fingerprint"
+          : "WhatsApp credentials encrypted and stored in whatsappcredentials",
       );
     } catch (databaseErr) {
       logger.error(
