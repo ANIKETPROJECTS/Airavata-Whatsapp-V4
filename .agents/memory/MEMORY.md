@@ -57,3 +57,4 @@
 - [Meta tech-provider onboarding](meta-tech-provider-onboarding.md) — AtWassup is an approved Tech Provider using the Airavata_Solution app for client Embedded Signup.
 - [Meta campaign financial attribution](meta-campaign-financial-attribution.md) — distinguish WABA charges from campaign spend and invoice balances; show unavailable rather than infer missing billing data.
 - [ATwassup Smart Bot fallback](atwassup-smart-bot.md) — tenant-enabled AI answers only after keyword automation misses; preserve tenant knowledge isolation, active flows, and the five-minute idle handoff.
+- [HTML input pattern v-flag compatibility](html-pattern-v-flag.md) — modern browsers compile `pattern` with Unicode Sets semantics; escape reserved punctuation and test with the `v` flag.

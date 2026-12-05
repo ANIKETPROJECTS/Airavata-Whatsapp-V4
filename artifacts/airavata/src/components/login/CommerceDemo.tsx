@@ -714,7 +714,7 @@ export default function CommerceDemo() {
                       </div>
                       <div className={`flow-screen-field ${flowTypingField === 'phone' ? 'is-typing' : ''}`}>
                         <label htmlFor="demo-checkout-phone">Mobile number</label>
-                        <input id="demo-checkout-phone" name="phone" type="tel" autoComplete="tel" required pattern="[0-9+() -]{10,16}" maxLength={16} value={checkout.phone} readOnly data-testid="input-demo-phone" />
+                        <input id="demo-checkout-phone" name="phone" type="tel" autoComplete="tel" required pattern={"[0-9+\\(\\) \\x2D]{10,16}"} maxLength={16} value={checkout.phone} readOnly data-testid="input-demo-phone" />
                       </div>
                       <div className={`flow-screen-field ${flowTypingField === 'address' ? 'is-typing' : ''}`}>
                         <label htmlFor="demo-checkout-address">Delivery address</label>
