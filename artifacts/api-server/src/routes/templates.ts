@@ -17,6 +17,7 @@ import {
   type TemplateCategory,
   type HeaderType,
   type CtaButtonParam,
+  type CarouselButtonParam,
 } from "../lib/whatsapp";
 import {
   buildTemplateComponents,
@@ -234,8 +235,12 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
 
     const cat = toUpper(category, "MARKETING") as TemplateCategory;
     const carousel = Array.isArray(carouselCards)
-      ? (carouselCards as Array<{ format?: unknown; headerHandle?: unknown }>)
+      ? (carouselCards as Array<{ format?: unknown; headerHandle?: unknown; body?: unknown; buttons?: unknown }>)
       : [];
+    const cardBodies = carousel.map((card) => typeof card.body === "string" ? card.body.trim() : "");
+    const rawCardButtons = carousel.map((card) =>
+      Array.isArray(card.buttons) ? card.buttons as Array<Record<string, unknown>> : [],
+    );
 
     if (!name || !category) {
       return res.status(400).json({ error: "name and category are required" });
@@ -256,8 +261,44 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       ) {
         return res.status(400).json({ error: "Each carousel card needs a valid image or video format and uploaded media" });
       }
+      if (cardBodies.some(Boolean) && cardBodies.some((cardBody) => !cardBody)) {
+        return res.status(400).json({ error: "If one carousel card has text, every card must have text" });
+      }
+      if (cardBodies.some((cardBody) => cardBody.length > 160 || /\{\{\d+\}\}/.test(cardBody))) {
+        return res.status(400).json({ error: "Card text must be 160 characters or less and cannot contain variables" });
+      }
+      const buttonStructure = rawCardButtons.map((buttons) => buttons.map((button) => String(button.type ?? "").toUpperCase()));
+      if (buttonStructure.some((structure) => JSON.stringify(structure) !== JSON.stringify(buttonStructure[0]))) {
+        return res.status(400).json({ error: "Every carousel card must use the same button types in the same order" });
+      }
+      for (const buttons of rawCardButtons) {
+        if (buttons.length > 2) {
+          return res.status(400).json({ error: "Each carousel card can have up to two buttons" });
+        }
+        for (const button of buttons) {
+          const type = String(button.type ?? "").toUpperCase();
+          const text = typeof button.text === "string" ? button.text.trim() : "";
+          if (!["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(type) || !text || text.length > 25) {
+            return res.status(400).json({ error: "Card buttons need a supported type and a label of 1–25 characters" });
+          }
+          if (type === "URL") {
+            try {
+              const value = String(button.value ?? "");
+              const url = new URL(value);
+              if (url.protocol !== "https:" || value.length > 2000 || /\{\{\d+\}\}/.test(value)) {
+                throw new Error("URL must be a static HTTPS address under 2000 characters");
+              }
+            } catch {
+              return res.status(400).json({ error: "Each URL button needs a valid HTTPS address" });
+            }
+          }
+          if (type === "PHONE_NUMBER" && !/^\+?[1-9]\d{6,14}$/.test(String(button.value ?? ""))) {
+            return res.status(400).json({ error: "Each phone button needs a valid international phone number" });
+          }
+        }
+      }
       if (footer || flowButton || quickReplies || ctaButtons) {
-        return res.status(400).json({ error: "Carousel templates currently support body text and media cards only" });
+        return res.status(400).json({ error: "Use per-card text and buttons; shared footer, chatbot, and Flow controls are not supported on carousels" });
       }
     }
 
@@ -268,7 +309,22 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       headerType: carousel.length ? "NONE" : toUpper(headerType ?? "NONE", "NONE") as HeaderType,
       headerContent: headerContent ? String(headerContent) : undefined,
       ...(carousel.length
-        ? { carouselCards: carousel.map((card) => ({ format: String(card.format) as "IMAGE" | "VIDEO", headerHandle: String(card.headerHandle) })) }
+        ? {
+            carouselCards: carousel.map((card, index) => ({
+              format: String(card.format) as "IMAGE" | "VIDEO",
+              headerHandle: String(card.headerHandle),
+              ...(cardBodies[index] ? { body: cardBodies[index] } : {}),
+              ...(rawCardButtons[index]!.length
+                ? { buttons: rawCardButtons[index]!.map((button): CarouselButtonParam => {
+                    const type = String(button.type).toUpperCase();
+                    const text = String(button.text).trim();
+                    if (type === "QUICK_REPLY") return { type, text };
+                    if (type === "URL") return { type, text, value: String(button.value).trim() };
+                    return { type: "PHONE_NUMBER", text, value: String(button.value).trim() };
+                  }) }
+                : {}),
+            }))
+          }
         : {}),
       body: body ? String(body) : undefined,
       footer: footer ? String(footer) : undefined,
@@ -527,9 +583,24 @@ router.post(
         const cardComponents = await Promise.all(validatedCardFiles.map(async ({ file, index, mediaType }) => {
           const mediaId = await uploadMedia(file.buffer, file.mimetype, file.originalname, tenantUserId);
           const type = mediaType.toLowerCase();
+          const card = cards[index] as { components?: Array<{ type?: string; format?: string; buttons?: Array<{ type?: string }> }> };
+          const buttonComponent = card.components?.find((component) => String(component.type).toUpperCase() === "BUTTONS");
+          const quickReplyComponents = (buttonComponent?.buttons ?? []).flatMap((button, buttonIndex) =>
+            String(button.type).toUpperCase() === "QUICK_REPLY"
+              ? [{
+                  type: "button",
+                  sub_type: "quick_reply",
+                  index: String(buttonIndex),
+                  parameters: [{ type: "payload", payload: `carousel-test-card-${index + 1}-button-${buttonIndex + 1}` }],
+                }]
+              : [],
+          );
           return {
             card_index: index,
-            components: [{ type: "header", parameters: [{ type, [type]: { id: mediaId } }] }],
+            components: [
+              { type: "header", parameters: [{ type, [type]: { id: mediaId } }] },
+              ...quickReplyComponents,
+            ],
           };
         }));
         renderedComponents.push({ type: "carousel", cards: cardComponents });

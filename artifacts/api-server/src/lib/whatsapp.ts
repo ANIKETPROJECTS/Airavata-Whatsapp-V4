@@ -1039,6 +1039,18 @@ export interface CtaButtonParam {
   value: string;
 }
 
+export type CarouselButtonParam =
+  | { type: "QUICK_REPLY"; text: string }
+  | { type: "URL"; text: string; value: string }
+  | { type: "PHONE_NUMBER"; text: string; value: string };
+
+export interface CarouselCardParam {
+  format: "IMAGE" | "VIDEO";
+  headerHandle: string;
+  body?: string;
+  buttons?: CarouselButtonParam[];
+}
+
 export interface CreateTemplateParams {
   name: string;
   category: TemplateCategory;
@@ -1052,7 +1064,7 @@ export interface CreateTemplateParams {
   bodySamples?: string[];
   /** Sample value for a text header variable {{1}} */
   headerSample?: string;
-  carouselCards?: Array<{ format: "IMAGE" | "VIDEO"; headerHandle: string }>;
+  carouselCards?: CarouselCardParam[];
   /** Attach a WhatsApp Flow as a CTA button */
   flowButton?: FlowButtonParams;
   /** Up to 3 quick-reply button labels (mutually exclusive with ctaButtons / flowButton) */
@@ -1156,14 +1168,26 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
 
   if (params.carouselCards?.length) {
     components.push({
-      type: "CAROUSEL",
-      cards: params.carouselCards.map((card) => ({
-        components: [{
-          type: "HEADER",
-          format: card.format,
+      type: "carousel",
+      cards: params.carouselCards.map((card) => {
+        const cardComponents: Array<Record<string, unknown>> = [{
+          type: "header",
+          format: card.format.toLowerCase(),
           example: { header_handle: [card.headerHandle] },
-        }],
-      })),
+        }];
+        if (card.body?.trim()) cardComponents.push({ type: "body", text: card.body.trim() });
+        if (card.buttons?.length) {
+          cardComponents.push({
+            type: "buttons",
+            buttons: card.buttons.map((button) => {
+              if (button.type === "QUICK_REPLY") return { type: "quick_reply", text: button.text };
+              if (button.type === "URL") return { type: "url", text: button.text, url: button.value };
+              return { type: "phone_number", text: button.text, phone_number: button.value };
+            }),
+          });
+        }
+        return { components: cardComponents };
+      }),
     } as unknown as Component);
   } else if (params.footer) {
     components.push({ type: "FOOTER", text: params.footer });

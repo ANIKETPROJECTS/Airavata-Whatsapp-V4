@@ -50,6 +50,21 @@ const HEADER_FILE_RULES = {
   DOCUMENT: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', maxBytes: 100 * 1024 * 1024, label: 'PDF, Word, Excel or PowerPoint up to 100 MB' },
 } as const;
 
+type CarouselButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
+type CarouselButtonLayout = 'NONE' | 'QUICK_REPLY' | 'TWO_QUICK_REPLIES' | 'URL' | 'PHONE_NUMBER' | 'URL_PHONE';
+type CarouselButtonValue = { type: CarouselButtonType; text: string; value: string };
+
+function carouselButtonTypes(layout: CarouselButtonLayout): CarouselButtonType[] {
+  switch (layout) {
+    case 'QUICK_REPLY': return ['QUICK_REPLY'];
+    case 'TWO_QUICK_REPLIES': return ['QUICK_REPLY', 'QUICK_REPLY'];
+    case 'URL': return ['URL'];
+    case 'PHONE_NUMBER': return ['PHONE_NUMBER'];
+    case 'URL_PHONE': return ['URL', 'PHONE_NUMBER'];
+    default: return [];
+  }
+}
+
 /** Returns sorted unique variable numbers found in a string */
 function extractVars(text: string): number[] {
   const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)];
@@ -131,6 +146,10 @@ export default function AddTemplate() {
   const [templateLayout, setTemplateLayout] = useState<'STANDARD' | 'CAROUSEL'>('STANDARD');
   const [carouselFormats, setCarouselFormats] = useState<Array<'IMAGE' | 'VIDEO'>>(['IMAGE', 'IMAGE']);
   const [carouselFiles, setCarouselFiles] = useState<(File | null)[]>([null, null]);
+  const [carouselBodyEnabled, setCarouselBodyEnabled] = useState(false);
+  const [carouselBodyTexts, setCarouselBodyTexts] = useState(['', '']);
+  const [carouselButtonLayout, setCarouselButtonLayout] = useState<CarouselButtonLayout>('NONE');
+  const [carouselCardButtons, setCarouselCardButtons] = useState<CarouselButtonValue[][]>([[], []]);
   const [bodyText, setBodyText] = useState('Hi {{1}}, welcome to our service!');
   const [showBodyEmojiPicker, setShowBodyEmojiPicker] = useState(false);
   const [footerText, setFooterText] = useState('');
@@ -326,6 +345,24 @@ export default function AddTemplate() {
   const setSample = (idx: number, value: string) =>
     setSamples(prev => ({ ...prev, [idx]: value }));
 
+  const changeCarouselButtonLayout = (layout: CarouselButtonLayout) => {
+    setCarouselButtonLayout(layout);
+    const types = carouselButtonTypes(layout);
+    setCarouselCardButtons(cards => cards.map(buttons =>
+      types.map((type, index) => buttons[index]?.type === type
+        ? buttons[index]!
+        : { type, text: '', value: '' }),
+    ));
+  };
+
+  const updateCarouselButton = (cardIndex: number, buttonIndex: number, patch: Partial<CarouselButtonValue>) => {
+    setCarouselCardButtons(cards => cards.map((buttons, index) =>
+      index === cardIndex
+        ? buttons.map((button, position) => position === buttonIndex ? { ...button, ...patch } : button)
+        : buttons,
+    ));
+  };
+
   const submitMutation = useMutation({
     mutationFn: async () => {
       if (isAuth) {
@@ -354,7 +391,12 @@ export default function AddTemplate() {
           formData.append('file', file!);
           formData.append('headerType', format);
           const uploaded = await api.upload<{ mediaId: string }>('/templates/header-media', formData);
-          return { format, headerHandle: uploaded.mediaId };
+          return {
+            format,
+            headerHandle: uploaded.mediaId,
+            ...(carouselBodyEnabled ? { body: carouselBodyTexts[index]?.trim() } : {}),
+            buttons: carouselCardButtons[index] ?? [],
+          };
         }));
         return api.post('/templates', {
           name, category: 'MARKETING', language, headerType: 'NONE',
@@ -435,8 +477,28 @@ export default function AddTemplate() {
           toast.error('Add media to each of 2–10 carousel cards');
           return;
         }
+        if (carouselBodyEnabled && carouselBodyTexts.some(text => !text.trim() || text.length > 160 || /\{\{\d+\}\}/.test(text))) {
+          toast.error('Enter text up to 160 characters on every card; card text variables are not supported yet');
+          return;
+        }
+        for (const [cardIndex, buttons] of carouselCardButtons.entries()) {
+          for (const button of buttons) {
+            if (!button.text.trim() || button.text.trim().length > 25) {
+              toast.error(`Card ${cardIndex + 1} button labels must be 1–25 characters`);
+              return;
+            }
+            if (button.type === 'URL' && !/^https:\/\/\S+$/i.test(button.value.trim())) {
+              toast.error(`Add an HTTPS URL for card ${cardIndex + 1}`);
+              return;
+            }
+            if (button.type === 'PHONE_NUMBER' && !/^\+?[1-9]\d{6,14}$/.test(button.value.trim())) {
+              toast.error(`Add an international phone number for card ${cardIndex + 1}`);
+              return;
+            }
+          }
+        }
         if (footerText.trim() || buttonMode !== 'NONE' || flowButtonEnabled) {
-          toast.error('Carousel currently supports body text and media cards; clear footer and buttons');
+          toast.error('Use the per-card carousel controls instead of single-header footer, chatbot, or Flow options');
           return;
         }
       }
@@ -766,8 +828,25 @@ export default function AddTemplate() {
                       <h3 className="text-sm font-semibold text-gray-900">Carousel media cards</h3>
                       <p className="text-xs text-gray-600 mt-1">Choose an image or video for each card. Add 2–10 cards; Meta fixes the card count when the template is submitted.</p>
                     </div>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" checked={carouselBodyEnabled} onChange={event => setCarouselBodyEnabled(event.target.checked)} className="mt-0.5" />
+                      <span>Add text to every card <span className="block text-xs text-gray-500">All cards need text when enabled. Up to 160 characters; variables aren't supported yet.</span></span>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-gray-700">Buttons on every card</span>
+                      <select value={carouselButtonLayout} onChange={event => changeCarouselButtonLayout(event.target.value as CarouselButtonLayout)}
+                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm">
+                        <option value="NONE">No buttons</option>
+                        <option value="QUICK_REPLY">One quick reply</option>
+                        <option value="TWO_QUICK_REPLIES">Two quick replies</option>
+                        <option value="URL">One website button</option>
+                        <option value="PHONE_NUMBER">One phone button</option>
+                        <option value="URL_PHONE">Website and phone buttons</option>
+                      </select>
+                      <span className="text-xs text-gray-500">Every card uses the same button types and order; labels and destinations can differ.</span>
+                    </label>
                     {carouselFiles.map((file, index) => (
-                      <label key={index} className="block rounded-lg border bg-white p-3 space-y-2">
+                      <div key={index} className="block rounded-lg border bg-white p-3 space-y-2">
                         <span className="text-xs font-medium text-gray-700">Card {index + 1}</span>
                         <select value={carouselFormats[index] ?? 'IMAGE'}
                           onChange={event => {
@@ -793,17 +872,42 @@ export default function AddTemplate() {
                           }}
                           className="w-full text-sm" />
                         {file && <span className="block truncate text-xs text-emerald-700">{file.name} · ready to upload to Meta</span>}
-                      </label>
+                        {carouselBodyEnabled && (
+                          <textarea value={carouselBodyTexts[index] ?? ''} maxLength={160} rows={2} placeholder={`Text for card ${index + 1}`}
+                            onChange={event => setCarouselBodyTexts(texts => texts.map((text, i) => i === index ? event.target.value : text))}
+                            className="w-full rounded-lg border px-3 py-2 text-sm" />
+                        )}
+                        {(carouselCardButtons[index] ?? []).map((button, buttonIndex) => (
+                          <div key={buttonIndex} className="grid gap-2 rounded border bg-gray-50 p-2">
+                            <span className="text-xs font-medium text-gray-700">
+                              {button.type === 'QUICK_REPLY' ? 'Quick reply' : button.type === 'URL' ? 'Website' : 'Phone'} button {buttonIndex + 1}
+                            </span>
+                            <input value={button.text} maxLength={25} placeholder="Button label"
+                              onChange={event => updateCarouselButton(index, buttonIndex, { text: event.target.value })}
+                              className="w-full rounded border px-2 py-1.5 text-sm" />
+                            {button.type !== 'QUICK_REPLY' && (
+                              <input value={button.value} type={button.type === 'URL' ? 'url' : 'tel'}
+                                placeholder={button.type === 'URL' ? 'https://example.com' : '+919876543210'}
+                                onChange={event => updateCarouselButton(index, buttonIndex, { value: event.target.value })}
+                                className="w-full rounded border px-2 py-1.5 text-sm" />
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     ))}
                     <div className="flex gap-2">
                       <button type="button" disabled={carouselFiles.length >= 10} onClick={() => {
                         setCarouselFiles(files => [...files, null]);
                         setCarouselFormats(formats => [...formats, 'IMAGE']);
+                        setCarouselBodyTexts(texts => [...texts, '']);
+                        setCarouselCardButtons(cards => [...cards, carouselButtonTypes(carouselButtonLayout).map(type => ({ type, text: '', value: '' }))]);
                       }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Add card</button>
                       <button type="button" disabled={carouselFiles.length <= 2} onClick={() => {
                         setCarouselFiles(files => files.slice(0, -1));
                         setCarouselFormats(formats => formats.slice(0, -1));
+                        setCarouselBodyTexts(texts => texts.slice(0, -1));
+                        setCarouselCardButtons(cards => cards.slice(0, -1));
                       }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Remove last card</button>
                     </div>
