@@ -34,6 +34,7 @@
 - [Trigger enrollment idempotency](trigger-enrollment-idempotency.md) — event enrollment must upsert by tenant, campaign, and contact so repeated events are clean no-ops.
 - [Client webhook delivery](client-webhooks.md) — tenant-scoped signed delivery currently supports contact_created and message_received without blocking source operations.
 - [Meta template component structure](meta-template-components.md) — campaign forms and sends must use Meta’s live approved components, not only locally stored template body text.
+- [Carousel template buttons](carousel-template-buttons.md) — show one shared Buttons section and apply its configuration to every carousel card; don't expose repeated per-card button forms.
 - [Template date semantics](template-date-semantics.md) — show local creation dates and prevent routine Meta status refreshes from rewriting Mongoose `updatedAt`.
 - [Auth query cache isolation](auth-query-cache-isolation.md) — clear user-scoped client cache and remount protected UI whenever the authenticated user changes.
 - [Tenant migration reconciliation](tenant-migration-unique-docs.md) — one-per-tenant documents must reconcile by logical user ID, not only MongoDB document ID.

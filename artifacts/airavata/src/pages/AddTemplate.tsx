@@ -50,21 +50,6 @@ const HEADER_FILE_RULES = {
   DOCUMENT: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', maxBytes: 100 * 1024 * 1024, label: 'PDF, Word, Excel or PowerPoint up to 100 MB' },
 } as const;
 
-type CarouselButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
-type CarouselButtonLayout = 'NONE' | 'QUICK_REPLY' | 'TWO_QUICK_REPLIES' | 'URL' | 'PHONE_NUMBER' | 'URL_PHONE';
-type CarouselButtonValue = { type: CarouselButtonType; text: string; value: string };
-
-function carouselButtonTypes(layout: CarouselButtonLayout): CarouselButtonType[] {
-  switch (layout) {
-    case 'QUICK_REPLY': return ['QUICK_REPLY'];
-    case 'TWO_QUICK_REPLIES': return ['QUICK_REPLY', 'QUICK_REPLY'];
-    case 'URL': return ['URL'];
-    case 'PHONE_NUMBER': return ['PHONE_NUMBER'];
-    case 'URL_PHONE': return ['URL', 'PHONE_NUMBER'];
-    default: return [];
-  }
-}
-
 /** Returns sorted unique variable numbers found in a string */
 function extractVars(text: string): number[] {
   const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)];
@@ -148,8 +133,6 @@ export default function AddTemplate() {
   const [carouselFiles, setCarouselFiles] = useState<(File | null)[]>([null, null]);
   const [carouselBodyEnabled, setCarouselBodyEnabled] = useState(false);
   const [carouselBodyTexts, setCarouselBodyTexts] = useState(['', '']);
-  const [carouselButtonLayout, setCarouselButtonLayout] = useState<CarouselButtonLayout>('NONE');
-  const [carouselCardButtons, setCarouselCardButtons] = useState<CarouselButtonValue[][]>([[], []]);
   const [bodyText, setBodyText] = useState('Hi {{1}}, welcome to our service!');
   const [showBodyEmojiPicker, setShowBodyEmojiPicker] = useState(false);
   const [footerText, setFooterText] = useState('');
@@ -345,24 +328,6 @@ export default function AddTemplate() {
   const setSample = (idx: number, value: string) =>
     setSamples(prev => ({ ...prev, [idx]: value }));
 
-  const changeCarouselButtonLayout = (layout: CarouselButtonLayout) => {
-    setCarouselButtonLayout(layout);
-    const types = carouselButtonTypes(layout);
-    setCarouselCardButtons(cards => cards.map(buttons =>
-      types.map((type, index) => buttons[index]?.type === type
-        ? buttons[index]!
-        : { type, text: '', value: '' }),
-    ));
-  };
-
-  const updateCarouselButton = (cardIndex: number, buttonIndex: number, patch: Partial<CarouselButtonValue>) => {
-    setCarouselCardButtons(cards => cards.map((buttons, index) =>
-      index === cardIndex
-        ? buttons.map((button, position) => position === buttonIndex ? { ...button, ...patch } : button)
-        : buttons,
-    ));
-  };
-
   const submitMutation = useMutation({
     mutationFn: async () => {
       if (isAuth) {
@@ -383,6 +348,15 @@ export default function AddTemplate() {
 
       const bodySamples = bodyVars.map(i => samples[i] ?? '');
       const headerSample = headerVars.length > 0 ? (samples[headerVars[0]!] ?? '') : undefined;
+      const qrButtons = !flowButtonEnabled && buttonMode === 'QUICK_REPLY'
+        ? quickReplies.filter(r => r.trim()).slice(0, isCarousel ? 2 : 3)
+        : undefined;
+      const ctaButtonsList = !flowButtonEnabled && buttonMode === 'CTA'
+        ? [
+            ...(ctaUrl.enabled ? [{ type: 'URL', text: ctaUrl.text.trim() || 'Visit Website', value: ctaUrl.url }] : []),
+            ...(ctaPhone.enabled ? [{ type: 'PHONE_NUMBER', text: ctaPhone.text.trim() || 'Call Us', value: ctaPhone.phone }] : []),
+          ]
+        : undefined;
 
       if (isCarousel) {
         const uploadedCards = await Promise.all(carouselFiles.map(async (file, index) => {
@@ -395,7 +369,10 @@ export default function AddTemplate() {
             format,
             headerHandle: uploaded.mediaId,
             ...(carouselBodyEnabled ? { body: carouselBodyTexts[index]?.trim() } : {}),
-            buttons: carouselCardButtons[index] ?? [],
+            buttons: [
+              ...(qrButtons ?? []).map(text => ({ type: 'QUICK_REPLY', text })),
+              ...(ctaButtonsList ?? []),
+            ],
           };
         }));
         return api.post('/templates', {
@@ -418,15 +395,8 @@ export default function AddTemplate() {
         : undefined;
 
       // Build button payload based on active mode
-      const qrButtons = !fb && buttonMode === 'QUICK_REPLY'
-        ? quickReplies.filter(r => r.trim()).slice(0, 3)
-        : undefined;
-      const ctaButtonsList = !fb && buttonMode === 'CTA'
-        ? [
-            ...(ctaUrl.enabled ? [{ type: 'URL', text: ctaUrl.text.trim() || 'Visit Website', value: ctaUrl.url }] : []),
-            ...(ctaPhone.enabled ? [{ type: 'PHONE_NUMBER', text: ctaPhone.text.trim() || 'Call Us', value: ctaPhone.phone }] : []),
-          ]
-        : undefined;
+      const standardQrButtons = !fb ? qrButtons : undefined;
+      const standardCtaButtons = !fb ? ctaButtonsList : undefined;
 
       return api.post('/templates', {
         name,
@@ -439,8 +409,8 @@ export default function AddTemplate() {
         bodySamples: bodySamples.length > 0 ? bodySamples : undefined,
         headerSample: headerSample || undefined,
         flowButton: fb,
-        quickReplies: qrButtons,
-        ctaButtons: ctaButtonsList,
+        quickReplies: standardQrButtons,
+        ctaButtons: standardCtaButtons,
         linkedChatbotFlowId: linkedChatbotEnabled && linkedChatbotId ? linkedChatbotId : undefined,
       });
     },
@@ -481,24 +451,8 @@ export default function AddTemplate() {
           toast.error('Enter text up to 160 characters on every card; card text variables are not supported yet');
           return;
         }
-        for (const [cardIndex, buttons] of carouselCardButtons.entries()) {
-          for (const button of buttons) {
-            if (!button.text.trim() || button.text.trim().length > 25) {
-              toast.error(`Card ${cardIndex + 1} button labels must be 1–25 characters`);
-              return;
-            }
-            if (button.type === 'URL' && !/^https:\/\/\S+$/i.test(button.value.trim())) {
-              toast.error(`Add an HTTPS URL for card ${cardIndex + 1}`);
-              return;
-            }
-            if (button.type === 'PHONE_NUMBER' && !/^\+?[1-9]\d{6,14}$/.test(button.value.trim())) {
-              toast.error(`Add an international phone number for card ${cardIndex + 1}`);
-              return;
-            }
-          }
-        }
-        if (footerText.trim() || buttonMode !== 'NONE' || flowButtonEnabled) {
-          toast.error('Use the per-card carousel controls instead of single-header footer, chatbot, or Flow options');
+        if (footerText.trim() || flowButtonEnabled) {
+          toast.error('Carousel templates support global buttons, but not a shared footer or Flow button');
           return;
         }
       }
@@ -526,8 +480,9 @@ export default function AddTemplate() {
       return;
     }
     if (!isAuth && buttonMode === 'QUICK_REPLY') {
-      const filled = quickReplies.filter(r => r.trim());
+      const filled = quickReplies.slice(0, isCarousel ? 2 : 3).filter(r => r.trim());
       if (filled.length === 0) { toast.error('Add at least one Quick Reply button label'); return; }
+      if (filled.some(reply => reply.trim().length > 25)) { toast.error('Quick Reply labels must be 25 characters or less'); return; }
     }
     if (!isAuth && buttonMode === 'CTA') {
       if (!ctaUrl.enabled && !ctaPhone.enabled) { toast.error('Enable at least one CTA button'); return; }
@@ -832,19 +787,6 @@ export default function AddTemplate() {
                       <input type="checkbox" checked={carouselBodyEnabled} onChange={event => setCarouselBodyEnabled(event.target.checked)} className="mt-0.5" />
                       <span>Add text to every card <span className="block text-xs text-gray-500">All cards need text when enabled. Up to 160 characters; variables aren't supported yet.</span></span>
                     </label>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-medium text-gray-700">Buttons on every card</span>
-                      <select value={carouselButtonLayout} onChange={event => changeCarouselButtonLayout(event.target.value as CarouselButtonLayout)}
-                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm">
-                        <option value="NONE">No buttons</option>
-                        <option value="QUICK_REPLY">One quick reply</option>
-                        <option value="TWO_QUICK_REPLIES">Two quick replies</option>
-                        <option value="URL">One website button</option>
-                        <option value="PHONE_NUMBER">One phone button</option>
-                        <option value="URL_PHONE">Website and phone buttons</option>
-                      </select>
-                      <span className="text-xs text-gray-500">Every card uses the same button types and order; labels and destinations can differ.</span>
-                    </label>
                     {carouselFiles.map((file, index) => (
                       <div key={index} className="block rounded-lg border bg-white p-3 space-y-2">
                         <span className="text-xs font-medium text-gray-700">Card {index + 1}</span>
@@ -877,22 +819,6 @@ export default function AddTemplate() {
                             onChange={event => setCarouselBodyTexts(texts => texts.map((text, i) => i === index ? event.target.value : text))}
                             className="w-full rounded-lg border px-3 py-2 text-sm" />
                         )}
-                        {(carouselCardButtons[index] ?? []).map((button, buttonIndex) => (
-                          <div key={buttonIndex} className="grid gap-2 rounded border bg-gray-50 p-2">
-                            <span className="text-xs font-medium text-gray-700">
-                              {button.type === 'QUICK_REPLY' ? 'Quick reply' : button.type === 'URL' ? 'Website' : 'Phone'} button {buttonIndex + 1}
-                            </span>
-                            <input value={button.text} maxLength={25} placeholder="Button label"
-                              onChange={event => updateCarouselButton(index, buttonIndex, { text: event.target.value })}
-                              className="w-full rounded border px-2 py-1.5 text-sm" />
-                            {button.type !== 'QUICK_REPLY' && (
-                              <input value={button.value} type={button.type === 'URL' ? 'url' : 'tel'}
-                                placeholder={button.type === 'URL' ? 'https://example.com' : '+919876543210'}
-                                onChange={event => updateCarouselButton(index, buttonIndex, { value: event.target.value })}
-                                className="w-full rounded border px-2 py-1.5 text-sm" />
-                            )}
-                          </div>
-                        ))}
                       </div>
                     ))}
                     <div className="flex gap-2">
@@ -900,14 +826,12 @@ export default function AddTemplate() {
                         setCarouselFiles(files => [...files, null]);
                         setCarouselFormats(formats => [...formats, 'IMAGE']);
                         setCarouselBodyTexts(texts => [...texts, '']);
-                        setCarouselCardButtons(cards => [...cards, carouselButtonTypes(carouselButtonLayout).map(type => ({ type, text: '', value: '' }))]);
                       }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Add card</button>
                       <button type="button" disabled={carouselFiles.length <= 2} onClick={() => {
                         setCarouselFiles(files => files.slice(0, -1));
                         setCarouselFormats(formats => formats.slice(0, -1));
                         setCarouselBodyTexts(texts => texts.slice(0, -1));
-                        setCarouselCardButtons(cards => cards.slice(0, -1));
                       }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Remove last card</button>
                     </div>
@@ -1179,12 +1103,16 @@ export default function AddTemplate() {
                 </div>}
 
                 {/* Buttons */}
-                {!isCarousel && <div className="space-y-3">
+                <div className="space-y-3">
                   <div>
                     <label className="text-sm font-medium text-gray-700">
                       Buttons <span className="text-gray-400 font-normal">(Optional)</span>
                     </label>
-                    <p className="text-xs text-gray-400 mt-0.5">Add up to 3 Quick Reply buttons or CTA buttons (URL / Phone).</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {isCarousel
+                        ? 'Set buttons once for every carousel card. Add up to 2 Quick Replies or CTA buttons (URL / Phone).'
+                        : 'Add up to 3 Quick Reply buttons or CTA buttons (URL / Phone).'}
+                    </p>
                   </div>
 
                   {/* Mode picker */}
@@ -1216,9 +1144,11 @@ export default function AddTemplate() {
                   {buttonMode === 'QUICK_REPLY' && (
                     <div className="border rounded-lg p-4 space-y-2 bg-purple-50 border-purple-100">
                       <p className="text-xs text-purple-800 mb-3">
-                        When a customer taps a Quick Reply, the chatbot will be triggered automatically using the button text as the intent keyword.
+                        {isCarousel
+                          ? 'The same Quick Reply buttons will appear on every carousel card.'
+                          : 'When a customer taps a Quick Reply, the chatbot will be triggered automatically using the button text as the intent keyword.'}
                       </p>
-                      {quickReplies.map((reply, i) => (
+                      {(isCarousel ? quickReplies.slice(0, 2) : quickReplies).map((reply, i) => (
                         <div key={i} className="flex items-center gap-2">
                           <span className="text-xs font-mono w-5 text-center text-gray-400">{i + 1}</span>
                           <input
@@ -1240,7 +1170,7 @@ export default function AddTemplate() {
                           )}
                         </div>
                       ))}
-                      <p className="text-xs text-gray-400 pt-1">Max 25 characters per button · Up to 3 buttons</p>
+                      <p className="text-xs text-gray-400 pt-1">Max 25 characters per button · Up to {isCarousel ? 2 : 3} buttons</p>
                     </div>
                   )}
 
@@ -1315,7 +1245,7 @@ export default function AddTemplate() {
                       <p className="text-xs text-gray-400">You can enable one or both CTA buttons.</p>
                     </div>
                   )}
-                </div>}
+                </div>
 
                 {/* Linked Chatbot */}
                 {!isCarousel && <div className="space-y-3">
