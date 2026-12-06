@@ -298,7 +298,7 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
         }
       }
       if (footer || flowButton || quickReplies || ctaButtons) {
-        return res.status(400).json({ error: "Use per-card text and buttons; shared footer, chatbot, and Flow controls are not supported on carousels" });
+        return res.status(400).json({ error: "Carousel buttons must be included on each card; shared footer and WhatsApp Flow buttons are not supported" });
       }
     }
 

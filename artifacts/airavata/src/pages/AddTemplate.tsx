@@ -379,6 +379,7 @@ export default function AddTemplate() {
           name, category: 'MARKETING', language, headerType: 'NONE',
           body: bodyText, bodySamples: bodySamples.length ? bodySamples : undefined,
           carouselCards: uploadedCards,
+          linkedChatbotFlowId: linkedChatbotEnabled && linkedChatbotId ? linkedChatbotId : undefined,
         });
       }
 
@@ -477,6 +478,14 @@ export default function AddTemplate() {
     }
     if (!isAuth && flowButtonEnabled && !selectedFlowId) {
       toast.error('Please select a flow to attach, or disable the flow button');
+      return;
+    }
+    if (isCarousel && linkedChatbotEnabled && buttonMode !== 'QUICK_REPLY') {
+      toast.error('Select Quick Reply buttons to link a chatbot to carousel replies');
+      return;
+    }
+    if (linkedChatbotEnabled && !linkedChatbotId) {
+      toast.error('Select a chatbot flow or turn off Linked Chatbot');
       return;
     }
     if (!isAuth && buttonMode === 'QUICK_REPLY') {
@@ -1128,6 +1137,7 @@ export default function AddTemplate() {
                         onClick={() => {
                           setButtonMode(opt.value);
                           if (opt.value !== 'NONE') setFlowButtonEnabled(false);
+                          if (isCarousel && opt.value !== 'QUICK_REPLY') setLinkedChatbotEnabled(false);
                         }}
                         className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
                           buttonMode === opt.value
@@ -1248,7 +1258,7 @@ export default function AddTemplate() {
                 </div>
 
                 {/* Linked Chatbot */}
-                {!isCarousel && <div className="space-y-3">
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
                       <MessageSquare className="w-4 h-4 text-indigo-500" />
@@ -1257,12 +1267,16 @@ export default function AddTemplate() {
                     </label>
                     <button
                       type="button"
+                      disabled={isCarousel && buttonMode !== 'QUICK_REPLY'}
                       onClick={() => setLinkedChatbotEnabled(v => !v)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${linkedChatbotEnabled ? 'bg-indigo-500' : 'bg-gray-200'}`}
+                      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${linkedChatbotEnabled ? 'bg-indigo-500' : 'bg-gray-200'} ${isCarousel && buttonMode !== 'QUICK_REPLY' ? 'cursor-not-allowed' : 'cursor-pointer'}`}
                     >
                       <span className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-lg transition-transform ${linkedChatbotEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
                     </button>
                   </div>
+                  {isCarousel && buttonMode !== 'QUICK_REPLY' && (
+                    <p className="text-xs text-gray-500">Choose Quick Reply in Buttons to enable chatbot linking.</p>
+                  )}
 
                   {linkedChatbotEnabled && (
                     <div className="border rounded-lg p-4 space-y-3 bg-indigo-50 border-indigo-100">
@@ -1293,7 +1307,7 @@ export default function AddTemplate() {
                       </div>
                     </div>
                   )}
-                </div>}
+                </div>
 
                 {/* Flow Button */}
                 {!isCarousel && <div className="space-y-3">
@@ -1359,6 +1373,12 @@ export default function AddTemplate() {
                   )}
                 </div>}
               </>
+            )}
+
+            {isCarousel && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Meta’s documented carousel format does not include a shared footer or WhatsApp Flow button. It supports Quick Reply, URL, and phone buttons on cards; Linked Chatbot works with the global Quick Replies.
+              </div>
             )}
 
             <div className="bg-blue-50 border border-blue-100 rounded-lg p-4 flex gap-3 text-sm text-blue-800">
