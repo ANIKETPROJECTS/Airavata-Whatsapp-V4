@@ -45,8 +45,8 @@ const META_TEMPLATE_LANGUAGES = [
 ] as const;
 
 const HEADER_FILE_RULES = {
-  IMAGE: { accept: 'image/*', maxBytes: 5 * 1024 * 1024, label: 'PNG, JPG or WEBP up to 5 MB' },
-  VIDEO: { accept: 'video/*', maxBytes: 16 * 1024 * 1024, label: 'MP4 or 3GP up to 16 MB' },
+  IMAGE: { accept: 'image/jpeg,image/png,image/webp', mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 5 * 1024 * 1024, label: 'JPEG, PNG or static WEBP up to 5 MB' },
+  VIDEO: { accept: 'video/mp4,video/3gpp', mimeTypes: ['video/mp4', 'video/3gpp'], maxBytes: 16 * 1024 * 1024, label: 'MP4 or 3GPP up to 16 MB' },
   DOCUMENT: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', maxBytes: 100 * 1024 * 1024, label: 'PDF, Word, Excel or PowerPoint up to 100 MB' },
 } as const;
 
@@ -129,7 +129,7 @@ export default function AddTemplate() {
   const [headerDragActive, setHeaderDragActive] = useState(false);
   const headerFileInputRef = useRef<HTMLInputElement>(null);
   const [templateLayout, setTemplateLayout] = useState<'STANDARD' | 'CAROUSEL'>('STANDARD');
-  const [carouselFormat, setCarouselFormat] = useState<'IMAGE' | 'VIDEO'>('IMAGE');
+  const [carouselFormats, setCarouselFormats] = useState<Array<'IMAGE' | 'VIDEO'>>(['IMAGE', 'IMAGE']);
   const [carouselFiles, setCarouselFiles] = useState<(File | null)[]>([null, null]);
   const [bodyText, setBodyText] = useState('Hi {{1}}, welcome to our service!');
   const [showBodyEmojiPicker, setShowBodyEmojiPicker] = useState(false);
@@ -214,7 +214,7 @@ export default function AddTemplate() {
     const rules = HEADER_FILE_RULES[headerType as keyof typeof HEADER_FILE_RULES];
     const validMime = headerType === 'DOCUMENT'
       ? !file.type.startsWith('image/') && !file.type.startsWith('video/') && !file.type.startsWith('audio/')
-      : file.type.startsWith(headerType === 'IMAGE' ? 'image/' : 'video/');
+      : (HEADER_FILE_RULES[headerType as 'IMAGE' | 'VIDEO'].mimeTypes as readonly string[]).includes(file.type);
     if (!validMime || file.size > rules.maxBytes) {
       toast.error(`Choose a valid ${headerType.toLowerCase()} file. ${rules.label}.`);
       return;
@@ -348,12 +348,13 @@ export default function AddTemplate() {
       const headerSample = headerVars.length > 0 ? (samples[headerVars[0]!] ?? '') : undefined;
 
       if (isCarousel) {
-        const uploadedCards = await Promise.all(carouselFiles.map(async file => {
+        const uploadedCards = await Promise.all(carouselFiles.map(async (file, index) => {
+          const format = carouselFormats[index]!;
           const formData = new FormData();
           formData.append('file', file!);
-          formData.append('headerType', carouselFormat);
+          formData.append('headerType', format);
           const uploaded = await api.upload<{ mediaId: string }>('/templates/header-media', formData);
-          return { format: carouselFormat, headerHandle: uploaded.mediaId };
+          return { format, headerHandle: uploaded.mediaId };
         }));
         return api.post('/templates', {
           name, category: 'MARKETING', language, headerType: 'NONE',
@@ -763,24 +764,28 @@ export default function AddTemplate() {
                   <section className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 space-y-4">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Carousel media cards</h3>
-                      <p className="text-xs text-gray-600 mt-1">Choose one media type for all cards and add 2–10 files. Meta fixes the card count when the template is submitted.</p>
+                      <p className="text-xs text-gray-600 mt-1">Choose an image or video for each card. Add 2–10 cards; Meta fixes the card count when the template is submitted.</p>
                     </div>
-                    <label className="block space-y-1">
-                      <span className="text-xs font-medium text-gray-700">Media type for all cards</span>
-                      <select value={carouselFormat} onChange={event => { setCarouselFormat(event.target.value as 'IMAGE' | 'VIDEO'); setCarouselFiles(files => files.map(() => null)); }}
-                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm">
-                        <option value="IMAGE">Images</option><option value="VIDEO">Videos</option>
-                      </select>
-                    </label>
                     {carouselFiles.map((file, index) => (
                       <label key={index} className="block rounded-lg border bg-white p-3 space-y-2">
                         <span className="text-xs font-medium text-gray-700">Card {index + 1}</span>
-                        <input type="file" accept={carouselFormat === 'IMAGE' ? 'image/*' : 'video/mp4,video/3gpp'}
+                        <select value={carouselFormats[index] ?? 'IMAGE'}
+                          onChange={event => {
+                            const format = event.target.value as 'IMAGE' | 'VIDEO';
+                            setCarouselFormats(formats => formats.map((current, idx) => idx === index ? format : current));
+                            setCarouselFiles(files => files.map((current, idx) => idx === index ? null : current));
+                          }}
+                          className="w-full rounded-lg border bg-white px-3 py-2 text-sm">
+                          <option value="IMAGE">Image</option>
+                          <option value="VIDEO">Video</option>
+                        </select>
+                        <input type="file" accept={HEADER_FILE_RULES[carouselFormats[index] ?? 'IMAGE'].accept}
                           onChange={event => {
                             const nextFile = event.target.files?.[0] ?? null;
-                            const rule = HEADER_FILE_RULES[carouselFormat];
-                            if (nextFile && (nextFile.size > rule.maxBytes || !nextFile.type.startsWith(carouselFormat === 'IMAGE' ? 'image/' : 'video/'))) {
-                              toast.error(`Choose a valid ${carouselFormat.toLowerCase()} file. ${rule.label}.`);
+                            const format = carouselFormats[index] ?? 'IMAGE';
+                            const rule = HEADER_FILE_RULES[format];
+                            if (nextFile && (nextFile.size > rule.maxBytes || !(rule.mimeTypes as readonly string[]).includes(nextFile.type))) {
+                              toast.error(`Choose a valid ${format.toLowerCase()} file. ${rule.label}.`);
                               event.target.value = '';
                               return;
                             }
@@ -791,9 +796,15 @@ export default function AddTemplate() {
                       </label>
                     ))}
                     <div className="flex gap-2">
-                      <button type="button" disabled={carouselFiles.length >= 10} onClick={() => setCarouselFiles(files => [...files, null])}
+                      <button type="button" disabled={carouselFiles.length >= 10} onClick={() => {
+                        setCarouselFiles(files => [...files, null]);
+                        setCarouselFormats(formats => [...formats, 'IMAGE']);
+                      }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Add card</button>
-                      <button type="button" disabled={carouselFiles.length <= 2} onClick={() => setCarouselFiles(files => files.slice(0, -1))}
+                      <button type="button" disabled={carouselFiles.length <= 2} onClick={() => {
+                        setCarouselFiles(files => files.slice(0, -1));
+                        setCarouselFormats(formats => formats.slice(0, -1));
+                      }}
                         className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Remove last card</button>
                     </div>
                   </section>
@@ -1418,7 +1429,7 @@ export default function AddTemplate() {
                         <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
                           {carouselFiles.map((file, index) => (
                             <div key={index} className="flex h-20 min-w-24 flex-col items-center justify-center gap-1 rounded bg-gray-200 px-2 text-gray-500">
-                              {carouselFormat === 'IMAGE' ? <ImageIcon className="h-6 w-6" /> : <Video className="h-6 w-6" />}
+                              {carouselFormats[index] === 'IMAGE' ? <ImageIcon className="h-6 w-6" /> : <Video className="h-6 w-6" />}
                               <span className="max-w-24 truncate text-[9px]">{file?.name || `Card ${index + 1}`}</span>
                             </div>
                           ))}

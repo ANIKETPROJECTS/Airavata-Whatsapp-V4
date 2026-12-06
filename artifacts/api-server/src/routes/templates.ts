@@ -98,15 +98,28 @@ router.post("/templates/header-media", authenticate, headerMediaUpload.single("f
       return res.status(400).json({ error: "A valid image, video, or document header file is required" });
     }
 
-    const validMime = headerType === "IMAGE"
-      ? file.mimetype.startsWith("image/")
+    const allowedMimeTypes = headerType === "IMAGE"
+      ? CAROUSEL_IMAGE_MIME_TYPES
       : headerType === "VIDEO"
-        ? file.mimetype.startsWith("video/")
-        : !file.mimetype.startsWith("image/") &&
-          !file.mimetype.startsWith("video/") &&
-          !file.mimetype.startsWith("audio/");
+        ? CAROUSEL_VIDEO_MIME_TYPES
+        : null;
+    const validMime = headerType === "DOCUMENT"
+      ? !file.mimetype.startsWith("image/") &&
+        !file.mimetype.startsWith("video/") &&
+        !file.mimetype.startsWith("audio/")
+      : allowedMimeTypes?.has(file.mimetype) ?? false;
     if (!validMime) {
       return res.status(400).json({ error: `The selected file does not match the ${headerType.toLowerCase()} header type` });
+    }
+    const maxBytes = headerType === "IMAGE"
+      ? CAROUSEL_IMAGE_MAX_BYTES
+      : headerType === "VIDEO"
+        ? CAROUSEL_VIDEO_MAX_BYTES
+        : 100 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return res.status(400).json({
+        error: `${headerType === "IMAGE" ? "Image" : headerType === "VIDEO" ? "Video" : "Document"} exceeds its maximum allowed file size`,
+      });
     }
 
     const mediaId = await uploadTemplateHeaderMedia(
@@ -234,12 +247,14 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       if (cat !== "MARKETING" || carousel.length < 2 || carousel.length > 10) {
         return res.status(400).json({ error: "Carousel templates require 2–10 cards and the MARKETING category" });
       }
-      const format = carousel[0]?.format;
       if (
-        !["IMAGE", "VIDEO"].includes(String(format)) ||
-        carousel.some((card) => card.format !== format || typeof card.headerHandle !== "string" || !card.headerHandle)
+        carousel.some((card) =>
+          !["IMAGE", "VIDEO"].includes(String(card.format)) ||
+          typeof card.headerHandle !== "string" ||
+          !card.headerHandle
+        )
       ) {
-        return res.status(400).json({ error: "Carousel cards need matching image/video formats and uploaded media" });
+        return res.status(400).json({ error: "Each carousel card needs a valid image or video format and uploaded media" });
       }
       if (footer || flowButton || quickReplies || ctaButtons) {
         return res.status(400).json({ error: "Carousel templates currently support body text and media cards only" });

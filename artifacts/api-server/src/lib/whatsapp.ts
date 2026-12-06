@@ -1117,8 +1117,8 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
     if (params.carouselCards.length < 2 || params.carouselCards.length > 10) {
       throw new Error("Carousel templates require between 2 and 10 cards");
     }
-    if (params.carouselCards.some((card) => card.format !== params.carouselCards![0]!.format)) {
-      throw new Error("All carousel cards must use the same media format");
+    if (params.carouselCards.some((card) => card.format !== "IMAGE" && card.format !== "VIDEO")) {
+      throw new Error("Carousel card format must be IMAGE or VIDEO");
     }
   }
 
