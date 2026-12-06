@@ -381,6 +381,11 @@ router.post(
         if (!req.file) {
           return res.status(400).json({ error: "No file uploaded" });
         }
+        if (req.file.mimetype.toLowerCase().startsWith("image/") && req.file.size > 5 * 1024 * 1024) {
+          return res.status(413).json({
+            error: "WhatsApp images must be 5 MB or smaller. Choose a smaller image before sending.",
+          });
+        }
 
         const contact = await ContactModel.findOne({ _id: contactId, userId }).lean();
         if (!contact) return res.status(404).json({ error: "Contact not found" });

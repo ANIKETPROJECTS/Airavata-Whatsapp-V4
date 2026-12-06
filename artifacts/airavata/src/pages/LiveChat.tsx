@@ -70,7 +70,16 @@ interface AttachmentFile {
   previewUrl: string | null; // only for images
 }
 
+const MAX_IMAGE_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_MEDIA_FILE_SIZE_BYTES = 16 * 1024 * 1024;
+
+const getMediaFileLimitBytes = (file: File) =>
+  file.type.toLowerCase().startsWith('image/')
+    ? MAX_IMAGE_FILE_SIZE_BYTES
+    : MAX_MEDIA_FILE_SIZE_BYTES;
+
+const exceedsMediaFileLimit = (file: File) =>
+  file.size > getMediaFileLimitBytes(file);
 
 interface ProfileTag {
   id: string;
@@ -1243,7 +1252,7 @@ export default function LiveChat() {
   const handleSend = useCallback(() => {
     if (isPending || !activeConvId) return;
     if (attachment) {
-      if (attachment.file.size > MAX_MEDIA_FILE_SIZE_BYTES) return;
+      if (exceedsMediaFileLimit(attachment.file)) return;
       sendMediaMutation.mutate({ file: attachment.file, caption: messageInput.trim() });
     } else if (messageInput.trim()) {
       sendMutation.mutate(messageInput.trim());
@@ -1840,18 +1849,22 @@ export default function LiveChat() {
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-800 truncate">{attachment.file.name}</p>
                       <p className={`text-xs ${
-                        attachment.file.size > MAX_MEDIA_FILE_SIZE_BYTES ? 'text-red-600' : 'text-gray-500'
+                        exceedsMediaFileLimit(attachment.file) ? 'text-red-600' : 'text-gray-500'
                       }`}>
                         {attachment.file.size >= 1024 * 1024
                           ? `${(attachment.file.size / (1024 * 1024)).toFixed(1)} MB`
                           : `${(attachment.file.size / 1024).toFixed(0)} KB`}
                         {attachment.file.type.toLowerCase().startsWith('video/')
                           ? ' · Video limit: 16 MB'
-                          : ' · Upload limit: 16 MB'}
+                          : attachment.file.type.toLowerCase().startsWith('image/')
+                            ? ' · Image limit: 5 MB'
+                            : ' · Upload limit: 16 MB'}
                       </p>
-                      {attachment.file.size > MAX_MEDIA_FILE_SIZE_BYTES && (
+                      {exceedsMediaFileLimit(attachment.file) && (
                         <p className="mt-1 text-xs font-medium text-red-600">
-                          This file is over the 16 MB limit. Choose a smaller file before sending.
+                          {attachment.file.type.toLowerCase().startsWith('image/')
+                            ? 'WhatsApp images must be 5 MB or smaller. Choose a smaller image before sending.'
+                            : 'This file is over the 16 MB limit. Choose a smaller file before sending.'}
                         </p>
                       )}
                     </div>
@@ -2021,7 +2034,7 @@ export default function LiveChat() {
                       disabled={
                         (!messageInput.trim() && !attachment) ||
                         isPending ||
-                        Boolean(attachment && attachment.file.size > MAX_MEDIA_FILE_SIZE_BYTES)
+                        Boolean(attachment && exceedsMediaFileLimit(attachment.file))
                       }
                       className="flex items-center justify-center bg-transparent p-1.5 text-[#3acd32] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3acd32]"
                       title="Send message"
