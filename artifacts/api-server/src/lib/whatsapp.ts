@@ -1791,7 +1791,12 @@ export async function sendTemplateMessage(
     },
   );
   logger.info(
-    { userId, templateName, messageId: result.messages?.[0]?.id ?? null },
+    {
+      userId,
+      templateName,
+      messageId: result.messages?.[0]?.id ?? null,
+      messageCount: result.messages?.length ?? 0,
+    },
     "WhatsApp template accepted by Meta",
   );
   return { ...result, _metaRequest: { method: "POST", path, body } };
