@@ -20,7 +20,12 @@ type CampaignView = 'select' | 'quick' | 'csv' | 'segment' | 'groups' | 'tags' |
 interface Template {
   id: string; name: string; body: string; status: string; language: string;
   headerType?: string; headerContent?: string; footer?: string;
-  metaComponents?: Array<{ type?: string; format?: string; text?: string }>;
+  metaComponents?: Array<{
+    type?: string;
+    format?: string;
+    text?: string;
+    example?: { header_handle?: string[] };
+  }>;
   buttons?: Array<{ type: string; text: string; value?: string }>;
   category?: string;
 }
@@ -557,7 +562,11 @@ export default function CreateCampaign() {
   const [flowId, setFlowId]                 = useState('');
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
   const [headerValues, setHeaderValues]     = useState<Record<string, string>>({});
+  const [headerMediaFile, setHeaderMediaFile] = useState<File | null>(null);
+  const [headerMediaUploading, setHeaderMediaUploading] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
+  const headerMediaInputRef = useRef<HTMLInputElement>(null);
+  const headerMediaUploadGeneration = useRef(0);
   const csvBatchLaunchRef = useRef(false);
   const responderPrefillApplied = useRef(false);
 
@@ -578,10 +587,19 @@ export default function CreateCampaign() {
   // ── Template variable detection ────────────────────────────────────────────
 
   const selectedTemplate = approvedTemplates.find(t => t.id === templateId) ?? null;
+  const approvedHeaderSample = selectedTemplate?.metaComponents
+    ?.find(component => String(component.type).toUpperCase() === 'HEADER')
+    ?.example?.header_handle?.[0];
   const headerMediaPreviewUrl = useMemo(
-    () => previewableMediaUrl(headerValues.media),
-    [headerValues.media],
+    () => headerMediaFile
+      ? URL.createObjectURL(headerMediaFile)
+      : previewableMediaUrl(headerValues.media) ?? previewableMediaUrl(approvedHeaderSample),
+    [headerMediaFile, headerValues.media, approvedHeaderSample],
   );
+  useEffect(() => {
+    if (!headerMediaPreviewUrl?.startsWith('blob:')) return;
+    return () => URL.revokeObjectURL(headerMediaPreviewUrl);
+  }, [headerMediaPreviewUrl]);
   const templateStructure = useMemo(() => {
     const components = selectedTemplate?.metaComponents ?? [];
     const bodyComponent = components.find(component => String(component.type).toUpperCase() === 'BODY');
@@ -598,6 +616,9 @@ export default function CreateCampaign() {
       bodyVariableIndices: indices(bodyText),
       headerFormat,
       headerText,
+      headerMediaExampleUrl: typeof headerComponent?.example?.header_handle?.[0] === 'string'
+        ? headerComponent.example.header_handle[0]
+        : '',
       headerVariableIndices: indices(headerText),
       requiresMediaHeader: ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(headerFormat),
     };
@@ -606,8 +627,12 @@ export default function CreateCampaign() {
 
   // Reset variable values when template changes
   useEffect(() => {
+    headerMediaUploadGeneration.current += 1;
     setVariableValues({});
     setHeaderValues({});
+    setHeaderMediaFile(null);
+    setHeaderMediaUploading(false);
+    if (headerMediaInputRef.current) headerMediaInputRef.current.value = '';
   }, [templateId]);
 
   const { data: groupsData } = useQuery<{ groups: Group[] }>({
@@ -729,6 +754,51 @@ export default function CreateCampaign() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  async function uploadCampaignHeaderMedia(file: File) {
+    const headerType = templateStructure.headerFormat;
+    const rules = headerType === 'IMAGE'
+      ? { mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 5 * 1024 * 1024, label: 'JPEG, PNG, or WebP image up to 5 MB' }
+      : headerType === 'VIDEO'
+        ? { mimeTypes: ['video/mp4', 'video/3gpp'], maxBytes: 16 * 1024 * 1024, label: 'MP4 or 3GPP video up to 16 MB' }
+        : { mimeTypes: ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'text/plain'], maxBytes: 100 * 1024 * 1024, label: 'PDF, Word, Excel, PowerPoint, or TXT document up to 100 MB' };
+
+    if (!rules.mimeTypes.includes(file.type) || file.size > rules.maxBytes) {
+      toast.error(`Choose a valid ${rules.label}.`);
+      if (headerMediaInputRef.current) headerMediaInputRef.current.value = '';
+      return;
+    }
+
+    const generation = ++headerMediaUploadGeneration.current;
+    setHeaderMediaFile(file);
+    setHeaderValues(previous => ({
+      ...previous,
+      media: '',
+      ...(headerType === 'DOCUMENT' ? { mediaFilename: file.name } : {}),
+    }));
+    setHeaderMediaUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('headerType', headerType);
+      const uploaded = await api.upload<{ mediaId: string }>('/campaigns/header-media', formData);
+      if (generation !== headerMediaUploadGeneration.current) return;
+      setHeaderValues(previous => ({
+        ...previous,
+        media: uploaded.mediaId,
+        ...(headerType === 'DOCUMENT' ? { mediaFilename: file.name } : {}),
+      }));
+      toast.success('Campaign media uploaded and ready to reuse for recipients.');
+    } catch (error: unknown) {
+      if (generation !== headerMediaUploadGeneration.current) return;
+      setHeaderMediaFile(null);
+      setHeaderValues(previous => ({ ...previous, media: '', mediaFilename: '' }));
+      toast.error(error instanceof Error ? error.message : 'Campaign media upload failed');
+    } finally {
+      if (generation === headerMediaUploadGeneration.current) setHeaderMediaUploading(false);
+      if (headerMediaInputRef.current) headerMediaInputRef.current.value = '';
+    }
+  }
+
   function validateCommon() {
     if (!campaignName.trim()) { toast.error('Enter a campaign name'); return false; }
     if (view === 'flow') {
@@ -738,6 +808,10 @@ export default function CreateCampaign() {
       return false;
     }
     if (templateId) {
+      if (headerMediaUploading) {
+        toast.error('Wait for the header media upload to finish');
+        return false;
+      }
       const missingBody = templateStructure.bodyVariableIndices.filter(
         index => !String(variableValues[String(index)] ?? '').trim(),
       );
@@ -747,7 +821,9 @@ export default function CreateCampaign() {
       const missing = [
         ...missingBody.map(index => `body variable {{${index}}}`),
         ...missingHeader.map(index => `header variable {{${index}}}`),
-        ...(templateStructure.requiresMediaHeader && !String(headerValues.media ?? '').trim()
+        ...(templateStructure.requiresMediaHeader &&
+          !String(headerValues.media ?? '').trim() &&
+          !templateStructure.headerMediaExampleUrl
           ? [`${templateStructure.headerFormat.toLowerCase()} header media`]
           : []),
       ];
@@ -946,7 +1022,26 @@ export default function CreateCampaign() {
             <div className="p-3">
               <div className="bg-white rounded-lg rounded-tl-none shadow-sm max-w-[90%]">
                 {/* Header */}
-                {templateStructure.headerFormat === 'VIDEO' ? (
+                {templateStructure.headerFormat === 'IMAGE' ? (
+                  <div className="px-3 pt-3">
+                    {headerMediaPreviewUrl ? (
+                      <img
+                        src={headerMediaPreviewUrl}
+                        alt={`${selectedTemplate.name} image header preview`}
+                        className="w-full max-h-40 rounded-md bg-gray-100 object-contain"
+                      />
+                    ) : (
+                      <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md bg-gray-100 px-3 text-center text-gray-500">
+                        <Upload className="h-7 w-7" aria-hidden="true" />
+                        <span className="text-xs">
+                          {templateStructure.headerMediaExampleUrl
+                            ? 'Using the approved template image unless you upload a replacement'
+                            : 'Upload an image or provide a URL / Meta media ID'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : templateStructure.headerFormat === 'VIDEO' ? (
                   <div className="px-3 pt-3">
                     {headerMediaPreviewUrl ? (
                       <video
@@ -964,7 +1059,9 @@ export default function CreateCampaign() {
                         <span className="text-xs">
                           {headerValues.media
                             ? 'Meta media IDs cannot be previewed here'
-                            : 'Add a video URL or Meta media ID to preview this header'}
+                            : templateStructure.headerMediaExampleUrl
+                              ? 'Using the approved template video unless you upload a replacement'
+                              : 'Add a video URL or Meta media ID to preview this header'}
                         </span>
                       </div>
                     )}
@@ -1056,13 +1153,47 @@ export default function CreateCampaign() {
                   <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
                     {templateStructure.headerFormat} header
                   </p>
+                  <input
+                    ref={headerMediaInputRef}
+                    type="file"
+                    accept={
+                      templateStructure.headerFormat === 'IMAGE'
+                        ? 'image/jpeg,image/png,image/webp'
+                        : templateStructure.headerFormat === 'VIDEO'
+                          ? 'video/mp4,video/3gpp'
+                          : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt'
+                    }
+                    disabled={headerMediaUploading}
+                    onChange={event => {
+                      const file = event.target.files?.[0];
+                      if (file) void uploadCampaignHeaderMedia(file);
+                    }}
+                    className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-4 file:py-2 file:font-medium file:text-white hover:file:bg-primary/90 disabled:opacity-60"
+                  />
+                  <p className="text-xs text-gray-500">
+                    {headerMediaUploading
+                      ? 'Uploading media to WhatsApp…'
+                      : headerMediaFile && headerValues.media
+                        ? `${headerMediaFile.name} uploaded and will be reused for every recipient.`
+                        : templateStructure.headerMediaExampleUrl
+                          ? `Using the approved template ${templateStructure.headerFormat.toLowerCase()}; upload only to replace it.`
+                        : templateStructure.headerFormat === 'IMAGE'
+                          ? 'JPEG, PNG, or WebP · up to 5 MB'
+                          : templateStructure.headerFormat === 'VIDEO'
+                            ? 'MP4 or 3GPP · up to 16 MB'
+                            : 'PDF, Word, Excel, PowerPoint, or TXT · up to 100 MB'}
+                  </p>
                   <label className="block text-xs font-medium text-gray-600">
-                    Media URL or Meta media ID <span className="text-red-500">*</span>
+                    Or replace it with a media URL or Meta media ID
                   </label>
                   <input
                     type="text"
                     value={headerValues.media ?? ''}
-                    onChange={e => setHeaderValues(prev => ({ ...prev, media: e.target.value }))}
+                    disabled={headerMediaUploading}
+                    onChange={e => {
+                      setHeaderMediaFile(null);
+                      setHeaderValues(prev => ({ ...prev, media: e.target.value, mediaFilename: '' }));
+                    }}
                     placeholder={`Enter the ${templateStructure.headerFormat.toLowerCase()} URL or media ID`}
                     className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
@@ -1268,6 +1399,7 @@ export default function CreateCampaign() {
           campaignName={campaignName} setCampaignName={setCampaignName}
           countryCode={countryCode} setCountryCode={setCountryCode}
         />
+        <VariableValuesSection />
         {view === 'drip' ? (
           <div className="bg-white border rounded-xl p-4 space-y-2">
             <p className="text-sm font-semibold text-gray-800">Sequence delays</p>

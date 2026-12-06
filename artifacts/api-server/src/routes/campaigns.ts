@@ -4,6 +4,7 @@
  */
 
 import { Router } from "express";
+import multer from "multer";
 import mongoose from "mongoose";
 import { CampaignModel } from "../models/Campaign";
 import { ContactModel } from "../models/Contact";
@@ -15,7 +16,11 @@ import { CampaignSendModel } from "../models/CampaignSend";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import { resolveAudience } from "../lib/audienceResolver";
-import { getMetaMessagingAnalytics } from "../lib/whatsapp";
+import {
+  getMetaMessagingAnalytics,
+  uploadMedia,
+  uploadTemplateSampleForMessage,
+} from "../lib/whatsapp";
 import {
   enrollContactsInTriggerCampaign,
   enrollNewContactsInTriggerCampaigns,
@@ -26,10 +31,87 @@ import {
   normalizeContactPhone,
   sameContactPhone,
 } from "../lib/contactPhone";
-import { validateTemplateParameters } from "../lib/templateComponents";
+import {
+  getTemplateMediaExample,
+  getTemplateStructure,
+  validateTemplateParameters,
+} from "../lib/templateComponents";
 
 const router = Router();
 const TRIGGER_EVENTS = new Set(["inbound_message", "contact_created", "tag_added"]);
+const campaignMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 },
+});
+const CAMPAIGN_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const CAMPAIGN_VIDEO_TYPES = new Set(["video/mp4", "video/3gpp"]);
+const CAMPAIGN_DOCUMENT_TYPES = new Set([
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+]);
+
+router.post(
+  "/campaigns/header-media",
+  authenticate,
+  campaignMediaUpload.single("file"),
+  async (req: AuthRequest, res) => {
+    const file = req.file;
+    const headerType = String(req.body?.headerType ?? "").toUpperCase();
+    if (!file || !["IMAGE", "VIDEO", "DOCUMENT"].includes(headerType)) {
+      return res.status(400).json({ error: "Choose an image, video, or document header file" });
+    }
+
+    const maxBytes = headerType === "IMAGE"
+      ? 5 * 1024 * 1024
+      : headerType === "VIDEO"
+        ? 16 * 1024 * 1024
+        : 100 * 1024 * 1024;
+    const validMime = headerType === "IMAGE"
+      ? CAMPAIGN_IMAGE_TYPES.has(file.mimetype)
+      : headerType === "VIDEO"
+        ? CAMPAIGN_VIDEO_TYPES.has(file.mimetype)
+        : CAMPAIGN_DOCUMENT_TYPES.has(file.mimetype);
+    if (!validMime) {
+      return res.status(400).json({
+        error: headerType === "IMAGE"
+          ? "Choose a JPEG, PNG, or WebP image"
+          : headerType === "VIDEO"
+            ? "Choose an MP4 or 3GPP video"
+            : "Choose a supported PDF, Word, Excel, PowerPoint, or TXT document",
+      });
+    }
+    if (file.size > maxBytes) {
+      return res.status(400).json({
+        error: `${headerType === "IMAGE" ? "Image" : headerType === "VIDEO" ? "Video" : "Document"} exceeds its maximum allowed size`,
+      });
+    }
+
+    try {
+      const mediaId = await uploadMedia(
+        file.buffer,
+        file.mimetype,
+        file.originalname,
+        req.user!.userId,
+      );
+      return res.json({
+        mediaId,
+        fileName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+      });
+    } catch (error: unknown) {
+      return res.status(500).json({
+        error: error instanceof Error ? error.message : "Campaign media upload failed",
+      });
+    }
+  },
+);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -898,7 +980,7 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       contactIds = [],
       groupIds = [],
       variableValues = {},
-      headerValues = {},
+      headerValues: requestedHeaderValues = {},
       scheduledAt,
       phoneNumbers = [],
       csvContacts = [],
@@ -927,6 +1009,7 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       steps?: Array<Record<string, unknown>>;
       trigger?: Record<string, unknown>;
     };
+    const headerValues: Record<string, string> = { ...requestedHeaderValues };
     const isCsvCampaign = type === "CSV";
     const isFlowCampaign = type === "FLOW";
     let normalizedTrigger: { event: string } | undefined;
@@ -979,6 +1062,31 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
         return res
           .status(400)
           .json({ error: "Only APPROVED templates can be used in campaigns" });
+      }
+      const templateStructure = getTemplateStructure(template);
+      if (
+        templateStructure.requiresMediaHeader &&
+        !String(headerValues.media ?? "").trim()
+      ) {
+        const sampleUrl = getTemplateMediaExample(template);
+        if (sampleUrl) {
+          headerValues.media = await uploadTemplateSampleForMessage(
+            sampleUrl,
+            templateStructure.headerFormat as "IMAGE" | "VIDEO" | "DOCUMENT",
+            String(userId),
+          );
+          if (templateStructure.headerFormat === "DOCUMENT") {
+            headerValues.mediaFilename = `${template.name}.pdf`;
+          }
+          logger.info(
+            {
+              userId: String(userId),
+              templateName: template.name,
+              headerType: templateStructure.headerFormat,
+            },
+            "Using approved template media sample for campaign",
+          );
+        }
       }
       const missingParameters = validateTemplateParameters(
         template,
