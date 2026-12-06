@@ -610,7 +610,10 @@ export default function AddTemplate() {
                   <input
                     type="radio" name="category" value={opt.value}
                     checked={category === opt.value}
-                    onChange={() => setCategory(opt.value)}
+                    onChange={() => {
+                      setCategory(opt.value);
+                      if (opt.value === 'UTILITY') setTemplateLayout('STANDARD');
+                    }}
                     className="hidden"
                   />
                   <div>
@@ -624,29 +627,43 @@ export default function AddTemplate() {
             </div>
           </div>
 
-          {category === 'MARKETING' && (
+          {(category === 'MARKETING' || category === 'UTILITY') && (
             <div className="rounded-lg border bg-gray-50 p-4 space-y-2">
               <p className="text-sm font-medium text-gray-800">Template layout</p>
               <div className="flex gap-2">
                 {([{ value: 'STANDARD', label: 'Single header media' }, { value: 'CAROUSEL', label: 'Media carousel' }] as const).map(option => (
-                  <button key={option.value} type="button" onClick={() => {
-                    setTemplateLayout(option.value);
-                    if (option.value === 'CAROUSEL') {
-                      setCategory('MARKETING');
-                      setHeaderType('NONE');
-                      clearHeaderFile();
-                      setFooterText('');
-                      setButtonMode('NONE');
-                      setFlowButtonEnabled(false);
-                      setLinkedChatbotEnabled(false);
-                    }
-                  }}
-                    className={`rounded-lg border px-3 py-2 text-sm ${templateLayout === option.value ? 'border-primary bg-primary/10 text-primary font-medium' : 'bg-white text-gray-700'}`}>
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={category === 'UTILITY' && option.value === 'CAROUSEL'}
+                    title={category === 'UTILITY' && option.value === 'CAROUSEL' ? 'Meta supports media carousel templates only in Marketing' : undefined}
+                    onClick={() => {
+                      if (option.value === 'CAROUSEL' && category !== 'MARKETING') return;
+                      setTemplateLayout(option.value);
+                      if (option.value === 'CAROUSEL') {
+                        setHeaderType('NONE');
+                        clearHeaderFile();
+                        setFooterText('');
+                        setButtonMode('NONE');
+                        setFlowButtonEnabled(false);
+                        setLinkedChatbotEnabled(false);
+                      }
+                    }}
+                    className={`rounded-lg border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${
+                      (option.value === 'STANDARD' ? templateLayout === 'STANDARD' : templateLayout === 'CAROUSEL' && category === 'MARKETING')
+                        ? 'border-primary bg-primary/10 text-primary font-medium'
+                        : 'bg-white text-gray-700'
+                    }`}
+                  >
                     {option.label}
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-gray-500">Carousel is a Marketing template with 2–10 cards. The existing single-header option remains available.</p>
+              <p className="text-xs text-gray-500">
+                {category === 'UTILITY'
+                  ? 'Meta only allows media carousel templates in the Marketing category, so Utility uses single header media.'
+                  : 'Media carousel is a Marketing template with 2–10 cards. The single-header option remains available.'}
+              </p>
             </div>
           )}
 
