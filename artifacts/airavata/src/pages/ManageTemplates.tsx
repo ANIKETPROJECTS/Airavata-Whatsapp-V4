@@ -44,6 +44,21 @@ function fillPreview(body: string, values: string[]): string {
   });
 }
 
+const CAROUSEL_MEDIA_RULES = {
+  IMAGE: {
+    accept: 'image/jpeg,image/png,image/webp',
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    maxBytes: 5 * 1024 * 1024,
+    label: 'JPEG, PNG, or static WebP up to 5 MB',
+  },
+  VIDEO: {
+    accept: 'video/mp4,video/3gpp',
+    mimeTypes: ['video/mp4', 'video/3gpp'],
+    maxBytes: 16 * 1024 * 1024,
+    label: 'MP4 or 3GPP up to 16 MB',
+  },
+} as const;
+
 function SendTestDialog({
   template,
   onClose,
@@ -212,13 +227,34 @@ function SendTestDialog({
               ) : Array.from({ length: carouselCount }, (_, index) => (
                 <label key={index} className="block space-y-1 rounded border bg-white p-2">
                   <span className="text-xs font-medium text-gray-700">Card {index + 1} ({carouselFormats[index]?.toLowerCase() ?? 'image'})</span>
-                  <input type="file" accept={carouselFormats[index] === 'VIDEO' ? 'video/*' : 'image/*'}
-                    onChange={event => setCarouselFiles(files => {
-                      const next = [...files];
-                      while (next.length < carouselCount) next.push(null);
-                      next[index] = event.target.files?.[0] ?? null;
-                      return next;
-                    })} className="w-full text-xs" />
+                  <input type="file"
+                    accept={carouselFormats[index] === 'VIDEO' ? CAROUSEL_MEDIA_RULES.VIDEO.accept : CAROUSEL_MEDIA_RULES.IMAGE.accept}
+                    onChange={event => {
+                      const selected = event.target.files?.[0] ?? null;
+                      const format = carouselFormats[index] === 'VIDEO' ? 'VIDEO' : 'IMAGE';
+                      const rules = CAROUSEL_MEDIA_RULES[format];
+                      const supportedMimeTypes: readonly string[] = rules.mimeTypes;
+                      if (selected && (!supportedMimeTypes.includes(selected.type) || selected.size > rules.maxBytes)) {
+                        event.target.value = '';
+                        setCarouselFiles(files => {
+                          const next = [...files];
+                          while (next.length < carouselCount) next.push(null);
+                          next[index] = null;
+                          return next;
+                        });
+                        toast.error(`Choose a valid ${format.toLowerCase()} file. ${rules.label}.`);
+                        return;
+                      }
+                      setCarouselFiles(files => {
+                        const next = [...files];
+                        while (next.length < carouselCount) next.push(null);
+                        next[index] = selected;
+                        return next;
+                      });
+                    }} className="w-full text-xs" />
+                  <p className="text-xs text-gray-500">
+                    {carouselFormats[index] === 'VIDEO' ? CAROUSEL_MEDIA_RULES.VIDEO.label : CAROUSEL_MEDIA_RULES.IMAGE.label}
+                  </p>
                 </label>
               ))}
             </div>

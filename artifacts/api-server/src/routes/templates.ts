@@ -35,6 +35,10 @@ const headerMediaUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 100 * 1024 * 1024 },
 });
+const CAROUSEL_IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const CAROUSEL_VIDEO_MIME_TYPES = new Set(["video/mp4", "video/3gpp"]);
+const CAROUSEL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const CAROUSEL_VIDEO_MAX_BYTES = 16 * 1024 * 1024;
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -479,14 +483,33 @@ router.post(
           res.status(400).json({ error: `Upload exactly ${cards.length} card media files for this carousel` });
           return;
         }
-        const cardComponents = await Promise.all(carouselFiles.map(async (file, index) => {
+        const validatedCardFiles: Array<{ file: Express.Multer.File; index: number; mediaType: "IMAGE" | "VIDEO" }> = [];
+        for (let index = 0; index < carouselFiles.length; index++) {
+          const file = carouselFiles[index]!;
           const card = cards[index] as { components?: Array<{ type?: string; format?: string }> };
           const header = card.components?.find((component) => String(component.type).toUpperCase() === "HEADER");
           const mediaType = String(header?.format ?? "").toUpperCase();
-          if (!["IMAGE", "VIDEO"].includes(mediaType)) throw new Error(`Carousel card ${index + 1} has an unsupported media type`);
-          if (!(mediaType === "IMAGE" ? file.mimetype.startsWith("image/") : file.mimetype.startsWith("video/"))) {
-            throw new Error(`Carousel card ${index + 1} must be a ${mediaType.toLowerCase()} file`);
+          if (mediaType !== "IMAGE" && mediaType !== "VIDEO") {
+            res.status(400).json({ error: `Carousel card ${index + 1} has an unsupported media type` });
+            return;
           }
+          const allowedMimeTypes = mediaType === "IMAGE" ? CAROUSEL_IMAGE_MIME_TYPES : CAROUSEL_VIDEO_MIME_TYPES;
+          const maxBytes = mediaType === "IMAGE" ? CAROUSEL_IMAGE_MAX_BYTES : CAROUSEL_VIDEO_MAX_BYTES;
+          if (!allowedMimeTypes.has(file.mimetype)) {
+            res.status(400).json({
+              error: `Carousel card ${index + 1} must be ${mediaType === "IMAGE" ? "JPEG, PNG, or WebP" : "MP4 or 3GPP"}`,
+            });
+            return;
+          }
+          if (file.size > maxBytes) {
+            res.status(400).json({
+              error: `Carousel card ${index + 1} exceeds the ${mediaType === "IMAGE" ? "5 MB image" : "16 MB video"} limit`,
+            });
+            return;
+          }
+          validatedCardFiles.push({ file, index, mediaType });
+        }
+        const cardComponents = await Promise.all(validatedCardFiles.map(async ({ file, index, mediaType }) => {
           const mediaId = await uploadMedia(file.buffer, file.mimetype, file.originalname, tenantUserId);
           const type = mediaType.toLowerCase();
           return {
@@ -595,6 +618,7 @@ router.post(
 
     res.json({ ok: true, messageId: whatsappMessageId });
     });
+    if (res.headersSent) return;
   } catch (err: unknown) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }
