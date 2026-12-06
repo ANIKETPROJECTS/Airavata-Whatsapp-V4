@@ -197,6 +197,7 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
     const {
       name, category, language, headerType, headerContent,
       body, footer, bodySamples, headerSample,
+      carouselCards,
       // Authentication-only
       addSecurityRecommendation, codeExpirationMinutes, otpType,
       androidPackageName, androidSignatureHash, zeroTapTermsAccepted,
@@ -215,6 +216,9 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
     const cta = Array.isArray(ctaButtons) ? (ctaButtons as CtaButtonParam[]) : undefined;
 
     const cat = toUpper(category, "MARKETING") as TemplateCategory;
+    const carousel = Array.isArray(carouselCards)
+      ? (carouselCards as Array<{ format?: unknown; headerHandle?: unknown }>)
+      : [];
 
     if (!name || !category) {
       return res.status(400).json({ error: "name and category are required" });
@@ -222,13 +226,31 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
     if (cat !== "AUTHENTICATION" && !body) {
       return res.status(400).json({ error: "body is required for MARKETING and UTILITY templates" });
     }
+    if (carousel.length > 0) {
+      if (cat !== "MARKETING" || carousel.length < 2 || carousel.length > 10) {
+        return res.status(400).json({ error: "Carousel templates require 2–10 cards and the MARKETING category" });
+      }
+      const format = carousel[0]?.format;
+      if (
+        !["IMAGE", "VIDEO"].includes(String(format)) ||
+        carousel.some((card) => card.format !== format || typeof card.headerHandle !== "string" || !card.headerHandle)
+      ) {
+        return res.status(400).json({ error: "Carousel cards need matching image/video formats and uploaded media" });
+      }
+      if (footer || flowButton || quickReplies || ctaButtons) {
+        return res.status(400).json({ error: "Carousel templates currently support body text and media cards only" });
+      }
+    }
 
     const metaResult = await createMetaTemplate({
       name: String(name),
       category: cat,
       language: String(language ?? "en_US"),
-      headerType: toUpper(headerType ?? "NONE", "NONE") as HeaderType,
+      headerType: carousel.length ? "NONE" : toUpper(headerType ?? "NONE", "NONE") as HeaderType,
       headerContent: headerContent ? String(headerContent) : undefined,
+      ...(carousel.length
+        ? { carouselCards: carousel.map((card) => ({ format: String(card.format) as "IMAGE" | "VIDEO", headerHandle: String(card.headerHandle) })) }
+        : {}),
       body: body ? String(body) : undefined,
       footer: footer ? String(footer) : undefined,
       bodySamples: Array.isArray(bodySamples) ? bodySamples.map(String) : undefined,
@@ -259,7 +281,7 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
       name,
       category: cat,
       language: language ?? "en_US",
-      headerType: toUpper(headerType ?? "NONE", "NONE"),
+      headerType: carousel.length ? "CAROUSEL" : toUpper(headerType ?? "NONE", "NONE"),
       headerContent,
       body: body ?? "(authentication template)",
       footer,
@@ -305,7 +327,14 @@ router.delete("/templates/:id", authenticate, async (req: AuthRequest, res) => {
  * Sends an APPROVED template as a test message.
  * Body: { templateId, to }
  */
-router.post("/templates/send-test", authenticate, headerMediaUpload.single("file"), async (req: AuthRequest, res): Promise<void> => {
+router.post(
+  "/templates/send-test",
+  authenticate,
+  headerMediaUpload.fields([
+    { name: "file", maxCount: 1 },
+    { name: "carouselFiles", maxCount: 10 },
+  ]),
+  async (req: AuthRequest, res): Promise<void> => {
   const tenantUserId = req.user!.userId;
   try {
     await runWithTenant(tenantUserId, async () => {
@@ -350,7 +379,9 @@ router.post("/templates/send-test", authenticate, headerMediaUpload.single("file
     // Meta error #132000 occurs when you send no components (or body components) for auth templates.
     const isAuth = String(template.category).toUpperCase() === "AUTHENTICATION";
     let components: Array<Record<string, unknown>> | undefined;
-    const uploadedDocument = req.file;
+    const fileFields = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const uploadedDocument = fileFields?.file?.[0];
+    const carouselFiles = fileFields?.carouselFiles ?? [];
     if (uploadedDocument && (isAuth || String(template.headerType).toUpperCase() !== "DOCUMENT")) {
       res.status(400).json({ error: "A replacement document can only be uploaded for a document-header template" });
       return;
@@ -440,6 +471,31 @@ router.post("/templates/send-test", authenticate, headerMediaUpload.single("file
         headerValues,
         { phone },
       );
+      if (String(template.headerType).toUpperCase() === "CAROUSEL") {
+        const metaComponents = Array.isArray(template.metaComponents) ? template.metaComponents as Array<Record<string, unknown>> : [];
+        const carouselDefinition = metaComponents.find((component) => String(component.type).toUpperCase() === "CAROUSEL");
+        const cards = Array.isArray(carouselDefinition?.cards) ? carouselDefinition.cards : [];
+        if (cards.length < 2 || cards.length > 10 || carouselFiles.length !== cards.length) {
+          res.status(400).json({ error: `Upload exactly ${cards.length} card media files for this carousel` });
+          return;
+        }
+        const cardComponents = await Promise.all(carouselFiles.map(async (file, index) => {
+          const card = cards[index] as { components?: Array<{ type?: string; format?: string }> };
+          const header = card.components?.find((component) => String(component.type).toUpperCase() === "HEADER");
+          const mediaType = String(header?.format ?? "").toUpperCase();
+          if (!["IMAGE", "VIDEO"].includes(mediaType)) throw new Error(`Carousel card ${index + 1} has an unsupported media type`);
+          if (!(mediaType === "IMAGE" ? file.mimetype.startsWith("image/") : file.mimetype.startsWith("video/"))) {
+            throw new Error(`Carousel card ${index + 1} must be a ${mediaType.toLowerCase()} file`);
+          }
+          const mediaId = await uploadMedia(file.buffer, file.mimetype, file.originalname, tenantUserId);
+          const type = mediaType.toLowerCase();
+          return {
+            card_index: index,
+            components: [{ type: "header", parameters: [{ type, [type]: { id: mediaId } }] }],
+          };
+        }));
+        renderedComponents.push({ type: "carousel", cards: cardComponents });
+      }
 
       // If the template has FLOW buttons, Meta requires a button component with
       // sub_type "flow" and a flow_token action parameter, even when there are no

@@ -128,6 +128,9 @@ export default function AddTemplate() {
   const [headerPreviewUrl, setHeaderPreviewUrl] = useState<string | null>(null);
   const [headerDragActive, setHeaderDragActive] = useState(false);
   const headerFileInputRef = useRef<HTMLInputElement>(null);
+  const [templateLayout, setTemplateLayout] = useState<'STANDARD' | 'CAROUSEL'>('STANDARD');
+  const [carouselFormat, setCarouselFormat] = useState<'IMAGE' | 'VIDEO'>('IMAGE');
+  const [carouselFiles, setCarouselFiles] = useState<(File | null)[]>([null, null]);
   const [bodyText, setBodyText] = useState('Hi {{1}}, welcome to our service!');
   const [showBodyEmojiPicker, setShowBodyEmojiPicker] = useState(false);
   const [footerText, setFooterText] = useState('');
@@ -243,6 +246,7 @@ export default function AddTemplate() {
   const [zeroTapTermsAccepted, setZeroTapTermsAccepted] = useState(false);
 
   const isAuth = category === 'AUTHENTICATION';
+  const isCarousel = category === 'MARKETING' && templateLayout === 'CAROUSEL';
 
   useEffect(() => {
     const closePicker = (event: MouseEvent) => {
@@ -323,7 +327,7 @@ export default function AddTemplate() {
     setSamples(prev => ({ ...prev, [idx]: value }));
 
   const submitMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       if (isAuth) {
         return api.post('/templates', {
           name,
@@ -342,6 +346,21 @@ export default function AddTemplate() {
 
       const bodySamples = bodyVars.map(i => samples[i] ?? '');
       const headerSample = headerVars.length > 0 ? (samples[headerVars[0]!] ?? '') : undefined;
+
+      if (isCarousel) {
+        const uploadedCards = await Promise.all(carouselFiles.map(async file => {
+          const formData = new FormData();
+          formData.append('file', file!);
+          formData.append('headerType', carouselFormat);
+          const uploaded = await api.upload<{ mediaId: string }>('/templates/header-media', formData);
+          return { format: carouselFormat, headerHandle: uploaded.mediaId };
+        }));
+        return api.post('/templates', {
+          name, category: 'MARKETING', language, headerType: 'NONE',
+          body: bodyText, bodySamples: bodySamples.length ? bodySamples : undefined,
+          carouselCards: uploadedCards,
+        });
+      }
 
       const DIGIT_WORDS = ['ZERO','ONE','TWO','THREE','FOUR','FIVE','SIX','SEVEN','EIGHT','NINE'];
       const sanitizeScreenId = (id: string) => id.replace(/\d/g, d => DIGIT_WORDS[parseInt(d)] ?? d);
@@ -410,6 +429,16 @@ export default function AddTemplate() {
     }
     if (!isAuth) {
       if (!bodyText.trim()) { toast.error('Body is required'); return; }
+      if (isCarousel) {
+        if (carouselFiles.length < 2 || carouselFiles.length > 10 || carouselFiles.some(file => !file)) {
+          toast.error('Add media to each of 2–10 carousel cards');
+          return;
+        }
+        if (footerText.trim() || buttonMode !== 'NONE' || flowButtonEnabled) {
+          toast.error('Carousel currently supports body text and media cards; clear footer and buttons');
+          return;
+        }
+      }
       if (headerType !== 'NONE' && headerType !== 'TEXT' && !headerFile) {
         toast.error(`Add a ${headerType.toLowerCase()} header file before submitting`);
         return;
@@ -568,6 +597,32 @@ export default function AddTemplate() {
             </div>
           </div>
 
+          {category === 'MARKETING' && (
+            <div className="rounded-lg border bg-gray-50 p-4 space-y-2">
+              <p className="text-sm font-medium text-gray-800">Template layout</p>
+              <div className="flex gap-2">
+                {([{ value: 'STANDARD', label: 'Single header media' }, { value: 'CAROUSEL', label: 'Media carousel' }] as const).map(option => (
+                  <button key={option.value} type="button" onClick={() => {
+                    setTemplateLayout(option.value);
+                    if (option.value === 'CAROUSEL') {
+                      setCategory('MARKETING');
+                      setHeaderType('NONE');
+                      clearHeaderFile();
+                      setFooterText('');
+                      setButtonMode('NONE');
+                      setFlowButtonEnabled(false);
+                      setLinkedChatbotEnabled(false);
+                    }
+                  }}
+                    className={`rounded-lg border px-3 py-2 text-sm ${templateLayout === option.value ? 'border-primary bg-primary/10 text-primary font-medium' : 'bg-white text-gray-700'}`}>
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500">Carousel is a Marketing template with 2–10 cards. The existing single-header option remains available.</p>
+            </div>
+          )}
+
           <div className="border-t pt-6 space-y-6">
             {/* ── AUTHENTICATION-specific fields ─────────────────────────────── */}
             {isAuth ? (
@@ -704,7 +759,46 @@ export default function AddTemplate() {
             ) : (
               /* ── MARKETING / UTILITY fields ─────────────────────────────────── */
               <>
-                {/* Header */}
+                {isCarousel ? (
+                  <section className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-gray-900">Carousel media cards</h3>
+                      <p className="text-xs text-gray-600 mt-1">Choose one media type for all cards and add 2–10 files. Meta fixes the card count when the template is submitted.</p>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium text-gray-700">Media type for all cards</span>
+                      <select value={carouselFormat} onChange={event => { setCarouselFormat(event.target.value as 'IMAGE' | 'VIDEO'); setCarouselFiles(files => files.map(() => null)); }}
+                        className="w-full rounded-lg border bg-white px-3 py-2 text-sm">
+                        <option value="IMAGE">Images</option><option value="VIDEO">Videos</option>
+                      </select>
+                    </label>
+                    {carouselFiles.map((file, index) => (
+                      <label key={index} className="block rounded-lg border bg-white p-3 space-y-2">
+                        <span className="text-xs font-medium text-gray-700">Card {index + 1}</span>
+                        <input type="file" accept={carouselFormat === 'IMAGE' ? 'image/*' : 'video/mp4,video/3gpp'}
+                          onChange={event => {
+                            const nextFile = event.target.files?.[0] ?? null;
+                            const rule = HEADER_FILE_RULES[carouselFormat];
+                            if (nextFile && (nextFile.size > rule.maxBytes || !nextFile.type.startsWith(carouselFormat === 'IMAGE' ? 'image/' : 'video/'))) {
+                              toast.error(`Choose a valid ${carouselFormat.toLowerCase()} file. ${rule.label}.`);
+                              event.target.value = '';
+                              return;
+                            }
+                            setCarouselFiles(files => files.map((current, idx) => idx === index ? nextFile : current));
+                          }}
+                          className="w-full text-sm" />
+                        {file && <span className="block truncate text-xs text-emerald-700">{file.name} · ready to upload to Meta</span>}
+                      </label>
+                    ))}
+                    <div className="flex gap-2">
+                      <button type="button" disabled={carouselFiles.length >= 10} onClick={() => setCarouselFiles(files => [...files, null])}
+                        className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Add card</button>
+                      <button type="button" disabled={carouselFiles.length <= 2} onClick={() => setCarouselFiles(files => files.slice(0, -1))}
+                        className="rounded-lg border bg-white px-3 py-1.5 text-sm disabled:opacity-50">Remove last card</button>
+                    </div>
+                  </section>
+                ) : (
+                /* Header */
                 <div className="space-y-3">
                   <label className="text-sm font-medium text-gray-700">
                     Header <span className="text-gray-400 font-normal">(Optional)</span>
@@ -814,6 +908,7 @@ export default function AddTemplate() {
                     </div>
                   )}
                 </div>
+                )}
 
                 {/* Body */}
                 <div className="space-y-2">
@@ -954,7 +1049,7 @@ export default function AddTemplate() {
                 )}
 
                 {/* Footer */}
-                <div className="space-y-1.5">
+                {!isCarousel && <div className="space-y-1.5">
                   <label className="text-sm font-medium text-gray-700">
                     Footer <span className="text-gray-400 font-normal">(Optional)</span>
                   </label>
@@ -966,10 +1061,10 @@ export default function AddTemplate() {
                     maxLength={60}
                     className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-primary focus:border-primary outline-none"
                   />
-                </div>
+                </div>}
 
                 {/* Buttons */}
-                <div className="space-y-3">
+                {!isCarousel && <div className="space-y-3">
                   <div>
                     <label className="text-sm font-medium text-gray-700">
                       Buttons <span className="text-gray-400 font-normal">(Optional)</span>
@@ -1105,10 +1200,10 @@ export default function AddTemplate() {
                       <p className="text-xs text-gray-400">You can enable one or both CTA buttons.</p>
                     </div>
                   )}
-                </div>
+                </div>}
 
                 {/* Linked Chatbot */}
-                <div className="space-y-3">
+                {!isCarousel && <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
                       <MessageSquare className="w-4 h-4 text-indigo-500" />
@@ -1153,10 +1248,10 @@ export default function AddTemplate() {
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
 
                 {/* Flow Button */}
-                <div className="space-y-3">
+                {!isCarousel && <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
                       <Zap className="w-4 h-4 text-green-500" />
@@ -1217,7 +1312,7 @@ export default function AddTemplate() {
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
               </>
             )}
 
@@ -1319,7 +1414,17 @@ export default function AddTemplate() {
                   ) : (
                     /* Marketing / Utility preview */
                     <>
-                      {headerType !== 'NONE' && (
+                      {isCarousel && (
+                        <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+                          {carouselFiles.map((file, index) => (
+                            <div key={index} className="flex h-20 min-w-24 flex-col items-center justify-center gap-1 rounded bg-gray-200 px-2 text-gray-500">
+                              {carouselFormat === 'IMAGE' ? <ImageIcon className="h-6 w-6" /> : <Video className="h-6 w-6" />}
+                              <span className="max-w-24 truncate text-[9px]">{file?.name || `Card ${index + 1}`}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {!isCarousel && headerType !== 'NONE' && (
                         <div className="mb-2 w-full aspect-video bg-gray-200 rounded flex items-center justify-center text-gray-400">
                           {headerType === 'IMAGE' && headerPreviewUrl ? (
                             <img src={headerPreviewUrl} alt="Template header preview" className="h-full w-full rounded object-cover" />

@@ -20,7 +20,7 @@ const templateSchema = new Schema(
     name: { type: String, required: true, trim: true },
     category: { type: String, enum: ["MARKETING", "UTILITY", "AUTHENTICATION"], required: true },
     language: { type: String, default: "en_US" },
-    headerType: { type: String, enum: ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT"], default: "NONE" },
+    headerType: { type: String, enum: ["NONE", "TEXT", "IMAGE", "VIDEO", "DOCUMENT", "CAROUSEL"], default: "NONE" },
     headerContent: { type: String },
     body: { type: String, required: true },
     footer: { type: String },

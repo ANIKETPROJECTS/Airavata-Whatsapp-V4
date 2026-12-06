@@ -1052,6 +1052,7 @@ export interface CreateTemplateParams {
   bodySamples?: string[];
   /** Sample value for a text header variable {{1}} */
   headerSample?: string;
+  carouselCards?: Array<{ format: "IMAGE" | "VIDEO"; headerHandle: string }>;
   /** Attach a WhatsApp Flow as a CTA button */
   flowButton?: FlowButtonParams;
   /** Up to 3 quick-reply button labels (mutually exclusive with ctaButtons / flowButton) */
@@ -1109,6 +1110,18 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
   };
   const components: Component[] = [];
 
+  if (params.carouselCards?.length) {
+    if (params.category !== "MARKETING") {
+      throw new Error("Media card carousel templates are only available for MARKETING");
+    }
+    if (params.carouselCards.length < 2 || params.carouselCards.length > 10) {
+      throw new Error("Carousel templates require between 2 and 10 cards");
+    }
+    if (params.carouselCards.some((card) => card.format !== params.carouselCards![0]!.format)) {
+      throw new Error("All carousel cards must use the same media format");
+    }
+  }
+
   if (params.headerType !== "NONE") {
     const headerComp: Component = {
       type: "HEADER",
@@ -1141,12 +1154,26 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
   }
   components.push(bodyComponent);
 
-  if (params.footer) {
+  if (params.carouselCards?.length) {
+    components.push({
+      type: "CAROUSEL",
+      cards: params.carouselCards.map((card) => ({
+        components: [{
+          type: "HEADER",
+          format: card.format,
+          example: { header_handle: [card.headerHandle] },
+        }],
+      })),
+    } as unknown as Component);
+  } else if (params.footer) {
     components.push({ type: "FOOTER", text: params.footer });
   }
 
   // ── Buttons — only one mode can be active (flow / quick-reply / cta) ─────────
-  if (params.flowButton) {
+  if (params.carouselCards?.length) {
+    // Carousel card buttons are configured per card; this first version keeps
+    // the shared template-level button controls out of carousel payloads.
+  } else if (params.flowButton) {
     components.push({
       type: "BUTTONS",
       buttons: [

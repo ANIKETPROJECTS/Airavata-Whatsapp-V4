@@ -24,6 +24,7 @@ interface TemplateRecord {
   rejectionReason?: string;
   metaTemplateId?: string;
   createdAt?: string;
+  metaComponents?: Array<{ type?: string; cards?: Array<{ components?: Array<{ type?: string; format?: string }> }> }>;
 }
 
 // ── Send-Test Dialog ───────────────────────────────────────────────────────────
@@ -59,6 +60,7 @@ function SendTestDialog({
     isAuth ? String(Math.floor(100000 + Math.random() * 900000)) : ''
   );
   const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [carouselFiles, setCarouselFiles] = useState<(File | null)[]>([]);
   const [sending, setSending] = useState(false);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -78,13 +80,25 @@ function SendTestDialog({
     try {
       const variables = isAuth ? [otpCode.trim()] : varValues.map(v => v.trim());
       const hasDocumentHeader = template.headerType.toUpperCase() === 'DOCUMENT';
-      const res = hasDocumentHeader
+      const carousel = template.headerType.toUpperCase() === 'CAROUSEL';
+      if (carousel && carouselCount < 2) {
+        toast.error('Refresh template details from Meta before testing this carousel');
+        setSending(false);
+        return;
+      }
+      if (carousel && (carouselFiles.length !== carouselCount || carouselFiles.some(file => !file))) {
+        toast.error(`Choose one media file for each of the ${carouselCount} carousel cards`);
+        setSending(false);
+        return;
+      }
+      const res = hasDocumentHeader || carousel
         ? await (() => {
             const formData = new FormData();
             formData.append('templateId', template.id);
             formData.append('to', to.trim());
             formData.append('variables', JSON.stringify(variables));
             if (documentFile) formData.append('file', documentFile);
+            if (carousel) carouselFiles.forEach(file => formData.append('carouselFiles', file!));
             return api.upload<{ ok: boolean; messageId: string | null }>('/templates/send-test', formData);
           })()
         : await api.post<{ ok: boolean; messageId: string | null }>(
@@ -105,6 +119,10 @@ function SendTestDialog({
   const preview = isAuth
     ? `Your OTP code is ${otpCode.trim() || '______'}. Tap "Copy Code" to copy it.`
     : fillPreview(template.body, varValues);
+  const carouselCount = template.metaComponents?.find(component => component.type?.toUpperCase() === 'CAROUSEL')?.cards?.length ?? 0;
+  const carouselFormats = template.metaComponents?.find(component => component.type?.toUpperCase() === 'CAROUSEL')?.cards?.map(card =>
+    card.components?.find(component => component.type?.toUpperCase() === 'HEADER')?.format?.toUpperCase() ?? 'IMAGE',
+  ) ?? [];
 
   return (
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
@@ -183,6 +201,26 @@ function SendTestDialog({
                   ? `${documentFile.name} will replace the template’s saved document for this send.`
                   : 'Leave empty to send the document saved with this template.'}
               </p>
+            </div>
+          )}
+
+          {template.headerType.toUpperCase() === 'CAROUSEL' && (
+            <div className="space-y-2 rounded-lg border border-indigo-100 bg-indigo-50/60 p-3">
+              <p className="text-sm font-medium text-gray-800">Carousel card media</p>
+              {carouselCount < 2 ? (
+                <p className="text-xs text-amber-700">Refresh templates from Meta before testing; the approved card structure is not available yet.</p>
+              ) : Array.from({ length: carouselCount }, (_, index) => (
+                <label key={index} className="block space-y-1 rounded border bg-white p-2">
+                  <span className="text-xs font-medium text-gray-700">Card {index + 1} ({carouselFormats[index]?.toLowerCase() ?? 'image'})</span>
+                  <input type="file" accept={carouselFormats[index] === 'VIDEO' ? 'video/*' : 'image/*'}
+                    onChange={event => setCarouselFiles(files => {
+                      const next = [...files];
+                      while (next.length < carouselCount) next.push(null);
+                      next[index] = event.target.files?.[0] ?? null;
+                      return next;
+                    })} className="w-full text-xs" />
+                </label>
+              ))}
             </div>
           )}
 
