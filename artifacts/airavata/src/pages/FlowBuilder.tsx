@@ -72,16 +72,39 @@ function StatusBadge({ status }: { status: Flow['status'] }) {
 
 function NewFlowDrawer({ onClose, onSave }: {
   onClose: () => void;
-  onSave: (data: { name: string; categories: string[] }) => void;
+  onSave: (data: Partial<Flow>) => void;
 }) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('OTHER');
+  const [starter, setStarter] = useState<'blank' | 'party-reservation'>('blank');
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) return;
-    onSave({ name: trimmedName, categories: [category] });
+    onSave({
+      name: trimmedName,
+      categories: [category],
+      ...(starter === 'party-reservation'
+        ? {
+            screens: [{
+              id: 'SCREEN_A',
+              title: 'Reserve Your Spot',
+              isTerminal: true,
+              components: [
+                { type: 'TextHeading', text: 'Reserve your spot' },
+                {
+                  type: 'TextBody',
+                  text: 'Share your details and our team will call to confirm your New Year’s Eve party reservation.',
+                },
+                { type: 'TextInput', name: 'full_name', label: 'Full name', required: true, inputType: 'text' },
+                { type: 'TextInput', name: 'phone_number', label: 'Phone number', required: true, inputType: 'phone' },
+                { type: 'TextInput', name: 'number_of_people', label: 'Number of people', required: true, inputType: 'number' },
+              ],
+            }],
+          }
+        : {}),
+    });
   }
 
   return (
@@ -138,6 +161,42 @@ function NewFlowDrawer({ onClose, onSave }: {
                   placeholder="e.g. Appointment booking"
                   className="w-full rounded-none border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition-shadow placeholder:text-gray-400 focus:border-primary focus:ring-4 focus:ring-primary/10"
                 />
+              </div>
+
+              <div>
+                <p className="mb-3 text-sm font-medium text-gray-800">Choose a starting point</p>
+                <div className="mb-6 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    aria-pressed={starter === 'blank'}
+                    onClick={() => setStarter('blank')}
+                    className={`border p-3 text-left transition-colors ${
+                      starter === 'blank'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-gray-200 hover:border-primary/50'
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-gray-900">Blank flow</span>
+                    <span className="mt-1 block text-xs text-gray-500">Build your screens from scratch.</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={starter === 'party-reservation'}
+                    onClick={() => {
+                      setStarter('party-reservation');
+                      setCategory('LEAD_GENERATION');
+                      if (!name.trim()) setName('Sai Farms New Year Party Reservation');
+                    }}
+                    className={`border p-3 text-left transition-colors ${
+                      starter === 'party-reservation'
+                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        : 'border-gray-200 hover:border-primary/50'
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold text-gray-900">Party reservation form</span>
+                    <span className="mt-1 block text-xs text-gray-500">Collect name, phone, and party size.</span>
+                  </button>
+                </div>
               </div>
 
               <fieldset>
