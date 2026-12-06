@@ -1114,19 +1114,34 @@ export default function AddTemplate() {
                 )}
 
                 {/* Footer */}
-                {!isCarousel && <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-gray-700">
-                    Footer <span className="text-gray-400 font-normal">(Optional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={footerText}
-                    onChange={e => setFooterText(e.target.value)}
-                    placeholder="e.g. Reply STOP to opt out"
-                    maxLength={60}
-                    className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-primary focus:border-primary outline-none"
-                  />
-                </div>}
+                {isCarousel ? (
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-gray-700">
+                      Footer <span className="text-gray-400 font-normal">(Unavailable for carousel)</span>
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      data-testid="input-carousel-footer-unavailable"
+                      placeholder="Meta's documented carousel format has no shared footer"
+                      className="w-full px-3 py-2 border rounded-lg text-sm bg-gray-50 text-gray-400"
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium text-gray-700">
+                      Footer <span className="text-gray-400 font-normal">(Optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={footerText}
+                      onChange={e => setFooterText(e.target.value)}
+                      placeholder="e.g. Reply STOP to opt out"
+                      maxLength={60}
+                      className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-primary focus:border-primary outline-none"
+                    />
+                  </div>
+                )}
 
                 {/* Buttons */}
                 <div className="space-y-3">
@@ -1284,15 +1299,27 @@ export default function AddTemplate() {
                     </label>
                     <button
                       type="button"
-                      disabled={isCarousel && buttonMode !== 'QUICK_REPLY'}
-                      onClick={() => setLinkedChatbotEnabled(v => !v)}
-                      className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${linkedChatbotEnabled ? 'bg-indigo-500' : 'bg-gray-200'} ${isCarousel && buttonMode !== 'QUICK_REPLY' ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                      data-testid="toggle-linked-chatbot"
+                      onClick={() => {
+                        const enabling = !linkedChatbotEnabled;
+                        if (isCarousel && enabling) {
+                          setButtonMode('QUICK_REPLY');
+                          setQuickReplies(current => {
+                            if (current.slice(0, 2).some(reply => reply.trim())) return current;
+                            return ['Talk to us', ...current.slice(1)];
+                          });
+                        }
+                        setLinkedChatbotEnabled(enabling);
+                      }}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${linkedChatbotEnabled ? 'bg-indigo-500' : 'bg-gray-200'}`}
                     >
                       <span className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-lg transition-transform ${linkedChatbotEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
                     </button>
                   </div>
-                  {isCarousel && buttonMode !== 'QUICK_REPLY' && (
-                    <p className="text-xs text-gray-500">Choose Quick Reply in Buttons to enable chatbot linking.</p>
+                  {isCarousel && (
+                    <p className="text-xs text-gray-500">
+                      Enabling Linked Chatbot selects Quick Reply buttons; tapping one will start the selected chatbot flow.
+                    </p>
                   )}
 
                   {linkedChatbotEnabled && (
@@ -1389,12 +1416,33 @@ export default function AddTemplate() {
                     </div>
                   )}
                 </div>}
+                {isCarousel && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                        <Zap className="w-4 h-4 text-green-500" />
+                        Attach a WhatsApp Flow
+                        <span className="text-gray-400 font-normal">(Unavailable for carousel)</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled
+                        data-testid="toggle-carousel-flow-unavailable"
+                        title="Meta carousel templates do not support WhatsApp Flow buttons"
+                        className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed rounded-full border-2 border-transparent bg-gray-200 opacity-50"
+                      >
+                        <span className="pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-lg" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-gray-500">Meta carousel cards support Quick Reply, URL, and phone buttons, not WhatsApp Flow buttons.</p>
+                  </div>
+                )}
               </>
             )}
 
             {isCarousel && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                Meta’s documented carousel format does not include a shared footer or WhatsApp Flow button. It supports Quick Reply, URL, and phone buttons on cards; Linked Chatbot works with the global Quick Replies.
+                Linked Chatbot works with the global Quick Reply buttons. Footer and WhatsApp Flow are shown as unavailable because Meta’s documented carousel format does not support them.
               </div>
             )}
 
