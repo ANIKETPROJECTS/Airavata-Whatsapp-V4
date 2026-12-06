@@ -31,6 +31,7 @@
 - [WhatsApp Flow inline images](flow-image-embedding.md) — static Flow images must be embedded as base64; don't reuse template-upload handles or hosted URLs.
 - [CSV campaign enrollment](csv-campaign-enrollment.md) — match existing numbers, including blocked or unsubscribed contacts, before creating new tenant contacts.
 - [Flow campaign sending](flow-campaign-sending.md) — Flow sends must use the shared worker/executor and carry campaign context in the Flow token for response attribution.
+- [Template Flow button payloads](template-flow-button-payloads.md) — every template-send path must include a `button`/`flow` component when the approved template has a Flow CTA.
 - [Trigger enrollment idempotency](trigger-enrollment-idempotency.md) — event enrollment must upsert by tenant, campaign, and contact so repeated events are clean no-ops.
 - [Client webhook delivery](client-webhooks.md) — tenant-scoped signed delivery currently supports contact_created and message_received without blocking source operations.
 - [Meta template component structure](meta-template-components.md) — campaign forms and sends must use Meta’s live approved components, not only locally stored template body text.

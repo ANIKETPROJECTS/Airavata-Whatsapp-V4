@@ -16,6 +16,15 @@ type TemplateLike = {
 
 export type TemplateParameterValues = Record<string, string>;
 
+export function buildFlowButtonComponent(index: number, flowToken: string) {
+  return {
+    type: "button",
+    sub_type: "flow",
+    index: String(index),
+    parameters: [{ type: "action", action: { flow_token: flowToken } }],
+  };
+}
+
 export function getMetaComponents(template: TemplateLike): TemplateComponent[] {
   return Array.isArray(template.metaComponents)
     ? template.metaComponents.filter((component): component is TemplateComponent =>

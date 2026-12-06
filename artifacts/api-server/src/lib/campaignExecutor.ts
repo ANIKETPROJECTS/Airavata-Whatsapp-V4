@@ -12,6 +12,7 @@ import { logger } from "./logger";
 import { checkMessagingLimitBeforeSend } from "./messagingLimit";
 import { normalizeCampaignPhone } from "./contactPhone";
 import {
+  buildFlowButtonComponent,
   buildTemplateComponents,
   getTemplateMessageMediaFields,
   type TemplateParameterValues,
@@ -131,9 +132,31 @@ export async function executeCampaignSend(input: ExecuteCampaignSendInput) {
   let requestPayload: unknown;
   try {
     const normalizedPhone = normalizeCampaignPhone(contact.phone);
-    const templateComponents = isFlowCampaign
-      ? undefined
-      : buildTemplateComponents(template!, values, headerValues, contact);
+    let templateComponents: Array<Record<string, unknown>> | undefined;
+    if (!isFlowCampaign) {
+      templateComponents = buildTemplateComponents(template!, values, headerValues, contact);
+      const flowButtons = (template!.buttons ?? []).filter(
+        (button) => String(button.type).toUpperCase() === "FLOW",
+      );
+      const flowButtonComponents = await Promise.all(
+        flowButtons.map(async (button, index) => {
+          const linkedFlow = button.flowId
+            ? await FlowModel.findOne({
+                metaFlowId: button.flowId,
+                userId,
+              }).lean()
+            : null;
+          if (!linkedFlow) {
+            throw new Error(
+              "The WhatsApp Flow linked to this template could not be found; reconnect the Flow before sending.",
+            );
+          }
+          const flowToken = `flow_${String(linkedFlow._id)}_${Date.now()}_${String(recipientId)}`;
+          return buildFlowButtonComponent(index, flowToken);
+        }),
+      );
+      templateComponents.push(...flowButtonComponents);
+    }
     const creditChargeContext = {
       userId,
       category: template?.category,

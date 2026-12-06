@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getTemplateMessageMediaFields } from "./templateComponents";
+import {
+  buildFlowButtonComponent,
+  getTemplateMessageMediaFields,
+} from "./templateComponents";
+
+test("builds the required Flow button component for template sends", () => {
+  assert.deepEqual(buildFlowButtonComponent(0, "flow_abc123_123456"), {
+    type: "button",
+    sub_type: "flow",
+    index: "0",
+    parameters: [{
+      type: "action",
+      action: { flow_token: "flow_abc123_123456" },
+    }],
+  });
+});
 
 test("keeps an image media ID from a template header for Live Chat", () => {
   const fields = getTemplateMessageMediaFields([
