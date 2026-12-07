@@ -60,4 +60,4 @@
 - [Meta campaign financial attribution](meta-campaign-financial-attribution.md) — distinguish WABA charges from campaign spend and invoice balances; show unavailable rather than infer missing billing data.
 - [ATwassup Smart Bot fallback](atwassup-smart-bot.md) — tenant-enabled AI answers only after keyword automation misses; preserve tenant knowledge isolation, active flows, and the five-minute idle handoff.
 - [HTML input pattern v-flag compatibility](html-pattern-v-flag.md) — modern browsers compile `pattern` with Unicode Sets semantics; escape reserved punctuation and test with the `v` flag.
-- [Standalone mobile deployment boundary](standalone-mobile-deployment.md) — the APK must avoid Expo Go and hosted dependencies; confirm which WhatsApp capabilities can remain without a server.
+- [Standalone mobile deployment boundary](standalone-mobile-deployment.md) — clients install the APK without Expo Go; released API calls should use the user’s app.atwassup.com domain.

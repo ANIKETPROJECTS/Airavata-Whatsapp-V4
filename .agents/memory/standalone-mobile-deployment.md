@@ -1,10 +1,10 @@
 ---
 name: Standalone mobile deployment boundary
-description: The user's deployment requirement for the Airavata mobile APK and its impact on WhatsApp features.
+description: The user's APK installation and API-hosting requirements for the Airavata mobile app.
 ---
 
-The user requires an installable Android APK that does not depend on Expo Go, Replit hosting, or another externally hosted deployment.
+The user wants an installable Android APK that clients can run without Expo Go. The app should call their deployed API at app.atwassup.com rather than relying on Replit's development or deployment host.
 
-**Why:** This is a stated product requirement. A server-free APK cannot retain the current WhatsApp Cloud live-chat, webhook, and campaign functionality; those require a reachable backend and Meta connectivity.
+**Why:** The user clarified that their own domain is already deployed and should back the APK's API calls. A standalone APK means Expo Go is not needed; it still depends on that reachable backend and Meta connectivity for live WhatsApp features.
 
-**How to apply:** Before choosing a build or release architecture, distinguish an installable APK from a server-independent app, then confirm whether the user accepts a backend they control or wants offline-only behavior.
+**How to apply:** Use app.atwassup.com as the release API fallback while allowing the injected preview domain during Replit development. Explain that WhatsApp live chat, campaigns, and sync require the deployed backend to remain reachable.

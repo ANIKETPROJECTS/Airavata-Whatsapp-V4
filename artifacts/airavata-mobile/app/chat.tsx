@@ -29,6 +29,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import * as Notifications from 'expo-notifications';
 import { saveToAndroidDownloads } from '@/lib/saveToAndroidDownloads';
+import { API_DOMAIN } from '@/lib/apiConfig';
 import {
   getTenantNotificationSummary,
   listTenantCannedMessages,
@@ -628,8 +629,7 @@ function MessageMedia({ message, colors }: { message: Message; colors: ReturnTyp
   const [authReady, setAuthReady] = useState(false);
   const uri = getMessageMediaUrl(message);
   const type = message.mediaType?.toLowerCase() ?? 'document';
-  const apiDomain = process.env.EXPO_PUBLIC_DOMAIN;
-  const requiresAuth = Boolean(uri && isTenantApiUrl(uri, apiDomain));
+  const requiresAuth = Boolean(uri && isTenantApiUrl(uri, API_DOMAIN));
 
   useEffect(() => {
     if (!requiresAuth) {
@@ -788,9 +788,8 @@ function UnavailableAttachment({ label, colors }: { label: string; colors: Retur
 }
 
 function getMessageMediaUrl(message: Message): string | null {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN;
-  if (message.mediaId && domain) {
-    return `https://${domain}/api/media/proxy?mediaId=${encodeURIComponent(message.mediaId)}`;
+  if (message.mediaId) {
+    return `https://${API_DOMAIN}/api/media/proxy?mediaId=${encodeURIComponent(message.mediaId)}`;
   }
   return message.mediaUrl && /^https?:\/\//i.test(message.mediaUrl) ? message.mediaUrl : null;
 }

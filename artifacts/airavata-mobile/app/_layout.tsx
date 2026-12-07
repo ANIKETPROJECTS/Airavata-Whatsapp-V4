@@ -16,6 +16,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import { getAuthToken } from '@/lib/tokenStorage';
+import { API_BASE_URL } from '@/lib/apiConfig';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -26,8 +27,7 @@ Notifications.setNotificationHandler({
   }),
 });
 
-const apiDomain = process.env.EXPO_PUBLIC_DOMAIN;
-if (apiDomain) setBaseUrl(`https://${apiDomain}`);
+setBaseUrl(API_BASE_URL);
 setAuthTokenGetter(getAuthToken);
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
