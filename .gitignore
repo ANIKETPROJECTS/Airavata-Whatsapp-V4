@@ -49,3 +49,7 @@ Thumbs.db
 .cache/
 .local/
 attached_assets/*firebase-adminsdk*.json
+
+# Temporary uploaded project archive and extracted review copy
+/b.zip
+/uploaded-b-review/
