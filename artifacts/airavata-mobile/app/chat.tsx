@@ -350,7 +350,7 @@ export default function LiveChatScreen() {
             </Pressable>
             <View style={styles.headerContact}>
               <Text numberOfLines={1} style={[styles.headerName, { color: colors.foreground }]}>{selected.contactName}</Text>
-              <Text numberOfLines={1} style={[styles.smallText, { color: selected.windowOpen ? colors.primary : colors.mutedForeground }]}>
+              <Text selectable numberOfLines={1} style={[styles.smallText, { color: selected.windowOpen ? colors.primary : colors.mutedForeground }]}>
                 {selected.contactPhone} · {selected.windowOpen ? '24h window open' : '24h window closed'}
               </Text>
             </View>
@@ -391,7 +391,7 @@ export default function LiveChatScreen() {
                 </Pressable>
               </View>
             ) : null}
-            <View style={styles.composerRow}>
+            <View style={styles.composerActions}>
               <Pressable testID="live-chat-emoji-button" accessibilityLabel="Open emoji picker" onPress={() => setEmojiOpen(true)} style={styles.composerIcon}>
                 <Feather name="smile" size={21} color={colors.mutedForeground} />
               </Pressable>
@@ -404,12 +404,15 @@ export default function LiveChatScreen() {
               <Pressable testID="live-chat-attachment-button" accessibilityLabel="Attach a file" disabled={!selected.windowOpen} onPress={() => setAttachmentOpen(true)} style={[styles.composerIcon, !selected.windowOpen && styles.disabledIcon]}>
                 <Feather name="paperclip" size={20} color={colors.mutedForeground} />
               </Pressable>
+            </View>
+            <View style={styles.composerInputRow}>
               <TextInput
                 accessibilityLabel="Type a message"
                 ref={messageInputRef}
                 editable={selected.windowOpen && !sendMutation.isPending && !mediaMutation.isPending}
                 onChangeText={setDraft}
                 onSubmitEditing={send}
+                contextMenuHidden={false}
                 placeholder={attachment ? 'Add a caption...' : 'Type a message...'}
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="send"
@@ -608,7 +611,7 @@ function MessageBubble({ message, colors }: { message: Message; colors: ReturnTy
     <View style={[styles.messageRow, outgoing ? styles.outgoingRow : styles.incomingRow]}>
       <View style={[styles.bubble, { backgroundColor: outgoing ? colors.whatsappOutgoing : colors.whatsappIncoming, borderColor: colors.border }]}>
         {message.mediaType ? <MessageMedia message={message} colors={colors} /> : null}
-        {message.body && !mediaPlaceholder ? <Text style={[styles.messageText, { color: colors.foreground }]}>{message.body}</Text> : null}
+        {message.body && !mediaPlaceholder ? <Text selectable style={[styles.messageText, { color: colors.foreground }]}>{message.body}</Text> : null}
         <Text style={[styles.timeText, { color: colors.mutedForeground }]}>{formatTime(message.createdAt)}</Text>
       </View>
     </View>
@@ -1011,8 +1014,9 @@ const styles = StyleSheet.create({
   messageText: { fontSize: 14, lineHeight: 20 },
   timeText: { textAlign: 'right', fontSize: 10, marginTop: 4 },
   composer: { paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1 },
-  composerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  composerIcon: { width: 28, height: 42, alignItems: 'center', justifyContent: 'center' },
+  composerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
+  composerInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  composerIcon: { width: 40, height: 42, alignItems: 'center', justifyContent: 'center' },
   disabledIcon: { opacity: 0.35 },
   messageInput: { flex: 1, minHeight: 44, maxHeight: 96, borderWidth: 1, borderRadius: 22, paddingHorizontal: 15, fontSize: 14 },
   sendButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
