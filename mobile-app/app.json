@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "AtWassup Live Chat",
+    "slug": "atwassup-live-chat",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "splash": {
+      "image": "./assets/images/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#075E54"
+    },
+    "scheme": "atwassup-live-chat",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.atwassup.livechat",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#075E54"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-video",
+      "expo-sharing",
+      "expo-audio",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
