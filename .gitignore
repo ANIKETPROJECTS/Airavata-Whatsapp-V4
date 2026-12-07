@@ -53,3 +53,5 @@ attached_assets/*firebase-adminsdk*.json
 # Temporary uploaded project archive and extracted review copy
 /b.zip
 /uploaded-b-review/
+/updated-b-local/
+/generated-artifacts/
