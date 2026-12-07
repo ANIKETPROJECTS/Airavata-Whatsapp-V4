@@ -257,6 +257,85 @@ export const SendTenantConversationMessageResponse = zod.object({
 
 
 /**
+ * @summary Upload and send an attachment in an open conversation
+ */
+export const SendTenantConversationMediaParams = zod.object({
+  "contactId": zod.coerce.string()
+})
+
+export const sendTenantConversationMediaBodyCaptionMax = 1024;
+
+
+
+export const SendTenantConversationMediaBody = zod.object({
+  "file": zod.instanceof(File),
+  "caption": zod.string().max(sendTenantConversationMediaBodyCaptionMax).optional()
+})
+
+export const SendTenantConversationMediaResponse = zod.object({
+  "message": zod.object({
+  "id": zod.string(),
+  "direction": zod.enum(['INBOUND', 'OUTBOUND']),
+  "body": zod.string(),
+  "mediaType": zod.string().nullish(),
+  "mediaId": zod.string().nullish(),
+  "mediaUrl": zod.string().nullish(),
+  "mediaFilename": zod.string().nullish(),
+  "status": zod.string(),
+  "whatsappMessageId": zod.string().nullish(),
+  "sentAt": zod.coerce.date().nullish(),
+  "deliveredAt": zod.coerce.date().nullish(),
+  "readAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+})
+
+
+/**
+ * @summary List saved quick replies for the authenticated tenant
+ */
+export const ListTenantCannedMessagesResponse = zod.object({
+  "messages": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "message": zod.string(),
+  "type": zod.enum(['text', 'media', 'template'])
+}))
+})
+
+
+/**
+ * @summary List approved and pending message templates
+ */
+export const ListTenantTemplatesResponse = zod.object({
+  "templates": zod.array(zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "category": zod.string(),
+  "language": zod.string(),
+  "body": zod.string(),
+  "status": zod.string(),
+  "headerType": zod.string().nullish()
+}))
+})
+
+
+/**
+ * @summary Send an approved template to a conversation contact
+ */
+export const SendTenantTemplateMessageBody = zod.object({
+  "templateId": zod.string(),
+  "to": zod.string(),
+  "variables": zod.array(zod.string()).optional()
+})
+
+export const SendTenantTemplateMessageResponse = zod.object({
+  "ok": zod.boolean(),
+  "messageId": zod.string().nullish()
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

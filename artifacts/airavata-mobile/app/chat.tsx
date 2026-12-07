@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   ActivityIndicator,
@@ -8,6 +8,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -21,19 +22,26 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { VideoView, useVideoPlayer } from 'expo-video';
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import * as Notifications from 'expo-notifications';
 import { saveToAndroidDownloads } from '@/lib/saveToAndroidDownloads';
 import {
   getTenantNotificationSummary,
+  listTenantCannedMessages,
   markTenantConversationRead,
   markAllTenantNotificationsRead,
   markTenantNotificationRead,
   listTenantConversationMessages,
   listTenantConversations,
+  listTenantTemplates,
   registerTenantPushDevice,
   sendTenantConversationMessage,
+  sendTenantConversationMedia,
+  sendTenantTemplateMessage,
   unregisterTenantPushDevice,
 } from '@workspace/api-client-react';
 import { useColors } from '@/hooks/useColors';
@@ -43,7 +51,22 @@ type StatusTab = 'Sent' | 'Open' | 'Closed';
 type Conversation = Awaited<ReturnType<typeof listTenantConversations>>['conversations'][number];
 type Message = Awaited<ReturnType<typeof listTenantConversationMessages>>['messages'][number];
 type TenantNotification = Awaited<ReturnType<typeof getTenantNotificationSummary>>['notifications'][number];
+type CannedMessage = Awaited<ReturnType<typeof listTenantCannedMessages>>['messages'][number];
+type MobileTemplate = Awaited<ReturnType<typeof listTenantTemplates>>['templates'][number];
+type PickedAttachment = { uri: string; name: string; mimeType: string; size?: number };
 const STATUS_TABS: StatusTab[] = ['Sent', 'Open', 'Closed'];
+const QUICK_EMOJIS = ['😀', '😂', '😊', '😍', '🥰', '🙏', '👍', '👏', '🎉', '❤️', '💐', '✨', '🌿', '✅', '🙂', '🤝', '🔥', '💯', '😃', '🤗', '💚', '📍', '📞', '🎁'];
+
+function getTemplateVariableIndices(body: string): number[] {
+  return [...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map(match => Number(match[1])))].sort((a, b) => a - b);
+}
+
+function renderTemplatePreview(body: string, values: string[]): string {
+  return body.replace(/\{\{(\d+)\}\}/g, (_, rawIndex: string) => {
+    const value = values[Number(rawIndex) - 1]?.trim();
+    return value || `{{${rawIndex}}}`;
+  });
+}
 
 export default function LiveChatScreen() {
   const colors = useColors();
@@ -53,8 +76,17 @@ export default function LiveChatScreen() {
   const [tab, setTab] = useState<StatusTab>('Open');
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [draft, setDraft] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [cannedOpen, setCannedOpen] = useState(false);
+  const [cannedSearch, setCannedSearch] = useState('');
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
+  const [templateValues, setTemplateValues] = useState<string[]>([]);
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
+  const [attachment, setAttachment] = useState<PickedAttachment | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
+  const messageInputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -114,6 +146,29 @@ export default function LiveChatScreen() {
     enabled: Boolean(selected),
     refetchInterval: 10000,
   });
+  const cannedMessagesQuery = useQuery({
+    queryKey: ['mobile-canned-messages'],
+    queryFn: () => listTenantCannedMessages({ cache: 'no-store' }),
+    enabled: Boolean(selected),
+    staleTime: 300000,
+  });
+  const templatesQuery = useQuery({
+    queryKey: ['mobile-live-chat-templates'],
+    queryFn: () => listTenantTemplates({ cache: 'no-store' }),
+    enabled: Boolean(selected),
+    staleTime: 60000,
+  });
+  const cannedMessages = (cannedMessagesQuery.data?.messages ?? []).filter(item => {
+    const term = cannedSearch.trim().toLowerCase();
+    return !term || item.name.toLowerCase().includes(term) || item.message.toLowerCase().includes(term);
+  });
+  const approvedTemplates = (templatesQuery.data?.templates ?? []).filter(
+    item => item.status.toUpperCase() === 'APPROVED',
+  );
+  const selectedTemplate = approvedTemplates.find(item => item.id === selectedTemplateId) ?? null;
+  const templateVariableIndices = selectedTemplate
+    ? getTemplateVariableIndices(selectedTemplate.body)
+    : [];
   const notificationQuery = useQuery({
     queryKey: ['mobile-unread-notification-count'],
     queryFn: () => getTenantNotificationSummary({ cache: 'no-store' }),
@@ -149,6 +204,39 @@ export default function LiveChatScreen() {
       ]);
     },
   });
+  const mediaMutation = useMutation({
+    mutationFn: (input: { contactId: string; file: PickedAttachment; caption: string }) =>
+      sendTenantConversationMedia(input.contactId, {
+        file: new File(input.file.uri),
+        caption: input.caption,
+      }),
+    onSuccess: async (_result, input) => {
+      setDraft('');
+      setAttachment(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['mobile-live-chat-conversations'] }),
+        queryClient.invalidateQueries({ queryKey: ['mobile-live-chat-messages', input.contactId] }),
+      ]);
+    },
+  });
+  const templateMutation = useMutation({
+    mutationFn: (input: { templateId: string; contactId: string; phone: string; variables: string[] }) =>
+      sendTenantTemplateMessage({
+        templateId: input.templateId,
+        to: input.phone,
+        variables: input.variables,
+      }),
+    onSuccess: async (_result, input) => {
+      setTemplateOpen(false);
+      setSelectedTemplateId('');
+      setTemplateValues([]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['mobile-live-chat-conversations'] }),
+        queryClient.invalidateQueries({ queryKey: ['mobile-live-chat-messages', input.contactId] }),
+      ]);
+      Alert.alert('Template sent', 'WhatsApp accepted the template message.');
+    },
+  });
   const signOut = async () => {
     if (Platform.OS === 'android') {
       try {
@@ -165,6 +253,86 @@ export default function LiveChatScreen() {
     const body = draft.trim();
     if (!selected || !body || sendMutation.isPending || !selected.windowOpen) return;
     sendMutation.mutate({ contactId: selected.contactId, body });
+  };
+  const sendAttachment = () => {
+    if (!selected || !attachment || !selected.windowOpen || mediaMutation.isPending) return;
+    mediaMutation.mutate({ contactId: selected.contactId, file: attachment, caption: draft.trim() });
+  };
+  const selectTemplate = (template: MobileTemplate) => {
+    const indices = getTemplateVariableIndices(template.body);
+    const isAuth = template.category.toUpperCase() === 'AUTHENTICATION';
+    const values = isAuth
+      ? [String(Math.floor(100000 + Math.random() * 900000))]
+      : indices.map(() => '');
+    setSelectedTemplateId(template.id);
+    setTemplateValues(values);
+  };
+  const sendTemplate = () => {
+    if (!selected || !selectedTemplate || templateMutation.isPending) return;
+    const isAuth = selectedTemplate.category.toUpperCase() === 'AUTHENTICATION';
+    const indices = isAuth ? [1] : templateVariableIndices;
+    const missing = indices.findIndex((_index, position) => !templateValues[position]?.trim());
+    if (missing >= 0) {
+      Alert.alert('Missing template value', `Fill in variable {{${indices[missing]}}} before sending.`);
+      return;
+    }
+    templateMutation.mutate({
+      templateId: selectedTemplate.id,
+      contactId: selected.contactId,
+      phone: selected.contactPhone,
+      variables: templateValues.map(value => value.trim()),
+    });
+  };
+  const choosePhotoOrVideo = async () => {
+    setAttachmentOpen(false);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permission needed', 'Allow photo and video access to attach media.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images', 'videos'],
+        quality: 1,
+        allowsEditing: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
+      const maxBytes = mimeType.startsWith('image/') ? 5 * 1024 * 1024 : 16 * 1024 * 1024;
+      if (asset.fileSize && asset.fileSize > maxBytes) {
+        Alert.alert('File too large', mimeType.startsWith('image/') ? 'WhatsApp images must be 5 MB or smaller.' : 'WhatsApp videos must be 16 MB or smaller.');
+        return;
+      }
+      setAttachment({
+        uri: asset.uri,
+        name: asset.fileName ?? `attachment.${mimeType === 'video/mp4' ? 'mp4' : 'jpg'}`,
+        mimeType,
+        size: asset.fileSize ?? undefined,
+      });
+    } catch {
+      Alert.alert('Could not open media', 'Please try selecting the photo or video again.');
+    }
+  };
+  const chooseDocument = async () => {
+    setAttachmentOpen(false);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      if (asset.size && asset.size > 100 * 1024 * 1024) {
+        Alert.alert('File too large', 'Choose a file smaller than 100 MB.');
+        return;
+      }
+      setAttachment({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType ?? 'application/octet-stream',
+        size: asset.size ?? undefined,
+      });
+    } catch {
+      Alert.alert('Could not open files', 'Please try selecting the attachment again.');
+    }
   };
   const openConversation = (conversation: Conversation) => {
     setSelected(conversation);
@@ -200,21 +368,49 @@ export default function LiveChatScreen() {
               inverted
               keyExtractor={(message) => message.id}
               contentContainerStyle={styles.messageList}
+              keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => <MessageBubble message={item} colors={colors} />}
             />
           )}
           <View style={[styles.composer, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
             {!selected.windowOpen ? (
-              <Text style={[styles.closedNotice, { color: colors.mutedForeground }]}>The 24-hour reply window is closed. Use an approved template in the web app.</Text>
+              <Text style={[styles.closedNotice, { color: colors.mutedForeground }]}>The 24-hour reply window is closed. Send an approved template to continue.</Text>
+            ) : null}
+            {attachment ? (
+              <View style={[styles.attachmentPreview, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                <Feather name="paperclip" size={16} color={colors.primary} />
+                <View style={styles.attachmentDetails}>
+                  <Text numberOfLines={1} style={[styles.attachmentName, { color: colors.foreground }]}>{attachment.name}</Text>
+                  <Text style={[styles.smallText, { color: colors.mutedForeground }]}>
+                    {attachment.size ? `${(attachment.size / (1024 * 1024)).toFixed(1)} MB` : attachment.mimeType}
+                  </Text>
+                </View>
+                <Pressable accessibilityLabel="Remove attachment" onPress={() => setAttachment(null)} style={styles.iconButton}>
+                  <Feather name="x" size={18} color={colors.mutedForeground} />
+                </Pressable>
+              </View>
             ) : null}
             <View style={styles.composerRow}>
+              <Pressable testID="live-chat-emoji-button" accessibilityLabel="Open emoji picker" onPress={() => setEmojiOpen(true)} style={styles.composerIcon}>
+                <Feather name="smile" size={21} color={colors.mutedForeground} />
+              </Pressable>
+              <Pressable testID="live-chat-quick-replies-button" accessibilityLabel="Open quick replies" onPress={() => { setCannedSearch(''); setCannedOpen(true); }} style={styles.composerIcon}>
+                <Feather name="message-square" size={20} color={colors.mutedForeground} />
+              </Pressable>
+              <Pressable testID="live-chat-template-button" accessibilityLabel="Send template" onPress={() => { setSelectedTemplateId(''); setTemplateValues([]); setTemplateOpen(true); }} style={styles.composerIcon}>
+                <Feather name="file-text" size={20} color={colors.mutedForeground} />
+              </Pressable>
+              <Pressable testID="live-chat-attachment-button" accessibilityLabel="Attach a file" disabled={!selected.windowOpen} onPress={() => setAttachmentOpen(true)} style={[styles.composerIcon, !selected.windowOpen && styles.disabledIcon]}>
+                <Feather name="paperclip" size={20} color={colors.mutedForeground} />
+              </Pressable>
               <TextInput
                 accessibilityLabel="Type a message"
-                editable={selected.windowOpen && !sendMutation.isPending}
+                ref={messageInputRef}
+                editable={selected.windowOpen && !sendMutation.isPending && !mediaMutation.isPending}
                 onChangeText={setDraft}
                 onSubmitEditing={send}
-                placeholder="Type a message..."
+                placeholder={attachment ? 'Add a caption...' : 'Type a message...'}
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="send"
                 style={[styles.messageInput, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
@@ -222,15 +418,110 @@ export default function LiveChatScreen() {
               />
               <Pressable
                 accessibilityLabel="Send message"
-                disabled={!draft.trim() || !selected.windowOpen || sendMutation.isPending}
-                onPress={send}
-                style={[styles.sendButton, { backgroundColor: colors.primary, opacity: !draft.trim() || !selected.windowOpen ? 0.45 : 1 }]}
+                disabled={(!draft.trim() && !attachment) || !selected.windowOpen || sendMutation.isPending || mediaMutation.isPending}
+                onPress={attachment ? sendAttachment : send}
+                style={[styles.sendButton, { backgroundColor: colors.primary, opacity: (!draft.trim() && !attachment) || !selected.windowOpen ? 0.45 : 1 }]}
               >
-                {sendMutation.isPending ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Feather name="send" size={17} color={colors.primaryForeground} />}
+                {sendMutation.isPending || mediaMutation.isPending ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Feather name="send" size={17} color={colors.primaryForeground} />}
               </Pressable>
             </View>
             {sendMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{sendMutation.error.message}</Text> : null}
+            {mediaMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{mediaMutation.error.message}</Text> : null}
           </View>
+          <Modal visible={emojiOpen} transparent animationType="fade" onRequestClose={() => setEmojiOpen(false)}>
+            <Pressable style={styles.modalScrim} onPress={() => setEmojiOpen(false)}>
+              <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <SheetHeading title="Add an emoji" onClose={() => setEmojiOpen(false)} colors={colors} />
+                <View style={styles.emojiGrid}>
+                  {QUICK_EMOJIS.map(emoji => (
+                    <Pressable key={emoji} accessibilityLabel={`Insert ${emoji}`} onPress={() => { setDraft(value => value + emoji); setEmojiOpen(false); }} style={styles.emojiCell}>
+                      <Text style={styles.emojiText}>{emoji}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </Pressable>
+            </Pressable>
+          </Modal>
+          <Modal visible={cannedOpen} transparent animationType="slide" onRequestClose={() => setCannedOpen(false)}>
+            <Pressable style={styles.modalScrim} onPress={() => setCannedOpen(false)}>
+              <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <SheetHeading title="Quick replies" onClose={() => setCannedOpen(false)} colors={colors} />
+                <TextInput value={cannedSearch} onChangeText={setCannedSearch} placeholder="Search saved replies" placeholderTextColor={colors.mutedForeground} style={[styles.sheetSearch, { color: colors.foreground, borderColor: colors.border }]} />
+                {cannedMessagesQuery.isLoading ? <ActivityIndicator color={colors.primary} style={styles.sheetLoading} /> : cannedMessagesQuery.isError ? (
+                  <Pressable onPress={() => void cannedMessagesQuery.refetch()} style={styles.sheetEmpty}><Text style={{ color: colors.destructive }}>Could not load replies. Tap to retry.</Text></Pressable>
+                ) : cannedMessages.length === 0 ? (
+                  <View style={styles.sheetEmpty}><Text style={{ color: colors.mutedForeground }}>No saved replies found.</Text></View>
+                ) : (
+                  <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetList}>
+                    {cannedMessages.map(item => (
+                      <Pressable key={item.id} onPress={() => { setDraft(value => value.trim() ? `${value.trim()}\n${item.message}` : item.message); setCannedOpen(false); }} style={[styles.listOption, { borderBottomColor: colors.border }]}>
+                        <Text style={[styles.optionTitle, { color: colors.foreground }]}>{item.name}</Text>
+                        <Text numberOfLines={2} style={[styles.optionBody, { color: colors.mutedForeground }]}>{item.message}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
+              </Pressable>
+            </Pressable>
+          </Modal>
+          <Modal visible={templateOpen} transparent animationType="slide" onRequestClose={() => setTemplateOpen(false)}>
+            <Pressable style={styles.modalScrim} onPress={() => setTemplateOpen(false)}>
+              <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, styles.templateSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <SheetHeading title="Send template" onClose={() => setTemplateOpen(false)} colors={colors} />
+                {templatesQuery.isLoading ? <ActivityIndicator color={colors.primary} style={styles.sheetLoading} /> : templatesQuery.isError ? (
+                  <Pressable onPress={() => void templatesQuery.refetch()} style={styles.sheetEmpty}><Text style={{ color: colors.destructive }}>Could not load templates. Tap to retry.</Text></Pressable>
+                ) : approvedTemplates.length === 0 ? (
+                  <View style={styles.sheetEmpty}><Text style={{ color: colors.mutedForeground }}>No approved templates are available.</Text></View>
+                ) : (
+                  <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetList}>
+                    {approvedTemplates.map(template => (
+                      <Pressable key={template.id} onPress={() => selectTemplate(template)} style={[styles.listOption, { borderBottomColor: colors.border, backgroundColor: template.id === selectedTemplateId ? colors.secondary : 'transparent' }]}>
+                        <Text style={[styles.optionTitle, { color: colors.foreground }]}>{template.name}</Text>
+                        <Text style={[styles.optionBody, { color: colors.mutedForeground }]}>{template.category} · {template.language}</Text>
+                      </Pressable>
+                    ))}
+                    {selectedTemplate ? (
+                      <View style={[styles.templatePreview, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                        <Text style={[styles.optionTitle, { color: colors.foreground }]}>Preview</Text>
+                        <Text style={[styles.optionBody, { color: colors.foreground }]}>{renderTemplatePreview(selectedTemplate.body, templateValues)}</Text>
+                      </View>
+                    ) : null}
+                    {selectedTemplate && selectedTemplate.category.toUpperCase() !== 'AUTHENTICATION' ? templateVariableIndices.map((index, position) => (
+                      <View key={`${selectedTemplate.id}-${index}`} style={styles.templateField}>
+                        <Text style={[styles.optionBody, { color: colors.foreground }]}>Variable {`{{${index}}}`}</Text>
+                        <TextInput value={templateValues[position] ?? ''} onChangeText={value => setTemplateValues(current => current.map((item, i) => i === position ? value : item))} placeholder={`Enter value for {{${index}}}`} placeholderTextColor={colors.mutedForeground} style={[styles.sheetSearch, { color: colors.foreground, borderColor: colors.border }]} />
+                      </View>
+                    )) : null}
+                    {selectedTemplate?.category.toUpperCase() === 'AUTHENTICATION' ? (
+                      <View style={styles.templateField}>
+                        <Text style={[styles.optionBody, { color: colors.foreground }]}>One-time code</Text>
+                        <TextInput value={templateValues[0] ?? ''} keyboardType="number-pad" onChangeText={value => setTemplateValues([value])} style={[styles.sheetSearch, { color: colors.foreground, borderColor: colors.border }]} />
+                      </View>
+                    ) : null}
+                  </ScrollView>
+                )}
+                {templateMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{templateMutation.error.message}</Text> : null}
+                <Pressable accessibilityRole="button" disabled={!selectedTemplate || templateMutation.isPending} onPress={sendTemplate} style={[styles.sheetPrimaryButton, { backgroundColor: colors.primary, opacity: selectedTemplate && !templateMutation.isPending ? 1 : 0.5 }]}>
+                  {templateMutation.isPending ? <ActivityIndicator color={colors.primaryForeground} /> : <Text style={{ color: colors.primaryForeground, fontWeight: '700' }}>Send to {selected.contactName}</Text>}
+                </Pressable>
+              </Pressable>
+            </Pressable>
+          </Modal>
+          <Modal visible={attachmentOpen} transparent animationType="slide" onRequestClose={() => setAttachmentOpen(false)}>
+            <Pressable style={styles.modalScrim} onPress={() => setAttachmentOpen(false)}>
+              <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <SheetHeading title="Attach a file" onClose={() => setAttachmentOpen(false)} colors={colors} />
+                <Pressable onPress={() => void choosePhotoOrVideo()} style={[styles.listOption, { borderBottomColor: colors.border }]}>
+                  <Text style={[styles.optionTitle, { color: colors.foreground }]}>Photos and videos</Text>
+                  <Text style={[styles.optionBody, { color: colors.mutedForeground }]}>Choose from your photo library</Text>
+                </Pressable>
+                <Pressable onPress={() => void chooseDocument()} style={[styles.listOption, { borderBottomColor: colors.border }]}>
+                  <Text style={[styles.optionTitle, { color: colors.foreground }]}>Documents and audio</Text>
+                  <Text style={[styles.optionBody, { color: colors.mutedForeground }]}>Choose a file from this device</Text>
+                </Pressable>
+              </Pressable>
+            </Pressable>
+          </Modal>
         </KeyboardAvoidingView>
       ) : (
         <View style={styles.fill}>
@@ -519,6 +810,17 @@ function ErrorPanel({ message, onRetry, colors }: { message: string; onRetry: ()
   );
 }
 
+function SheetHeading({ title, onClose, colors }: { title: string; onClose: () => void; colors: ReturnType<typeof useColors> }) {
+  return (
+    <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+      <Text style={[styles.sheetTitle, { color: colors.foreground }]}>{title}</Text>
+      <Pressable accessibilityLabel={`Close ${title}`} onPress={onClose} style={styles.iconButton}>
+        <Feather name="x" size={22} color={colors.mutedForeground} />
+      </Pressable>
+    </View>
+  );
+}
+
 function NotificationCount({ count, colors, onPress }: { count: number; colors: ReturnType<typeof useColors>; onPress: () => void }) {
   return (
     <Pressable accessibilityLabel={`Notifications, ${count} unread`} accessibilityRole="button" onPress={onPress} style={styles.notificationIcon}>
@@ -710,8 +1012,31 @@ const styles = StyleSheet.create({
   timeText: { textAlign: 'right', fontSize: 10, marginTop: 4 },
   composer: { paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1 },
   composerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  composerIcon: { width: 28, height: 42, alignItems: 'center', justifyContent: 'center' },
+  disabledIcon: { opacity: 0.35 },
   messageInput: { flex: 1, minHeight: 44, maxHeight: 96, borderWidth: 1, borderRadius: 22, paddingHorizontal: 15, fontSize: 14 },
   sendButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  attachmentPreview: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 9, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, marginBottom: 8 },
+  attachmentDetails: { flex: 1 },
+  attachmentName: { fontSize: 13, fontWeight: '600' },
+  modalScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
+  bottomSheet: { maxHeight: '82%', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, paddingBottom: 24, paddingHorizontal: 16, paddingTop: 8 },
+  templateSheet: { minHeight: '64%' },
+  sheetHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, marginBottom: 8 },
+  sheetTitle: { fontSize: 18, fontWeight: '700' },
+  sheetSearch: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, marginVertical: 8, fontSize: 14 },
+  sheetLoading: { paddingVertical: 28 },
+  sheetEmpty: { minHeight: 100, alignItems: 'center', justifyContent: 'center', padding: 18 },
+  sheetList: { flexGrow: 0, maxHeight: 360 },
+  listOption: { minHeight: 58, paddingVertical: 11, paddingHorizontal: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderRadius: 10 },
+  optionTitle: { fontSize: 14, fontWeight: '700' },
+  optionBody: { fontSize: 12, lineHeight: 18, marginTop: 4 },
+  templatePreview: { padding: 12, borderWidth: 1, borderRadius: 12, marginTop: 12 },
+  templateField: { marginTop: 10 },
+  sheetPrimaryButton: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingVertical: 8 },
+  emojiCell: { width: '16.5%', minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  emojiText: { fontSize: 26 },
   closedNotice: { fontSize: 12, lineHeight: 17, textAlign: 'center', marginBottom: 8 },
   sendError: { fontSize: 12, marginTop: 6 },
   retryButton: { paddingHorizontal: 18, paddingVertical: 9, borderWidth: 1, borderRadius: 18, marginTop: 4 },

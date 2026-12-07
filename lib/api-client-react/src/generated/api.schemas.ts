@@ -207,6 +207,63 @@ export interface SendConversationMessageResponse {
   message: ConversationMessage;
 }
 
+export interface ConversationMediaInput {
+  file: Blob;
+  /** @maxLength 1024 */
+  caption?: string;
+}
+
+export interface ConversationMediaResponse {
+  message: ConversationMessage;
+}
+
+export type CannedMessageType = typeof CannedMessageType[keyof typeof CannedMessageType];
+
+
+export const CannedMessageType = {
+  text: 'text',
+  media: 'media',
+  template: 'template',
+} as const;
+
+export interface CannedMessage {
+  id: string;
+  name: string;
+  message: string;
+  type: CannedMessageType;
+}
+
+export interface CannedMessageListResponse {
+  messages: CannedMessage[];
+}
+
+export interface LiveChatTemplate {
+  id: string;
+  name: string;
+  category: string;
+  language: string;
+  body: string;
+  status: string;
+  /** @nullable */
+  headerType?: string | null;
+}
+
+export interface TemplateListResponse {
+  templates: LiveChatTemplate[];
+}
+
+export interface TemplateSendInput {
+  templateId: string;
+  to: string;
+  variables?: string[];
+}
+
+export interface TemplateSendResponse {
+  ok: boolean;
+  /** @nullable */
+  messageId?: string | null;
+}
+
 export interface HealthStatus {
   status: string;
 }

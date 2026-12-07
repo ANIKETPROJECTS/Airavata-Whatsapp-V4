@@ -25,9 +25,12 @@ import type {
   AuthSessionResponse,
   AutoGammaOutboundMessageInput,
   AutoGammaOutboundMessageResult,
+  CannedMessageListResponse,
   ChatbotExecutionPage,
   ChatbotExecutionQuery,
   ConversationListResponse,
+  ConversationMediaInput,
+  ConversationMediaResponse,
   ConversationReadResult,
   DailyMessagingUsage,
   FacebookWebhookSubscriptionStatus,
@@ -43,6 +46,9 @@ import type {
   PushDeviceRegistrationInput,
   SendConversationMessageInput,
   SendConversationMessageResponse,
+  TemplateListResponse,
+  TemplateSendInput,
+  TemplateSendResponse,
   TenantNotificationReadResponse,
   TenantNotificationSummary,
   WaPayDashboard,
@@ -973,6 +979,308 @@ export const useSendTenantConversationMessage = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSendTenantConversationMessageMutationOptions(options));
+    }
+
+export const getSendTenantConversationMediaUrl = (contactId: string,) => {
+
+
+
+
+  return `/api/conversations/${contactId}/media`
+}
+
+/**
+ * @summary Upload and send an attachment in an open conversation
+ */
+export const sendTenantConversationMedia = async (contactId: string,
+    conversationMediaInput: ConversationMediaInput, options?: RequestInit): Promise<ConversationMediaResponse> => {
+    const formData = new FormData();
+formData.append(`file`, conversationMediaInput.file);
+if(conversationMediaInput.caption !== undefined) {
+ formData.append(`caption`, conversationMediaInput.caption);
+ }
+
+  return customFetch<ConversationMediaResponse>(getSendTenantConversationMediaUrl(contactId),
+  {
+    ...options,
+    method: 'POST'
+    ,
+    body: formData
+  }
+);}
+
+
+
+
+
+export const getSendTenantConversationMediaMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTenantConversationMedia>>, TError,{contactId: string;data: BodyType<ConversationMediaInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTenantConversationMedia>>, TError,{contactId: string;data: BodyType<ConversationMediaInput>}, TContext> => {
+
+const mutationKey = ['sendTenantConversationMedia'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTenantConversationMedia>>, {contactId: string;data: BodyType<ConversationMediaInput>}> = (props) => {
+          const {contactId,data} = props ?? {};
+
+          return  sendTenantConversationMedia(contactId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTenantConversationMediaMutationResult = NonNullable<Awaited<ReturnType<typeof sendTenantConversationMedia>>>
+    export type SendTenantConversationMediaMutationBody = BodyType<ConversationMediaInput>
+    export type SendTenantConversationMediaMutationError = ErrorType<void>
+
+    /**
+ * @summary Upload and send an attachment in an open conversation
+ */
+export const useSendTenantConversationMedia = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTenantConversationMedia>>, TError,{contactId: string;data: BodyType<ConversationMediaInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTenantConversationMedia>>,
+        TError,
+        {contactId: string;data: BodyType<ConversationMediaInput>},
+        TContext
+      > => {
+      return useMutation(getSendTenantConversationMediaMutationOptions(options));
+    }
+
+export const getListTenantCannedMessagesUrl = () => {
+
+
+
+
+  return `/api/canned-messages`
+}
+
+/**
+ * @summary List saved quick replies for the authenticated tenant
+ */
+export const listTenantCannedMessages = async ( options?: RequestInit): Promise<CannedMessageListResponse> => {
+
+  return customFetch<CannedMessageListResponse>(getListTenantCannedMessagesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTenantCannedMessagesQueryKey = () => {
+    return [
+    `/api/canned-messages`
+    ] as const;
+    }
+
+
+export const getListTenantCannedMessagesQueryOptions = <TData = Awaited<ReturnType<typeof listTenantCannedMessages>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantCannedMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTenantCannedMessagesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTenantCannedMessages>>> = ({ signal }) => listTenantCannedMessages({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTenantCannedMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTenantCannedMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof listTenantCannedMessages>>>
+export type ListTenantCannedMessagesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List saved quick replies for the authenticated tenant
+ */
+
+export function useListTenantCannedMessages<TData = Awaited<ReturnType<typeof listTenantCannedMessages>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantCannedMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTenantCannedMessagesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListTenantTemplatesUrl = () => {
+
+
+
+
+  return `/api/templates`
+}
+
+/**
+ * @summary List approved and pending message templates
+ */
+export const listTenantTemplates = async ( options?: RequestInit): Promise<TemplateListResponse> => {
+
+  return customFetch<TemplateListResponse>(getListTenantTemplatesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListTenantTemplatesQueryKey = () => {
+    return [
+    `/api/templates`
+    ] as const;
+    }
+
+
+export const getListTenantTemplatesQueryOptions = <TData = Awaited<ReturnType<typeof listTenantTemplates>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantTemplates>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListTenantTemplatesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTenantTemplates>>> = ({ signal }) => listTenantTemplates({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listTenantTemplates>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListTenantTemplatesQueryResult = NonNullable<Awaited<ReturnType<typeof listTenantTemplates>>>
+export type ListTenantTemplatesQueryError = ErrorType<void>
+
+
+/**
+ * @summary List approved and pending message templates
+ */
+
+export function useListTenantTemplates<TData = Awaited<ReturnType<typeof listTenantTemplates>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantTemplates>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListTenantTemplatesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendTenantTemplateMessageUrl = () => {
+
+
+
+
+  return `/api/templates/send-test`
+}
+
+/**
+ * @summary Send an approved template to a conversation contact
+ */
+export const sendTenantTemplateMessage = async (templateSendInput: TemplateSendInput, options?: RequestInit): Promise<TemplateSendResponse> => {
+
+  return customFetch<TemplateSendResponse>(getSendTenantTemplateMessageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(templateSendInput)
+  }
+);}
+
+
+
+
+
+export const getSendTenantTemplateMessageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTenantTemplateMessage>>, TError,{data: BodyType<TemplateSendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendTenantTemplateMessage>>, TError,{data: BodyType<TemplateSendInput>}, TContext> => {
+
+const mutationKey = ['sendTenantTemplateMessage'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendTenantTemplateMessage>>, {data: BodyType<TemplateSendInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  sendTenantTemplateMessage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendTenantTemplateMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendTenantTemplateMessage>>>
+    export type SendTenantTemplateMessageMutationBody = BodyType<TemplateSendInput>
+    export type SendTenantTemplateMessageMutationError = ErrorType<void>
+
+    /**
+ * @summary Send an approved template to a conversation contact
+ */
+export const useSendTenantTemplateMessage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendTenantTemplateMessage>>, TError,{data: BodyType<TemplateSendInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendTenantTemplateMessage>>,
+        TError,
+        {data: BodyType<TemplateSendInput>},
+        TContext
+      > => {
+      return useMutation(getSendTenantTemplateMessageMutationOptions(options));
     }
 
 export const getHealthCheckUrl = () => {

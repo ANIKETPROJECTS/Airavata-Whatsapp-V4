@@ -263,6 +263,98 @@ paths:
           description: Authentication required
         "404":
           description: Contact not found
+  /conversations/{contactId}/media:
+    post:
+      operationId: sendTenantConversationMedia
+      tags: [liveChat]
+      summary: Upload and send an attachment in an open conversation
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: contactId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ConversationMediaInput"
+      responses:
+        "201":
+          description: Attachment accepted by WhatsApp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationMediaResponse"
+        "400":
+          description: Missing file or closed 24-hour service window
+        "401":
+          description: Authentication required
+        "404":
+          description: Contact not found
+        "413":
+          description: Image exceeds WhatsApp's 5 MB limit
+  /canned-messages:
+    get:
+      operationId: listTenantCannedMessages
+      tags: [liveChat]
+      summary: List saved quick replies for the authenticated tenant
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Saved quick replies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CannedMessageListResponse"
+        "401":
+          description: Authentication required
+  /templates:
+    get:
+      operationId: listTenantTemplates
+      tags: [liveChat]
+      summary: List approved and pending message templates
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Tenant templates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateListResponse"
+        "401":
+          description: Authentication required
+  /templates/send-test:
+    post:
+      operationId: sendTenantTemplateMessage
+      tags: [liveChat]
+      summary: Send an approved template to a conversation contact
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateSendInput"
+      responses:
+        "200":
+          description: Template accepted by WhatsApp
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateSendResponse"
+        "400":
+          description: Template variables are missing or invalid
+        "401":
+          description: Authentication required
+        "404":
+          description: Template not found
   /healthz:
     get:
       operationId: healthCheck
@@ -1209,6 +1301,89 @@ components:
       properties:
         message:
           $ref: "#/components/schemas/ConversationMessage"
+    ConversationMediaInput:
+      type: object
+      required: [file]
+      properties:
+        file:
+          type: string
+          format: binary
+        caption:
+          type: string
+          maxLength: 1024
+    ConversationMediaResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          $ref: "#/components/schemas/ConversationMessage"
+    CannedMessageListResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/CannedMessage"
+    CannedMessage:
+      type: object
+      required: [id, name, message, type]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        message:
+          type: string
+        type:
+          type: string
+          enum: [text, media, template]
+    TemplateListResponse:
+      type: object
+      required: [templates]
+      properties:
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveChatTemplate"
+    LiveChatTemplate:
+      type: object
+      required: [id, name, category, language, body, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        language:
+          type: string
+        body:
+          type: string
+        status:
+          type: string
+        headerType:
+          type: ["string", "null"]
+    TemplateSendInput:
+      type: object
+      required: [templateId, to]
+      properties:
+        templateId:
+          type: string
+        to:
+          type: string
+        variables:
+          type: array
+          items:
+            type: string
+    TemplateSendResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        messageId:
+          type: ["string", "null"]
     HealthStatus:
       type: object
       properties:
