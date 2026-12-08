@@ -32,6 +32,13 @@ interface Template {
 interface Group    { id: string; name: string; memberCount?: number; }
 interface TagItem  { id: string; name: string; color?: string; }
 interface Contact  { id: string; name: string; phone: string; }
+interface CampaignChoice { id: string; name: string; }
+interface CampaignResponder {
+  contactId: string;
+  name: string;
+  phone: string;
+  status: string;
+}
 interface PublishedFlow { id: string; name: string; status: string; metaFlowId?: string; }
 interface SegmentPreviewContact { id: string; name?: string | null; phone: string; }
 interface SegmentPreviewResponse { count: number; contacts: SegmentPreviewContact[]; }
@@ -330,7 +337,23 @@ function NumbersSection({
 
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
+  const [responderCampaignId, setResponderCampaignId] = useState('');
+  const [selectedResponderIds, setSelectedResponderIds] = useState<string[]>([]);
+  const [responderPickerOpen, setResponderPickerOpen] = useState(false);
+  const [responderSearch, setResponderSearch] = useState('');
+  const [visibleResponderCount, setVisibleResponderCount] = useState(50);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const campaignsQuery = useQuery<{ campaigns: CampaignChoice[] }>({
+    queryKey: ['campaign-responder-picker-campaigns'],
+    queryFn: () => api.get('/campaigns'),
+    staleTime: 30_000,
+  });
+  const respondersQuery = useQuery<{ responders: CampaignResponder[]; total: number }>({
+    queryKey: ['campaign-responders', responderCampaignId],
+    queryFn: () => api.get(`/campaigns/${responderCampaignId}/responders`),
+    enabled: Boolean(responderCampaignId),
+    staleTime: 30_000,
+  });
   const contactsQuery = useInfiniteQuery({
     queryKey: ['campaign-contact-picker', search],
     queryFn: ({ pageParam }) => api.get<{
@@ -349,6 +372,12 @@ function NumbersSection({
     () => contactsQuery.data?.pages.flatMap(page => page.contacts) ?? [],
     [contactsQuery.data],
   );
+  const filteredResponders = useMemo(() => {
+    const query = responderSearch.trim().toLowerCase();
+    return (respondersQuery.data?.responders ?? []).filter((responder) =>
+      !query || responder.name.toLowerCase().includes(query) || responder.phone.includes(query),
+    );
+  }, [respondersQuery.data, responderSearch]);
   const selectedPhones = useMemo(
     () => new Set(value.split(/[\n,;]+/).map(phone => phone.trim()).filter(Boolean)),
     [value],
@@ -382,12 +411,27 @@ function NumbersSection({
     if (toAdd.length) onChange([...existing, ...toAdd].join(', '));
   }
 
+  function addSelectedResponders() {
+    const existing = value.trim()
+      ? value.split(/[\n,;]+/).map((phone) => phone.trim()).filter(Boolean)
+      : [];
+    const existingSet = new Set(existing);
+    const selected = respondersQuery.data?.responders ?? [];
+    const toAdd = selected
+      .filter((responder) => selectedResponderIds.includes(responder.contactId) && responder.status === 'active')
+      .map((responder) => responder.phone)
+      .filter((phone) => !existingSet.has(phone));
+    if (toAdd.length) onChange([...existing, ...toAdd].join(', '));
+    setSelectedResponderIds([]);
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <p className="text-sm font-semibold text-gray-700">Numbers</p>
 
         {/* Contact picker trigger */}
+        <div className="flex flex-wrap items-center gap-2">
         <div className="relative" ref={pickerRef}>
             <button
               type="button"
@@ -473,6 +517,84 @@ function NumbersSection({
                 )}
               </div>
             )}
+        </div>
+        <select
+          value={responderCampaignId}
+          onChange={(event) => {
+            setResponderCampaignId(event.target.value);
+            setSelectedResponderIds([]);
+            setVisibleResponderCount(50);
+          }}
+          aria-label="Select a campaign"
+          className="max-w-56 border rounded-lg px-2 py-1.5 text-xs bg-white text-gray-700"
+        >
+          <option value="">Select campaign</option>
+          {(campaignsQuery.data?.campaigns ?? []).map((campaign) => (
+            <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
+          ))}
+        </select>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setResponderPickerOpen((open) => !open)}
+            disabled={!responderCampaignId || respondersQuery.isLoading}
+            className="px-3 py-1.5 text-xs border rounded-lg text-primary disabled:opacity-50"
+          >
+            {respondersQuery.isLoading
+              ? 'Loading replies…'
+              : `Select replied customers (${respondersQuery.data?.total ?? 0})`}
+          </button>
+          {responderPickerOpen && responderCampaignId && (
+            <div className="absolute right-0 top-full mt-1 w-80 bg-white border rounded-xl shadow-lg z-50">
+              <div className="p-2 border-b">
+                <input
+                  value={responderSearch}
+                  onChange={(event) => setResponderSearch(event.target.value)}
+                  placeholder="Search replied customers…"
+                  className="w-full text-xs border rounded-lg px-2 py-1.5"
+                />
+              </div>
+              <div className="max-h-52 overflow-y-auto">
+                {filteredResponders.slice(0, visibleResponderCount).map((responder) => (
+                  <label key={responder.contactId} className="flex items-center gap-2 px-3 py-2 text-xs hover:bg-gray-50">
+                    <input
+                      type="checkbox"
+                      disabled={responder.status !== 'active'}
+                      checked={selectedResponderIds.includes(responder.contactId)}
+                      onChange={(event) => setSelectedResponderIds((current) =>
+                        event.target.checked
+                          ? [...new Set([...current, responder.contactId])]
+                          : current.filter((id) => id !== responder.contactId),
+                      )}
+                    />
+                    <span className="min-w-0">
+                      <span className="block truncate">{responder.name || 'Unnamed contact'}</span>
+                      <span className="text-gray-500">{responder.phone}</span>
+                    </span>
+                  </label>
+                ))}
+                {!filteredResponders.length && <p className="p-3 text-xs text-gray-500">No replies found for this campaign.</p>}
+              </div>
+              {filteredResponders.length > visibleResponderCount && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleResponderCount((count) => count + 50)}
+                  className="w-full border-t p-2 text-xs"
+                >
+                  Load next 50 responders
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={addSelectedResponders}
+                disabled={!selectedResponderIds.length}
+                className="w-full border-t p-2 text-xs text-primary disabled:text-gray-400"
+              >
+                Add {selectedResponderIds.length} selected replies
+              </button>
+            </div>
+          )}
+        </div>
         </div>
       </div>
 

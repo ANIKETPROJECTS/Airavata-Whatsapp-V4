@@ -693,6 +693,72 @@ router.get("/campaigns/deep-analytics", authenticate, async (req: AuthRequest, r
   }
 });
 
+router.get("/campaigns/:id/responders", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    if (!mongoose.isValidObjectId(String(req.params.id))) {
+      return res.status(400).json({ error: "Invalid campaign ID" });
+    }
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const campaign = await CampaignModel.findOne({ _id: campaignId, userId })
+      .select("_id")
+      .lean();
+    if (!campaign) return res.status(404).json({ error: "Campaign not found" });
+
+    const sends = await CampaignSendModel.find({
+      userId,
+      campaignId,
+      status: { $in: ["SENT", "DELIVERED", "READ"] },
+      sentAt: { $exists: true },
+    })
+      .select("contactId sentAt")
+      .sort({ sentAt: 1, _id: 1 })
+      .lean();
+    const contactIds = [...new Set(sends.map((send) => String(send.contactId)))];
+    if (!contactIds.length) return res.json({ responders: [], total: 0 });
+
+    const sendTimesByContact = new Map<string, number[]>();
+    for (const send of sends) {
+      const key = String(send.contactId);
+      const times = sendTimesByContact.get(key) ?? [];
+      if (send.sentAt) times.push(send.sentAt.getTime());
+      sendTimesByContact.set(key, times);
+    }
+    const firstSentAt = sends[0]!.sentAt!;
+    const lastSentAt = sends[sends.length - 1]!.sentAt!;
+    const inbound = await MessageModel.find({
+      userId,
+      contactId: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      direction: "INBOUND",
+      createdAt: { $gte: firstSentAt, $lte: new Date(lastSentAt.getTime() + 24 * 60 * 60 * 1000) },
+    }).select("contactId createdAt").sort({ createdAt: 1, _id: 1 }).lean();
+    const repliedAtByContact = new Map<string, Date>();
+    for (const message of inbound) {
+      const key = String(message.contactId);
+      const times = sendTimesByContact.get(key) ?? [];
+      const messageTime = message.createdAt.getTime();
+      if (times.some((sentAt) => sentAt <= messageTime && messageTime - sentAt <= 24 * 60 * 60 * 1000) && !repliedAtByContact.has(key)) {
+        repliedAtByContact.set(key, message.createdAt);
+      }
+    }
+    const contacts = await ContactModel.find({
+      userId,
+      _id: { $in: [...repliedAtByContact.keys()].map((id) => new mongoose.Types.ObjectId(id)) },
+    }).select("_id name phone status").lean();
+    const responders = contacts.map((contact) => ({
+      contactId: String(contact._id),
+      name: contact.name,
+      phone: contact.phone,
+      status: contact.status,
+      repliedAt: repliedAtByContact.get(String(contact._id))?.toISOString() ?? null,
+    }));
+    return res.json({ responders, total: responders.length });
+  } catch (err: unknown) {
+    logger.error({ err, userId: req.user?.userId }, "GET /campaigns/:id/responders failed");
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Unable to load campaign responders" });
+  }
+});
+
 // ── GET /api/campaigns/:id ────────────────────────────────────────────────────
 
 router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
