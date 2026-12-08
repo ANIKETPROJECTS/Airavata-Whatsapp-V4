@@ -47,6 +47,17 @@ interface CampaignMessageDetail {
 
 interface CampaignDetailResponse {
   campaign: Campaign;
+  recipientProgress?: {
+    queued: number;
+    active: number;
+    waiting: number;
+    completed: number;
+    failed: number;
+    skipped: number;
+    optedOut: number;
+    safetyPausedCount: number;
+    resumesAt: string | null;
+  };
   messageDetails: CampaignMessageDetail[];
   apiRequest: {
     templateName: string | null;
@@ -626,7 +637,7 @@ export default function CampaignsReport() {
                         {campaignDisplayStatus(selectedCampaign).label}
                       </span>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
                       {[
                         ['Template name', selectedCampaign.templateName ?? '—'],
                         ['Campaign ID', selectedCampaign.id],
@@ -634,13 +645,33 @@ export default function CampaignsReport() {
                         ['Total messages', fmt(campaignDetailData?.apiRequest?.phoneNumbers.length ?? selectedCampaign.stats.totalRecipients)],
                         ['Sent', fmt(selectedCampaign.stats.sent)],
                         ['Failed', fmt(selectedCampaign.stats.failed)],
+                        [
+                          'Remaining to send',
+                          fmt((campaignDetailData?.recipientProgress?.queued ?? 0) + (campaignDetailData?.recipientProgress?.active ?? 0)),
+                        ],
                       ].map(([label, value]) => (
-                        <div key={label} className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                        <div
+                          key={label}
+                          data-testid={`metric-campaign-${String(label).toLowerCase().replace(/\s+/g, '-')}`}
+                          className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3"
+                        >
                           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
                           <p className="mt-1 truncate text-sm font-bold text-gray-900" title={value}>{value}</p>
                         </div>
                       ))}
                     </div>
+                    {(campaignDetailData?.recipientProgress?.safetyPausedCount ?? 0) > 0 && (
+                      <p
+                        className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                        data-testid={`status-campaign-cap-pause-${selectedCampaign.id}`}
+                      >
+                        Daily messaging cap reached. {fmt(campaignDetailData?.recipientProgress?.queued)} recipients are still queued
+                        {campaignDetailData?.recipientProgress?.resumesAt
+                          ? ` and are scheduled to resume after ${new Date(campaignDetailData.recipientProgress.resumesAt).toLocaleString()}.`
+                          : ' and will resume after the daily reset.'}
+                        {' '}The remaining count excludes recipients already sent or marked failed.
+                      </p>
+                    )}
                   </section>
 
                   {/* Request sent to Meta */}

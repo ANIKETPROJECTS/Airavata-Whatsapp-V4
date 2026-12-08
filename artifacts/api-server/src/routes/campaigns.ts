@@ -714,11 +714,12 @@ router.get("/campaigns/deep-analytics", authenticate, async (req: AuthRequest, r
 router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
 
     const [campaign] = await CampaignModel.aggregate([
       {
         $match: {
-          _id: new mongoose.Types.ObjectId(req.params.id),
+          _id: campaignId,
           userId,
         },
       },
@@ -739,9 +740,73 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
       [campaign._id as mongoose.Types.ObjectId],
     );
 
+    const [recipientProgress] = await CampaignRecipientModel.aggregate<{
+      queued: number;
+      active: number;
+      waiting: number;
+      completed: number;
+      failed: number;
+      skipped: number;
+      optedOut: number;
+      safetyPausedCount: number;
+      resumesAt: Date | null;
+    }>([
+      { $match: { campaignId, userId } },
+      {
+        $group: {
+          _id: null,
+          queued: { $sum: { $cond: [{ $eq: ["$status", "QUEUED"] }, 1, 0] } },
+          active: { $sum: { $cond: [{ $eq: ["$status", "ACTIVE"] }, 1, 0] } },
+          waiting: { $sum: { $cond: [{ $eq: ["$status", "WAITING"] }, 1, 0] } },
+          completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
+          failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+          skipped: { $sum: { $cond: [{ $eq: ["$status", "SKIPPED"] }, 1, 0] } },
+          optedOut: { $sum: { $cond: [{ $eq: ["$status", "OPTED_OUT"] }, 1, 0] } },
+          safetyPausedCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$status", "QUEUED"] },
+                    {
+                      $regexMatch: {
+                        input: { $ifNull: ["$lastError", ""] },
+                        regex: "Daily WhatsApp messaging limit safeguard reached",
+                      },
+                    },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          resumesAt: {
+            $max: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$status", "QUEUED"] },
+                    {
+                      $regexMatch: {
+                        input: { $ifNull: ["$lastError", ""] },
+                        regex: "Daily WhatsApp messaging limit safeguard reached",
+                      },
+                    },
+                  ],
+                },
+                "$nextActionAt",
+                null,
+              ],
+            },
+          },
+        },
+      },
+    ]);
+
     // Per-recipient breakdown (latest 200 messages)
     const messages = await MessageModel.find({
-      campaignId: new mongoose.Types.ObjectId(req.params.id),
+      campaignId,
       userId,
     })
       .populate("contactId", "name phone")
@@ -749,7 +814,7 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
       .lean();
 
     const sends = await CampaignSendModel.find({
-      campaignId: new mongoose.Types.ObjectId(req.params.id),
+      campaignId,
       userId,
     })
       .populate("contactId", "name phone")
@@ -797,6 +862,17 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
 
     res.json({
       campaign: shapeCampaign(campaign, statsForCampaign(campaign, reconciledCounts)),
+      recipientProgress: {
+        queued: recipientProgress?.queued ?? 0,
+        active: recipientProgress?.active ?? 0,
+        waiting: recipientProgress?.waiting ?? 0,
+        completed: recipientProgress?.completed ?? 0,
+        failed: recipientProgress?.failed ?? 0,
+        skipped: recipientProgress?.skipped ?? 0,
+        optedOut: recipientProgress?.optedOut ?? 0,
+        safetyPausedCount: recipientProgress?.safetyPausedCount ?? 0,
+        resumesAt: recipientProgress?.resumesAt?.toISOString() ?? null,
+      },
       messages,
       messageDetails,
       apiRequest: {
