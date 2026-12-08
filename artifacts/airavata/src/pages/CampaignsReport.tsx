@@ -45,6 +45,11 @@ interface CampaignMessageDetail {
   response: unknown;
 }
 
+interface CampaignRecipientRecord {
+  status: string;
+  contactId: string | { phone?: string | null } | null;
+}
+
 interface CampaignDetailResponse {
   campaign: Campaign;
   recipientProgress?: {
@@ -102,6 +107,7 @@ export default function CampaignsReport() {
   const isMetaDirect = user?.billingMode === 'meta_direct';
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
+  const [isDownloadingRemainingNumbers, setIsDownloadingRemainingNumbers] = useState(false);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery<{ campaigns: Campaign[] }>({
@@ -329,6 +335,44 @@ export default function CampaignsReport() {
     link.remove();
     URL.revokeObjectURL(url);
     toast.success(`Exported ${rows.length} message record${rows.length === 1 ? '' : 's'}.`);
+  };
+
+  const handleRemainingNumbersExport = async () => {
+    if (!selectedCampaign || isDownloadingRemainingNumbers) return;
+    setIsDownloadingRemainingNumbers(true);
+    try {
+      const { recipients } = await api.get<{ recipients: CampaignRecipientRecord[] }>(
+        `/campaigns/${selectedCampaign.id}/recipients`,
+      );
+      const phoneNumbers = recipients
+        .filter(recipient => ['QUEUED', 'ACTIVE'].includes(recipient.status.toUpperCase()))
+        .map(recipient => typeof recipient.contactId === 'object' && recipient.contactId
+          ? recipient.contactId.phone
+          : null)
+        .filter((phone): phone is string => typeof phone === 'string' && phone.trim().length > 0);
+
+      if (phoneNumbers.length === 0) {
+        toast.info('There are no remaining recipient numbers to download.');
+        return;
+      }
+
+      const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+      const csv = ['Phone Number', ...phoneNumbers].map(csvCell).join('\r\n');
+      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(selectedCampaign.name || 'campaign').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-remaining-numbers.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${phoneNumbers.length} remaining recipient number${phoneNumbers.length === 1 ? '' : 's'}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download remaining recipient numbers.');
+    } finally {
+      setIsDownloadingRemainingNumbers(false);
+    }
   };
 
   return (
@@ -661,16 +705,28 @@ export default function CampaignsReport() {
                       ))}
                     </div>
                     {(campaignDetailData?.recipientProgress?.safetyPausedCount ?? 0) > 0 && (
-                      <p
-                        className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                      <div
+                        className="mt-3 flex flex-col gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
                         data-testid={`status-campaign-cap-pause-${selectedCampaign.id}`}
                       >
-                        Daily messaging cap reached. {fmt(campaignDetailData?.recipientProgress?.queued)} recipients are still queued
-                        {campaignDetailData?.recipientProgress?.resumesAt
-                          ? ` and are scheduled to resume after ${new Date(campaignDetailData.recipientProgress.resumesAt).toLocaleString()}.`
-                          : ' and will resume after the daily reset.'}
-                        {' '}The remaining count excludes recipients already sent or marked failed.
-                      </p>
+                        <p>
+                          Daily messaging cap reached. {fmt(campaignDetailData?.recipientProgress?.queued)} recipients are still queued
+                          {campaignDetailData?.recipientProgress?.resumesAt
+                            ? ` and are scheduled to resume after ${new Date(campaignDetailData.recipientProgress.resumesAt).toLocaleString()}.`
+                            : ' and will resume after the daily reset.'}
+                          {' '}The remaining count excludes recipients already sent or marked failed.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleRemainingNumbersExport}
+                          disabled={isDownloadingRemainingNumbers}
+                          data-testid={`button-download-remaining-numbers-${selectedCampaign.id}`}
+                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <Download className="h-4 w-4" />
+                          {isDownloadingRemainingNumbers ? 'Preparing…' : 'Download remaining numbers'}
+                        </button>
+                      </div>
                     )}
                   </section>
 
