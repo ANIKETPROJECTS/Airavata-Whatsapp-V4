@@ -491,7 +491,8 @@ function ActionButtons({
     <div className="flex items-center gap-3 bg-white border rounded-xl p-4 w-fit">
       <button
         onClick={onSchedule}
-        className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
+        disabled={loading || countLoading}
+        className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 disabled:opacity-60 transition-colors"
       >
         Schedule Campaign
       </button>
@@ -503,7 +504,9 @@ function ActionButtons({
         {(loading || countLoading) && <Loader2 className="w-4 h-4 animate-spin" />}
         {countLoading
           ? 'Checking recipients…'
-          : `Create & Start Campaign (${validCount} recipient${validCount === 1 ? '' : 's'})`}
+          : loading
+            ? `Creating campaign and queueing ${validCount.toLocaleString()}…`
+            : `Create & Start Campaign (${validCount} recipient${validCount === 1 ? '' : 's'})`}
       </button>
     </div>
   );

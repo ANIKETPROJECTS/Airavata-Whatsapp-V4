@@ -29,7 +29,6 @@ import { emitContactCreatedEvents } from "../lib/clientWebhooks";
 import {
   normalizeCampaignPhone as normalizeCampaignPhoneValue,
   normalizeContactPhone,
-  sameContactPhone,
 } from "../lib/contactPhone";
 import {
   getTemplateMediaExample,
@@ -365,16 +364,23 @@ async function resolveCsvContacts(
   const entries = [...uniqueRows.values()];
   if (!entries.length) return { contacts: [], created: [], invalid };
 
-  // Include common formatted variants when matching legacy/imported contacts.
   const phoneVariants = [
     ...new Set(
       entries.flatMap(({ phone }) => {
         const digits = canonicalPhone(phone);
-        return [phone, digits, `+${digits}`];
+        return [phone, digits];
       }),
     ),
   ];
-  const existing = await ContactModel.find({ userId })
+
+  // Contact.phone is stored in canonical +<country-code><number> form.
+  // Match only this campaign's audience using the { userId, phone } index,
+  // with digit-only variants for older imported records, rather than loading
+  // every contact in the tenant into memory.
+  const existing = await ContactModel.find({
+    userId,
+    phone: { $in: phoneVariants },
+  })
     .select("_id name phone status")
     .session(session)
     .lean();
@@ -1175,24 +1181,30 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
         .filter(contact => contact.status === "active")
         .map(contact => String(contact._id));
     } else if (phoneNumbers.length > 0) {
-      const normalizedPhoneNumbers = phoneNumbers.flatMap((phone) => {
-        try {
-          return [normalizeContactPhone(phone)];
-        } catch {
-          return [];
-        }
-      });
-      const allContacts = await ContactModel.find({ userId, status: "active" })
+      const normalizedPhoneNumbers = [
+        ...new Set(
+          phoneNumbers.flatMap((phone) => {
+            try {
+              return [normalizeContactPhone(phone)];
+            } catch {
+              return [];
+            }
+          }),
+        ),
+      ];
+      const phoneLookupVariants = [
+        ...new Set(
+          normalizedPhoneNumbers.flatMap((phone) => [phone, phone.slice(1)]),
+        ),
+      ];
+      const matchingContacts = await ContactModel.find({
+        userId,
+        status: "active",
+        phone: { $in: phoneLookupVariants },
+      })
         .select("_id")
         .lean();
-      const contactPhones = await ContactModel.find({ userId, status: "active" })
-        .select("_id phone")
-        .lean();
-      phoneContactIds = contactPhones
-        .filter((contact) =>
-          normalizedPhoneNumbers.some((phone) => sameContactPhone(contact.phone, phone)),
-        )
-        .map((c) => String(c._id));
+      phoneContactIds = matchingContacts.map((contact) => String(contact._id));
     }
 
     // Resolve contacts by tag
