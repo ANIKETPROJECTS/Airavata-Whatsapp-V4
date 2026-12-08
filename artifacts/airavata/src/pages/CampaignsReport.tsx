@@ -79,14 +79,6 @@ interface CampaignDetailResponse {
   }>;
 }
 
-interface Stats {
-  totalSent: number;
-  totalDelivered: number;
-  totalRead: number;
-  totalFailed: number;
-  campaignCount: number;
-}
-
 const formatUsageReset = (value: string, timezone: string) => {
   try {
     return new Intl.DateTimeFormat('en', {
@@ -113,12 +105,6 @@ export default function CampaignsReport() {
   const { data, isLoading } = useQuery<{ campaigns: Campaign[] }>({
     queryKey: ['campaigns'],
     queryFn: () => api.get('/campaigns'),
-    refetchInterval: 15_000,
-  });
-
-  const { data: statsData } = useQuery<{ stats: Stats }>({
-    queryKey: ['campaigns-stats'],
-    queryFn: () => api.get('/campaigns/stats/summary'),
     refetchInterval: 15_000,
   });
 
@@ -156,7 +142,16 @@ export default function CampaignsReport() {
   });
 
   const campaigns = data?.campaigns ?? [];
-  const stats = statsData?.stats;
+  const stats = campaigns.reduce(
+    (totals, campaign) => ({
+      totalSent: totals.totalSent + (campaign.stats.sent ?? 0),
+      totalDelivered: totals.totalDelivered + (campaign.stats.delivered ?? 0),
+      totalRead: totals.totalRead + (campaign.stats.read ?? 0),
+      totalFailed: totals.totalFailed + (campaign.stats.failed ?? 0),
+      campaignCount: totals.campaignCount + 1,
+    }),
+    { totalSent: 0, totalDelivered: 0, totalRead: 0, totalFailed: 0, campaignCount: 0 },
+  );
   const dailyUsageProgress = dailyUsage?.limitStatus === 'LIMITED' && dailyUsage.metaLimit
     ? Math.min(100, (dailyUsage.usedUniqueContactsToday / dailyUsage.metaLimit) * 100)
     : 0;

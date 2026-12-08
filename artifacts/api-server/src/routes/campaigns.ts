@@ -236,47 +236,23 @@ async function getReconciledCampaignCounts(
         campaignId: { $in: campaignIds },
       },
     },
-    { $sort: { updatedAt: 1, _id: 1 } },
     {
       $group: {
-        _id: {
-          campaignId: "$campaignId",
-          sendKey: { $toString: "$_id" },
-        },
-        status: { $last: "$status" },
-      },
-    },
-    {
-      $group: {
-        _id: "$_id.campaignId",
+        _id: "$campaignId",
         sent: {
           $sum: {
             $cond: [
-              {
-                $or: [
-                  { $in: ["$status", ["SENT", "DELIVERED", "READ"]] },
-                ],
-              },
+              { $in: ["$status", ["SENT", "DELIVERED", "READ"]] },
               1,
               0,
             ],
           },
         },
         delivered: {
-          $sum: {
-            $cond: [{ $in: ["$status", ["DELIVERED", "READ"]] }, 1, 0],
-          },
+          $sum: { $cond: [{ $in: ["$status", ["DELIVERED", "READ"]] }, 1, 0] },
         },
-        read: {
-          $sum: {
-            $cond: [{ $eq: ["$status", "READ"] }, 1, 0],
-          },
-        },
-        failed: {
-          $sum: {
-            $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0],
-          },
-        },
+        read: { $sum: { $cond: [{ $eq: ["$status", "READ"] }, 1, 0] } },
+        failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
       },
     },
   ]);
