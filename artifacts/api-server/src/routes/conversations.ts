@@ -18,7 +18,7 @@ import { runWithTenant } from "../lib/tenantDatabase";
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 16 * 1024 * 1024 }, // 16 MB — Meta's limit
+  limits: { fileSize: 100 * 1024 * 1024 }, // Meta allows documents up to 100 MB
 });
 
 const router = Router();
@@ -381,9 +381,19 @@ router.post(
         if (!req.file) {
           return res.status(400).json({ error: "No file uploaded" });
         }
-        if (req.file.mimetype.toLowerCase().startsWith("image/") && req.file.size > 5 * 1024 * 1024) {
+        const mimeType = req.file.mimetype.toLowerCase();
+        const maxBytes = mimeType.startsWith("image/")
+          ? 5 * 1024 * 1024
+          : mimeType.startsWith("video/") || mimeType.startsWith("audio/")
+            ? 16 * 1024 * 1024
+            : 100 * 1024 * 1024;
+        if (req.file.size > maxBytes) {
           return res.status(413).json({
-            error: "WhatsApp images must be 5 MB or smaller. Choose a smaller image before sending.",
+            error: mimeType.startsWith("image/")
+              ? "WhatsApp images must be 5 MB or smaller. Choose a smaller image before sending."
+              : mimeType.startsWith("video/") || mimeType.startsWith("audio/")
+                ? "WhatsApp audio and video must be 16 MB or smaller. Choose a smaller file before sending."
+                : "WhatsApp documents must be 100 MB or smaller. Choose a smaller file before sending.",
           });
         }
 
