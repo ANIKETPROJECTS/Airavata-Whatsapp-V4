@@ -158,6 +158,41 @@ function QuestionConfig({ data, update }: { data: Record<string, unknown>; updat
 function MediaReplyConfig({ data, update }: { data: Record<string, unknown>; update: (p: Record<string, unknown>) => void }) {
   const mediaType = String(data.mediaType ?? 'image');
   const icons: Record<string, string> = { image: '🖼️', video: '🎥', document: '📄', audio: '🎵', sticker: '🎭' };
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const acceptedFileTypes: Record<string, string> = {
+    image: 'image/jpeg,image/png,image/webp',
+    video: 'video/mp4,video/3gpp',
+    document: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt',
+  };
+
+  async function uploadMediaFile(file: File) {
+    const headerType = mediaType.toUpperCase();
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('headerType', headerType);
+    setUploading(true);
+    setUploadError('');
+    try {
+      const uploaded = await api.upload<{
+        mediaId: string;
+        fileName: string;
+        mimeType: string;
+        size: number;
+      }>('/campaigns/header-media', formData);
+      update({
+        mediaId: uploaded.mediaId,
+        mediaFilename: uploaded.fileName,
+        mediaMimeType: uploaded.mimeType,
+        mediaSize: uploaded.size,
+        mediaUrl: '',
+      });
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Could not upload this file.');
+    } finally {
+      setUploading(false);
+    }
+  }
 
   return (
     <>
@@ -166,7 +201,13 @@ function MediaReplyConfig({ data, update }: { data: Record<string, unknown>; upd
           {['image', 'video', 'document', 'audio', 'sticker'].map(t => (
             <button
               key={t}
-              onClick={() => update({ mediaType: t })}
+              onClick={() => update({
+                mediaType: t,
+                mediaId: '',
+                mediaFilename: '',
+                mediaMimeType: '',
+                mediaSize: undefined,
+              })}
               className={`py-2 rounded-lg text-center transition-colors border ${mediaType === t ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 hover:border-gray-300 text-gray-500'}`}
             >
               <span className="text-sm block">{icons[t]}</span>
@@ -176,8 +217,39 @@ function MediaReplyConfig({ data, update }: { data: Record<string, unknown>; upd
         </div>
       </Field>
       <Field label="Media URL">
-        <input className={input} value={String(data.mediaUrl ?? '')} onChange={e => update({ mediaUrl: e.target.value })} placeholder="https://example.com/image.jpg" />
+        <input
+          className={input}
+          value={String(data.mediaUrl ?? '')}
+          onChange={e => update({ mediaUrl: e.target.value, mediaId: '', mediaFilename: '', mediaMimeType: '', mediaSize: undefined })}
+          placeholder="https://example.com/image.jpg"
+        />
       </Field>
+      {acceptedFileTypes[mediaType] ? (
+        <Field label="Or upload a file">
+          <input
+            type="file"
+            accept={acceptedFileTypes[mediaType]}
+            aria-label={`Upload ${mediaType} to WhatsApp`}
+            disabled={uploading}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              if (file) void uploadMediaFile(file);
+              event.currentTarget.value = '';
+            }}
+            className="block w-full text-[10px] text-gray-600 file:mr-2 file:rounded-md file:border-0 file:bg-gray-100 file:px-2 file:py-1.5 file:text-[10px] file:font-medium hover:file:bg-gray-200 disabled:opacity-60"
+          />
+          <p className="text-[9px] text-gray-400">
+            {uploading
+              ? 'Uploading to Meta…'
+              : data.mediaId
+                ? `Ready on Meta: ${String(data.mediaFilename ?? 'uploaded file')}`
+                : 'Uploads to Meta. This node stores the media ID; Meta keeps uploaded media for up to 30 days.'}
+          </p>
+          {uploadError && <p role="alert" className="text-[10px] text-red-600">{uploadError}</p>}
+        </Field>
+      ) : (
+        <p className="text-[9px] text-gray-400">File upload is available for images, videos, and documents.</p>
+      )}
       {mediaType !== 'audio' && mediaType !== 'sticker' && (
         <Field label="Caption" hint="optional">
           <textarea className={input} rows={2} value={String(data.caption ?? '')} onChange={e => update({ caption: e.target.value })} placeholder="Optional caption..." />
@@ -187,13 +259,15 @@ function MediaReplyConfig({ data, update }: { data: Record<string, unknown>; upd
         <div className="bg-white rounded-lg rounded-tl-none overflow-hidden shadow-sm max-w-[90%]">
           <div className="bg-gray-100 h-16 flex items-center justify-center gap-2">
             <span className="text-xl">{icons[mediaType]}</span>
-            {data.mediaUrl ? (
+            {data.mediaId ? (
+              <span className="text-[10px] text-gray-500">File uploaded</span>
+            ) : data.mediaUrl ? (
               <span className="text-[10px] text-gray-500">URL set</span>
             ) : (
               <span className="text-[10px] text-gray-400">No URL</span>
             )}
           </div>
-          {data.caption && <p className="text-[10px] text-gray-700 px-2 py-1">{String(data.caption)}</p>}
+          {Boolean(data.caption) && <p className="text-[10px] text-gray-700 px-2 py-1">{String(data.caption)}</p>}
           <p className="text-[8px] text-gray-400 text-right px-2 pb-1">12:00 ✓✓</p>
         </div>
       </WAPreview>

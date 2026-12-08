@@ -1551,14 +1551,15 @@ export async function sendMediaMessage(
   type: "image" | "video" | "audio" | "document",
   filename: string | undefined,
   userId: string,
+  caption?: string,
 ) {
   const { phoneNumberId, accessToken } = await getCredentials(userId, {
     allowEnvFallback: false,
   });
   const mediaPayload =
     type === "document"
-      ? { id: mediaId, filename: filename ?? "file" }
-      : { id: mediaId };
+      ? { id: mediaId, filename: filename ?? "file", ...(caption ? { caption } : {}) }
+      : { id: mediaId, ...(caption && (type === "image" || type === "video") ? { caption } : {}) };
 
   const result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
     `/${phoneNumberId}/messages`,

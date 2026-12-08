@@ -21,6 +21,7 @@ import { logger } from "./logger";
 import {
   sendTextMessage,
   sendMediaByUrl,
+  sendMediaMessage,
   sendInteractiveButtons,
   sendInteractiveList,
   sendLocationRequest,
@@ -967,25 +968,35 @@ async function executeNode(
       case "mediaReply": {
         const mediaType = (d["mediaType"] as "image" | "video" | "audio" | "document") ?? "image";
         const mediaUrl = String(d["mediaUrl"] ?? "");
+        const mediaId = String(d["mediaId"] ?? "");
+        const mediaFilename = d["mediaFilename"] ? String(d["mediaFilename"]) : undefined;
         const caption = d["caption"] ? String(d["caption"]) : undefined;
-        if (mediaUrl) {
+        if (mediaId || mediaUrl) {
           const result = await withCreditCharge({
             userId,
             description: `Chatbot media message to ${phone}`,
-            send: () =>
-              sendMediaByUrl(
-                phone,
-                mediaType,
-                mediaUrl,
-                caption,
-                undefined,
-                userId.toString(),
-              ),
+            send: () => mediaId
+              ? sendMediaMessage(
+                  phone,
+                  mediaId,
+                  mediaType,
+                  mediaFilename,
+                  userId.toString(),
+                  caption,
+                )
+              : sendMediaByUrl(
+                  phone,
+                  mediaType,
+                  mediaUrl,
+                  caption,
+                  mediaFilename,
+                  userId.toString(),
+                ),
           });
           const whatsappMessageId = result.messages?.[0]?.id;
           await storeOutbound(userId, contactId, caption || `[${mediaType}]`, {
             mediaType,
-            mediaUrl,
+            ...(mediaId ? { mediaId, ...(mediaFilename ? { mediaFilename } : {}) } : { mediaUrl }),
             ...(whatsappMessageId ? { whatsappMessageId } : {}),
           });
         }
