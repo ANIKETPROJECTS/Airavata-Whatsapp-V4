@@ -49,16 +49,6 @@ export const sendTenantConversationMessage = (contactId: string, input: { body: 
 export const markTenantConversationRead = (contactId: string) =>
   request(`/api/conversations/${encodeURIComponent(contactId)}/read`, { method: 'POST' });
 
-export async function sendTenantConversationMedia(
-  contactId: string,
-  input: { file: Blob; caption: string },
-) {
-  const body = new FormData();
-  body.append('file', input.file);
-  body.append('caption', input.caption);
-  return request(`/api/conversations/${encodeURIComponent(contactId)}/media`, { method: 'POST', body });
-}
-
 export const listTenantCannedMessages = (options?: RequestInit) =>
   request<{ messages: any[] }>('/api/canned-messages', options);
 export const listTenantTemplates = (options?: RequestInit) =>

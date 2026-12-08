@@ -22,6 +22,7 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { VideoView, useVideoPlayer } from 'expo-video';
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -40,6 +41,7 @@ import {
   listTenantTemplates,
   registerTenantPushDevice,
   sendTenantConversationMessage,
+  sendTenantConversationMedia,
   sendTenantTemplateMessage,
   unregisterTenantPushDevice,
 } from '@workspace/api-client-react';
@@ -53,15 +55,8 @@ type TenantNotification = Awaited<ReturnType<typeof getTenantNotificationSummary
 type CannedMessage = Awaited<ReturnType<typeof listTenantCannedMessages>>['messages'][number];
 type MobileTemplate = Awaited<ReturnType<typeof listTenantTemplates>>['templates'][number];
 type PickedAttachment = { uri: string; name: string; mimeType: string; size?: number };
-const MAX_UPLOAD_SIZE_BYTES = 16 * 1024 * 1024;
-const MAX_IMAGE_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
 const STATUS_TABS: StatusTab[] = ['Sent', 'Open', 'Closed'];
 const QUICK_EMOJIS = ['😀', '😂', '😊', '😍', '🥰', '🙏', '👍', '👏', '🎉', '❤️', '💐', '✨', '🌿', '✅', '🙂', '🤝', '🔥', '💯', '😃', '🤗', '💚', '📍', '📞', '🎁'];
-
-function getOversizeMessage(size: number): string {
-  const maxMb = MAX_UPLOAD_SIZE_BYTES / (1024 * 1024);
-  return `This file is ${(size / (1024 * 1024)).toFixed(1)} MB. The maximum allowed size is ${maxMb} MB.`;
-}
 
 function getTemplateVariableIndices(body: string): number[] {
   return [...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map(match => Number(match[1])))].sort((a, b) => a - b);
@@ -90,9 +85,6 @@ export default function LiveChatScreen() {
   const [templateValues, setTemplateValues] = useState<string[]>([]);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [attachment, setAttachment] = useState<PickedAttachment | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const uploadTaskRef = useRef<FileSystem.UploadTask | null>(null);
-  const uploadCancelledRef = useRef(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   const messageInputRef = useRef<TextInput>(null);
@@ -214,58 +206,11 @@ export default function LiveChatScreen() {
     },
   });
   const mediaMutation = useMutation({
-    mutationFn: async (input: { contactId: string; file: PickedAttachment; caption: string }) => {
-      const fileInfo = await FileSystem.getInfoAsync(input.file.uri);
-      const size = input.file.size ?? (fileInfo.exists ? fileInfo.size : undefined);
-      if (typeof size !== 'number') {
-        throw new Error('Could not determine this file’s size. Please choose it again.');
-      }
-      if (size > MAX_UPLOAD_SIZE_BYTES) throw new Error(getOversizeMessage(size));
-
-      const token = await getAuthToken();
-      if (!token) throw new Error('Your session has expired. Please sign in again.');
-
-      uploadCancelledRef.current = false;
-      setUploadProgress(0);
-      const caption = input.caption.trim();
-      const task = FileSystem.createUploadTask(
-        `https://${API_DOMAIN}/api/conversations/${input.contactId}/media`,
-        input.file.uri,
-        {
-          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-          fieldName: 'file',
-          mimeType: input.file.mimeType,
-          headers: { Authorization: `Bearer ${token}` },
-          ...(caption ? { parameters: { caption } } : {}),
-        },
-        progress => {
-          if (progress.totalBytesExpectedToSend > 0) {
-            setUploadProgress(Math.min(100, (progress.totalBytesSent / progress.totalBytesExpectedToSend) * 100));
-          }
-        },
-      );
-      uploadTaskRef.current = task;
-      try {
-        const result = await task.uploadAsync();
-        if (!result) {
-          throw new Error(uploadCancelledRef.current ? 'Upload cancelled.' : 'Upload did not return a response.');
-        }
-
-        let response: { error?: string } & Record<string, unknown> = {};
-        try {
-          response = JSON.parse(result.body) as typeof response;
-        } catch {
-          // Preserve the HTTP status if the server returned a non-JSON response.
-        }
-        if (result.status < 200 || result.status >= 300) {
-          throw new Error(response.error || `Upload failed (HTTP ${result.status}).`);
-        }
-        return response;
-      } finally {
-        uploadTaskRef.current = null;
-        setUploadProgress(null);
-      }
-    },
+    mutationFn: (input: { contactId: string; file: PickedAttachment; caption: string }) =>
+      sendTenantConversationMedia(input.contactId, {
+        file: new File(input.file.uri),
+        caption: input.caption,
+      }),
     onSuccess: async (_result, input) => {
       setDraft('');
       setAttachment(null);
@@ -312,13 +257,7 @@ export default function LiveChatScreen() {
   };
   const sendAttachment = () => {
     if (!selected || !attachment || !selected.windowOpen || mediaMutation.isPending) return;
-    uploadCancelledRef.current = false;
     mediaMutation.mutate({ contactId: selected.contactId, file: attachment, caption: draft.trim() });
-  };
-  const cancelAttachmentUpload = () => {
-    if (!uploadTaskRef.current) return;
-    uploadCancelledRef.current = true;
-    void uploadTaskRef.current.cancelAsync().catch(() => undefined);
   };
   const selectTemplate = (template: MobileTemplate) => {
     const indices = getTemplateVariableIndices(template.body);
@@ -361,7 +300,7 @@ export default function LiveChatScreen() {
       if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
       const mimeType = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
-      const maxBytes = mimeType.startsWith('image/') ? MAX_IMAGE_UPLOAD_SIZE_BYTES : MAX_UPLOAD_SIZE_BYTES;
+      const maxBytes = mimeType.startsWith('image/') ? 5 * 1024 * 1024 : 16 * 1024 * 1024;
       if (asset.fileSize && asset.fileSize > maxBytes) {
         Alert.alert('File too large', mimeType.startsWith('image/') ? 'WhatsApp images must be 5 MB or smaller.' : 'WhatsApp videos must be 16 MB or smaller.');
         return;
@@ -382,8 +321,8 @@ export default function LiveChatScreen() {
       const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
       if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
-      if (asset.size && asset.size > MAX_UPLOAD_SIZE_BYTES) {
-        Alert.alert('File too large', getOversizeMessage(asset.size));
+      if (asset.size && asset.size > 100 * 1024 * 1024) {
+        Alert.alert('File too large', 'Choose a file smaller than 100 MB.');
         return;
       }
       setAttachment({
@@ -448,25 +387,9 @@ export default function LiveChatScreen() {
                     {attachment.size ? `${(attachment.size / (1024 * 1024)).toFixed(1)} MB` : attachment.mimeType}
                   </Text>
                 </View>
-                {mediaMutation.isPending ? (
-                  uploadProgress !== null ? (
-                    <Pressable testID="cancel-media-upload" accessibilityRole="button" accessibilityLabel="Cancel upload" onPress={cancelAttachmentUpload} style={styles.cancelUploadButton}>
-                      <Text style={{ color: colors.destructive, fontSize: 12, fontWeight: '600' }}>Cancel</Text>
-                    </Pressable>
-                  ) : <ActivityIndicator size="small" color={colors.primary} />
-                ) : (
-                  <Pressable accessibilityLabel="Remove attachment" onPress={() => setAttachment(null)} style={styles.iconButton}>
-                    <Feather name="x" size={18} color={colors.mutedForeground} />
-                  </Pressable>
-                )}
-              </View>
-            ) : null}
-            {uploadProgress !== null ? (
-              <View style={styles.uploadProgressBlock}>
-                <Text style={[styles.smallText, { color: colors.mutedForeground }]}>Uploading {Math.round(uploadProgress)}%</Text>
-                <View style={styles.uploadProgressTrack}>
-                  <View style={[styles.uploadProgressFill, { width: `${uploadProgress}%`, backgroundColor: colors.primary }]} />
-                </View>
+                <Pressable accessibilityLabel="Remove attachment" onPress={() => setAttachment(null)} style={styles.iconButton}>
+                  <Feather name="x" size={18} color={colors.mutedForeground} />
+                </Pressable>
               </View>
             ) : null}
             <View style={styles.composerActions}>
@@ -507,7 +430,7 @@ export default function LiveChatScreen() {
               </Pressable>
             </View>
             {sendMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{sendMutation.error.message}</Text> : null}
-            {mediaMutation.isError && !uploadCancelledRef.current ? <Text style={[styles.sendError, { color: colors.destructive }]}>{mediaMutation.error.message}</Text> : null}
+            {mediaMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{mediaMutation.error.message}</Text> : null}
           </View>
           <Modal visible={emojiOpen} transparent animationType="fade" onRequestClose={() => setEmojiOpen(false)}>
             <Pressable style={styles.modalScrim} onPress={() => setEmojiOpen(false)}>
@@ -1099,10 +1022,6 @@ const styles = StyleSheet.create({
   attachmentPreview: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 9, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, marginBottom: 8 },
   attachmentDetails: { flex: 1 },
   attachmentName: { fontSize: 13, fontWeight: '600' },
-  cancelUploadButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 8 },
-  uploadProgressBlock: { gap: 5, marginBottom: 8 },
-  uploadProgressTrack: { height: 4, overflow: 'hidden', borderRadius: 2, backgroundColor: '#d1d5db' },
-  uploadProgressFill: { height: '100%', borderRadius: 2 },
   modalScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
   bottomSheet: { maxHeight: '82%', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderWidth: 1, paddingBottom: 24, paddingHorizontal: 16, paddingTop: 8 },
   templateSheet: { minHeight: '64%' },
