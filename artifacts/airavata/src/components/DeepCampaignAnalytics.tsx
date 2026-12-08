@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
+import { Download, Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { api } from '@/lib/api';
 
@@ -67,6 +67,28 @@ export default function DeepCampaignAnalytics() {
     navigate(`/create-campaign?contactIds=${encodeURIComponent(picked.join(','))}`);
   };
 
+  const downloadReplyNumbers = () => {
+    if (!selectedCampaign || responders.length === 0) return;
+
+    const csv = `\uFEFFPhone Number\r\n${responders
+      .map((responder) => `"${responder.phone.replaceAll('"', '""')}"`)
+      .join('\r\n')}\r\n`;
+    const file = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    const safeCampaignName = selectedCampaign.name
+      .normalize('NFKD')
+      .replace(/[^\w.-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80) || 'campaign';
+    link.href = url;
+    link.download = `${safeCampaignName}-reply-numbers-${range}d-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -131,9 +153,20 @@ export default function DeepCampaignAnalytics() {
               <h3 className="font-semibold text-gray-900"><MessageCircle className="mr-2 inline h-4 w-4" />Responders: {selectedCampaign.name}</h3>
               <p className="mt-1 text-sm text-gray-600"><Users className="mr-1 inline h-4 w-4" />{responders.length} unique contacts replied within 24 hours.</p>
             </div>
-            <button type="button" onClick={openRetarget} disabled={!picked.length} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-              Create campaign for {picked.length} selected
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadReplyNumbers}
+                disabled={!responders.length}
+                className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" />
+                Download reply numbers
+              </button>
+              <button type="button" onClick={openRetarget} disabled={!picked.length} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                Create campaign for {picked.length} selected
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[600px] text-left text-sm">
