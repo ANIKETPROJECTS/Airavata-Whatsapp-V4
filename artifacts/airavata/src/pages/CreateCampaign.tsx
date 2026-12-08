@@ -4,7 +4,7 @@
  */
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery, useMutation, useInfiniteQuery } from '@tanstack/react-query';
 import {
   ChevronDown, Upload, Loader2, AlertTriangle, Search, X, UserPlus, Video,
 } from 'lucide-react';
@@ -316,13 +316,11 @@ function ConfigRow({
 
 function NumbersSection({
   value, onChange, countryCode,
-  contacts = [],
   placeholder = 'Enter numbers separated by comma...',
 }: {
   value: string;
   onChange: (v: string) => void;
   countryCode: string;
-  contacts?: Contact[];
   placeholder?: string;
 }) {
   const { valid, invalid, duplicates } = useMemo(
@@ -333,6 +331,28 @@ function NumbersSection({
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
+  const contactsQuery = useInfiniteQuery({
+    queryKey: ['campaign-contact-picker', search],
+    queryFn: ({ pageParam }) => api.get<{
+      contacts: Contact[];
+      total: number;
+      page: number;
+      pages: number;
+    }>(`/contacts?limit=50&page=${pageParam}&search=${encodeURIComponent(search)}`),
+    initialPageParam: 1,
+    getNextPageParam: lastPage =>
+      lastPage.page < lastPage.pages ? lastPage.page + 1 : undefined,
+    enabled: open,
+    staleTime: 30_000,
+  });
+  const pickerContacts = useMemo(
+    () => contactsQuery.data?.pages.flatMap(page => page.contacts) ?? [],
+    [contactsQuery.data],
+  );
+  const selectedPhones = useMemo(
+    () => new Set(value.split(/[\n,;]+/).map(phone => phone.trim()).filter(Boolean)),
+    [value],
+  );
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -343,32 +363,23 @@ function NumbersSection({
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase();
-    return contacts.filter(c =>
-      c.name.toLowerCase().includes(q) || c.phone.includes(q),
-    ).slice(0, 50);
-  }, [contacts, search]);
-
   function addContact(phone: string) {
     const existing = value.trim();
     const nums = existing
-      ? existing.split(',').map(s => s.trim()).filter(Boolean)
+      ? existing.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean)
       : [];
     if (!nums.includes(phone)) {
       onChange([...nums, phone].join(', '));
     }
-    setSearch('');
   }
 
   function addAll() {
     const existing = value.trim()
-      ? value.split(',').map(s => s.trim()).filter(Boolean)
+      ? value.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean)
       : [];
     const existingSet = new Set(existing);
-    const toAdd = filtered.map(c => c.phone).filter(p => !existingSet.has(p));
+    const toAdd = pickerContacts.map(c => c.phone).filter(p => !existingSet.has(p));
     if (toAdd.length) onChange([...existing, ...toAdd].join(', '));
-    setOpen(false);
   }
 
   return (
@@ -377,8 +388,7 @@ function NumbersSection({
         <p className="text-sm font-semibold text-gray-700">Numbers</p>
 
         {/* Contact picker trigger */}
-        {contacts.length > 0 && (
-          <div className="relative" ref={pickerRef}>
+        <div className="relative" ref={pickerRef}>
             <button
               type="button"
               onClick={() => { setOpen(o => !o); setSearch(''); }}
@@ -412,10 +422,12 @@ function NumbersSection({
 
                 {/* List */}
                 <div className="overflow-y-auto max-h-52">
-                  {filtered.length === 0 ? (
+                  {contactsQuery.isLoading ? (
+                    <p className="text-xs text-gray-400 text-center py-4">Loading contacts…</p>
+                  ) : pickerContacts.length === 0 ? (
                     <p className="text-xs text-gray-400 text-center py-4">No contacts found</p>
                   ) : (
-                    filtered.map(c => (
+                    pickerContacts.map(c => (
                       <button
                         key={c.id}
                         type="button"
@@ -426,28 +438,42 @@ function NumbersSection({
                           <p className="text-xs font-medium text-gray-800">{c.name}</p>
                           <p className="text-xs text-gray-400 font-mono">{c.phone}</p>
                         </div>
-                        <span className="text-[10px] text-primary font-medium shrink-0 ml-2">+ Add</span>
+                        <span className={`text-[10px] font-medium shrink-0 ml-2 ${selectedPhones.has(c.phone) ? 'text-gray-400' : 'text-primary'}`}>
+                          {selectedPhones.has(c.phone) ? 'Added' : '+ Add'}
+                        </span>
                       </button>
                     ))
                   )}
                 </div>
 
-                {/* Add all visible */}
-                {filtered.length > 1 && (
+                {contactsQuery.hasNextPage ? (
+                  <div className="border-t p-2">
+                    <button
+                      type="button"
+                      onClick={() => void contactsQuery.fetchNextPage()}
+                      disabled={contactsQuery.isFetchingNextPage}
+                      className="w-full text-xs font-semibold text-gray-700 hover:bg-gray-50 py-1.5 rounded-lg disabled:opacity-60"
+                    >
+                      {contactsQuery.isFetchingNextPage ? 'Loading…' : 'Load next 50 contacts'}
+                    </button>
+                  </div>
+                ) : null}
+
+                {/* Add all loaded contacts */}
+                {pickerContacts.length > 0 && (
                   <div className="border-t p-2">
                     <button
                       type="button"
                       onClick={addAll}
                       className="w-full text-xs font-semibold text-primary hover:bg-primary/5 py-1.5 rounded-lg transition-colors"
                     >
-                      Add all {filtered.length} shown
+                      Add all {pickerContacts.filter(c => !selectedPhones.has(c.phone)).length} new contacts
                     </button>
                   </div>
                 )}
               </div>
             )}
-          </div>
-        )}
+        </div>
       </div>
 
       <div className="flex gap-4 items-start">
@@ -1417,7 +1443,7 @@ export default function CreateCampaign() {
             </select>
           </div>
         )}
-        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} contacts={contacts} />
+        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
           validCount={parsed.valid.length}
           onSchedule={() => handleSchedule({ phoneNumbers: parsed.valid })}
@@ -1446,9 +1472,9 @@ export default function CreateCampaign() {
         <VariableValuesSection />
          <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
            <div>
-             <p className="text-sm font-semibold text-blue-900">Need to reach more than 50 contacts?</p>
+             <p className="text-sm font-semibold text-blue-900">Adding more than 50 contacts?</p>
              <p className="text-xs text-blue-700 mt-1">
-               Upload one or more CSV batches. Each file will run as a separate campaign.
+               Select contacts and load the next 50 to keep adding, or upload CSV batches. Each CSV file runs as a separate campaign.
              </p>
            </div>
            <button
@@ -1459,7 +1485,7 @@ export default function CreateCampaign() {
              Upload CSV batches
            </button>
          </div>
-        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} contacts={contacts} />
+        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
           validCount={parsed.valid.length}
           onSchedule={() => handleSchedule({ phoneNumbers: parsed.valid })}
@@ -1591,7 +1617,7 @@ export default function CreateCampaign() {
           }
         />
         <VariableValuesSection />
-        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} contacts={contacts} />
+        <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
           validCount={groupId ? (groups.find(g => g.id === groupId)?.memberCount ?? parsed.valid.length) : parsed.valid.length}
           onSchedule={() => handleSchedule({ groupIds: [groupId] })}
@@ -1640,7 +1666,6 @@ export default function CreateCampaign() {
           value={numbers}
           onChange={setNumbers}
           countryCode={countryCode}
-          contacts={contacts}
           placeholder="Enter numbers separated by comma or select a tag above to filter contacts"
         />
         <ActionButtons
