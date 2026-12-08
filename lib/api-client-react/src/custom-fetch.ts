@@ -28,12 +28,6 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
 let _apiErrorLogger: ApiErrorLogger | null = null;
-let _fetchImplementation: typeof fetch | null = null;
-
-/** Override the transport for runtimes with streaming file-upload support. */
-export function setFetchImplementation(fetchImplementation: typeof fetch | null): void {
-  _fetchImplementation = fetchImplementation;
-}
 
 /**
  * Set a base URL that is prepended to every relative request URL
@@ -384,7 +378,7 @@ export async function customFetch<T = unknown>(
 
   let response: Response;
   try {
-    response = await (_fetchImplementation ?? fetch)(input, { ...init, method, headers });
+    response = await fetch(input, { ...init, method, headers });
   } catch (cause) {
     _apiErrorLogger?.({
       method,

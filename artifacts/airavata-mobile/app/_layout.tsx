@@ -14,8 +14,7 @@ import {
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Notifications from 'expo-notifications';
-import { fetch as expoFetch } from 'expo/fetch';
-import { setAuthTokenGetter, setBaseUrl, setFetchImplementation } from '@workspace/api-client-react';
+import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import { getAuthToken } from '@/lib/tokenStorage';
 import { API_BASE_URL } from '@/lib/apiConfig';
 
@@ -30,7 +29,6 @@ Notifications.setNotificationHandler({
 
 setBaseUrl(API_BASE_URL);
 setAuthTokenGetter(getAuthToken);
-setFetchImplementation(expoFetch as typeof fetch);
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
