@@ -13,6 +13,7 @@ import { FlowModel } from "../models/Flow";
 import { MessageModel } from "../models/Message";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
+import { CampaignEnrollmentJobModel } from "../models/CampaignEnrollmentJob";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import { resolveAudience } from "../lib/audienceResolver";
@@ -37,6 +38,7 @@ import {
 } from "../lib/templateComponents";
 
 const router = Router();
+const CAMPAIGN_ENROLLMENT_BATCH_THRESHOLD = 250;
 const TRIGGER_EVENTS = new Set(["inbound_message", "contact_created", "tag_added"]);
 const campaignMediaUpload = multer({
   storage: multer.memoryStorage(),
@@ -1245,6 +1247,8 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
     // Create campaign record
     const isScheduled = !!scheduledAt && new Date(scheduledAt) > new Date();
     const deferred = isScheduled || type === "DRIP" || type === "TRIGGER" || isFlowCampaign;
+    const useBatchedEnrollment =
+      recipients.length > CAMPAIGN_ENROLLMENT_BATCH_THRESHOLD;
     const campaign = await CampaignModel.create(
       [
         {
@@ -1262,7 +1266,11 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
           variableValues,
           headerValues,
           scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
-          status: deferred ? "SCHEDULED" : "SENDING",
+          status: useBatchedEnrollment
+            ? "PREPARING"
+            : deferred
+              ? "SCHEDULED"
+              : "SENDING",
           ...(steps.length ? { steps } : {}),
           ...(normalizedTrigger ? { trigger: normalizedTrigger } : {}),
           stats: {
@@ -1279,19 +1287,34 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
     );
 
     const camp = campaign[0]!;
-    await CampaignRecipientModel.insertMany(
-      recipients.map((contact) => ({
-        userId,
-        campaignId: camp._id,
-        contactId: contact._id,
-        status: "QUEUED",
-        currentStepId: "initial",
-        ...(type === "TRIGGER"
-          ? {}
-          : { nextActionAt: scheduledAt ? new Date(scheduledAt) : new Date() }),
-      })),
-      { ordered: false, session },
-    );
+    if (useBatchedEnrollment) {
+      await CampaignEnrollmentJobModel.create(
+        [
+          {
+            userId,
+            campaignId: camp._id,
+            contactIds: recipients.map((contact) => contact._id),
+            processedCount: 0,
+            status: "QUEUED",
+          },
+        ],
+        { session },
+      );
+    } else {
+      await CampaignRecipientModel.insertMany(
+        recipients.map((contact) => ({
+          userId,
+          campaignId: camp._id,
+          contactId: contact._id,
+          status: "QUEUED",
+          currentStepId: "initial",
+          ...(type === "TRIGGER"
+            ? {}
+            : { nextActionAt: scheduledAt ? new Date(scheduledAt) : new Date() }),
+        })),
+        { ordered: false, session },
+      );
+    }
 
     await session.commitTransaction();
     session.endSession();
@@ -1300,7 +1323,7 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
     }
 
     // Respond immediately so the UI isn't blocked
-    res.status(201).json({
+    res.status(useBatchedEnrollment ? 202 : 201).json({
       campaign: {
         id: String(camp._id),
         name: camp.name,

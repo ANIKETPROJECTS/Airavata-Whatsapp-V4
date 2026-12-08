@@ -28,7 +28,7 @@ const campaignSchema = new Schema(
     steps: { type: [Schema.Types.Mixed], default: undefined },
     status: {
       type: String,
-      enum: ["DRAFT", "SCHEDULED", "SENDING", "COMPLETED", "FAILED"],
+      enum: ["DRAFT", "PREPARING", "SCHEDULED", "SENDING", "COMPLETED", "FAILED"],
       default: "DRAFT",
     },
     stats: {

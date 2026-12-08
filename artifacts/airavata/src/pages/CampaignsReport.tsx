@@ -168,6 +168,7 @@ export default function CampaignsReport() {
   const statusColor = (status: string) => {
     switch (status.toUpperCase()) {
       case 'COMPLETED': return 'bg-green-100 text-green-700';
+      case 'PREPARING': return 'bg-amber-100 text-amber-700';
       case 'SENDING': return 'bg-blue-100 text-blue-700';
       case 'SCHEDULED': return 'bg-yellow-100 text-yellow-700';
       case 'FAILED': return 'bg-red-100 text-red-700';
@@ -184,6 +185,13 @@ export default function CampaignsReport() {
     const normalized = campaign.status.toUpperCase();
     const sent = campaign.stats.sent ?? 0;
     const failed = campaign.stats.failed ?? 0;
+
+    if (normalized === 'PREPARING') {
+      return {
+        label: 'Preparing recipients',
+        className: statusColor(campaign.status),
+      };
+    }
 
     // COMPLETED means the send loop finished, not that every recipient
     // succeeded. Make a partial failure visible instead of hiding it.

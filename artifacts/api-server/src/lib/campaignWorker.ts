@@ -1,6 +1,7 @@
 import { CampaignModel } from "../models/Campaign";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
+import { CampaignEnrollmentJobModel } from "../models/CampaignEnrollmentJob";
 import { NotificationModel } from "../models/Notification";
 import { UserModel } from "../models/User";
 import mongoose from "mongoose";
@@ -12,6 +13,8 @@ import { checkMessagingLimitBeforeSend } from "./messagingLimit";
 let running = false;
 export const CAMPAIGN_SEND_PACING_MS = 350;
 const ACTIVE_RECIPIENT_STALE_MS = 30 * 60_000;
+const ENROLLMENT_BATCH_SIZE = 250;
+const ENROLLMENT_LEASE_MS = 2 * 60_000;
 
 function sleep(milliseconds: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -163,10 +166,121 @@ async function finishRecipientFromExistingSend(recipient: {
 }
 
 /**
+ * Large campaigns persist a durable enrollment job first, then materialize
+ * recipient rows in bounded, restart-safe batches before sending can begin.
+ */
+async function processCampaignEnrollmentBatchForTenant(userId: mongoose.Types.ObjectId) {
+  const now = new Date();
+  const job = await CampaignEnrollmentJobModel.findOneAndUpdate(
+    {
+      userId,
+      $or: [
+        { status: "QUEUED" },
+        { status: "PROCESSING", leaseExpiresAt: { $lte: now } },
+      ],
+    },
+    {
+      $set: {
+        status: "PROCESSING",
+        leaseExpiresAt: new Date(now.getTime() + ENROLLMENT_LEASE_MS),
+      },
+    },
+    { returnDocument: "after", sort: { createdAt: 1 } },
+  ).lean();
+  if (!job) return;
+
+  const contactIds = job.contactIds.slice(
+    job.processedCount,
+    job.processedCount + ENROLLMENT_BATCH_SIZE,
+  );
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  try {
+    const campaign = await CampaignModel.findOne({
+      _id: job.campaignId,
+      userId,
+      status: "PREPARING",
+    }).session(session).lean();
+    if (!campaign) {
+      await CampaignEnrollmentJobModel.updateOne(
+        { _id: job._id, userId },
+        { $set: { status: "COMPLETED", leaseExpiresAt: null } },
+        { session },
+      );
+      await session.commitTransaction();
+      return;
+    }
+
+    const nextProcessedCount = job.processedCount + contactIds.length;
+    if (contactIds.length) {
+      const scheduledAt = campaign.scheduledAt;
+      await CampaignRecipientModel.bulkWrite(
+        contactIds.map((contactId) => ({
+          updateOne: {
+            filter: { userId, campaignId: campaign._id, contactId },
+            update: {
+              $setOnInsert: {
+                userId,
+                campaignId: campaign._id,
+                contactId,
+                status: "QUEUED",
+                currentStepId: "initial",
+                ...(campaign.type === "TRIGGER"
+                  ? {}
+                  : { nextActionAt: scheduledAt ?? new Date() }),
+              },
+            },
+            upsert: true,
+          },
+        })),
+        { ordered: false, session },
+      );
+    }
+
+    const isComplete = nextProcessedCount >= job.contactIds.length;
+    await CampaignEnrollmentJobModel.updateOne(
+      { _id: job._id, userId, processedCount: job.processedCount },
+      {
+        $set: {
+          processedCount: nextProcessedCount,
+          status: isComplete ? "COMPLETED" : "QUEUED",
+          leaseExpiresAt: null,
+        },
+      },
+      { session },
+    );
+
+    if (isComplete) {
+      const isDeferred =
+        (campaign.scheduledAt && campaign.scheduledAt > new Date()) ||
+        campaign.type === "DRIP" ||
+        campaign.type === "TRIGGER" ||
+        campaign.type === "FLOW";
+      await CampaignModel.updateOne(
+        { _id: campaign._id, userId, status: "PREPARING" },
+        { $set: { status: isDeferred ? "SCHEDULED" : "SENDING" } },
+        { session },
+      );
+    }
+
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction().catch(() => {});
+    logger.error(
+      { err: error, userId: String(userId), campaignId: String(job.campaignId) },
+      "Campaign recipient batch enrollment failed",
+    );
+  } finally {
+    session.endSession();
+  }
+}
+
+/**
  * Claims one due recipient at a time. The atomic claim prevents multiple API
  * instances from processing the same contact concurrently.
  */
 async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.ObjectId) {
+    await processCampaignEnrollmentBatchForTenant(userId);
     await recoverStaleActiveRecipientsForTenant(userId);
     await completeCampaignsWithNoOpenRecipients(userId);
     let lastSendStartedAt: number | undefined;
