@@ -425,6 +425,23 @@ function NumbersSection({
     setSelectedResponderIds([]);
   }
 
+  const activeResponderIds = (respondersQuery.data?.responders ?? [])
+    .filter((responder) => responder.status === 'active')
+    .map((responder) => responder.contactId);
+  const allActiveRespondersSelected =
+    activeResponderIds.length > 0 &&
+    activeResponderIds.every((id) => selectedResponderIds.includes(id));
+
+  function toggleAllActiveResponders() {
+    setSelectedResponderIds((current) => {
+      if (allActiveRespondersSelected) {
+        const activeIds = new Set(activeResponderIds);
+        return current.filter((id) => !activeIds.has(id));
+      }
+      return [...new Set([...current, ...activeResponderIds])];
+    });
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -432,7 +449,7 @@ function NumbersSection({
 
         {/* Contact picker trigger */}
         <div className="flex flex-wrap items-center gap-2">
-        <div className="relative" ref={pickerRef}>
+        <div className="relative order-3" ref={pickerRef}>
             <button
               type="button"
               onClick={() => { setOpen(o => !o); setSearch(''); }}
@@ -526,14 +543,14 @@ function NumbersSection({
             setVisibleResponderCount(50);
           }}
           aria-label="Select a campaign"
-          className="max-w-56 border rounded-lg px-2 py-1.5 text-xs bg-white text-gray-700"
+          className="order-1 max-w-56 border rounded-lg px-2 py-1.5 text-xs bg-white text-gray-700"
         >
           <option value="">Select campaign</option>
           {(campaignsQuery.data?.campaigns ?? []).map((campaign) => (
             <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
           ))}
         </select>
-        <div className="relative">
+        <div className="relative order-2">
           <button
             type="button"
             onClick={() => setResponderPickerOpen((open) => !open)}
@@ -554,6 +571,15 @@ function NumbersSection({
                   className="w-full text-xs border rounded-lg px-2 py-1.5"
                 />
               </div>
+              <label className="flex items-center gap-2 border-b px-3 py-2 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  checked={allActiveRespondersSelected}
+                  disabled={!activeResponderIds.length}
+                  onChange={toggleAllActiveResponders}
+                />
+                Select all {activeResponderIds.length} active replies
+              </label>
               <div className="max-h-52 overflow-y-auto">
                 {filteredResponders.slice(0, visibleResponderCount).map((responder) => (
                   <label key={responder.contactId} className="flex items-center gap-2 px-3 py-2 text-xs hover:bg-gray-50">
