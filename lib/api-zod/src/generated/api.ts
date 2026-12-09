@@ -62,6 +62,31 @@ export const GetAuthenticatedTenantUserResponse = zod.object({
 /**
  * @summary List conversations for the authenticated tenant
  */
+export const listTenantConversationsQueryLimitDefault = 50;
+export const listTenantConversationsQueryLimitMax = 100;
+
+
+
+export const ListTenantConversationsQueryParams = zod.object({
+  "limit": zod.coerce.number().min(1).max(listTenantConversationsQueryLimitMax).default(listTenantConversationsQueryLimitDefault),
+  "tab": zod.enum(['SENT', 'OPEN', 'CLOSED']).optional(),
+  "search": zod.coerce.string().optional(),
+  "from": zod.date().optional(),
+  "to": zod.date().optional(),
+  "beforeAt": zod.date().optional(),
+  "beforeId": zod.coerce.string().optional()
+})
+
+export const listTenantConversationsResponseTotalMin = 0;
+
+export const listTenantConversationsResponseTabCountsSentMin = 0;
+
+export const listTenantConversationsResponseTabCountsOpenMin = 0;
+
+export const listTenantConversationsResponseTabCountsClosedMin = 0;
+
+
+
 export const ListTenantConversationsResponse = zod.object({
   "conversations": zod.array(zod.object({
   "id": zod.string(),
@@ -74,7 +99,17 @@ export const ListTenantConversationsResponse = zod.object({
   "status": zod.enum(['Sent', 'Open', 'Closed']),
   "windowOpen": zod.boolean(),
   "tabState": zod.enum(['SENT', 'OPEN', 'CLOSED'])
-}))
+})),
+  "total": zod.number().min(listTenantConversationsResponseTotalMin),
+  "tabCounts": zod.object({
+  "Sent": zod.number().min(listTenantConversationsResponseTabCountsSentMin),
+  "Open": zod.number().min(listTenantConversationsResponseTabCountsOpenMin),
+  "Closed": zod.number().min(listTenantConversationsResponseTabCountsClosedMin)
+}),
+  "nextCursor": zod.union([zod.object({
+  "beforeAt": zod.coerce.date(),
+  "beforeId": zod.string()
+}),zod.null()])
 })
 
 
@@ -218,7 +253,11 @@ export const ListTenantConversationMessagesResponse = zod.object({
   "deliveredAt": zod.coerce.date().nullish(),
   "readAt": zod.coerce.date().nullish(),
   "createdAt": zod.coerce.date()
-}))
+})),
+  "nextCursor": zod.union([zod.object({
+  "beforeAt": zod.coerce.date(),
+  "beforeId": zod.string()
+}),zod.null()])
 })
 
 

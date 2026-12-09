@@ -5,8 +5,14 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ConversationCursor } from './conversationCursor';
+import type { ConversationListResponseTabCounts } from './conversationListResponseTabCounts';
 import type { TenantConversation } from './tenantConversation';
 
 export interface ConversationListResponse {
   conversations: TenantConversation[];
+  /** @minimum 0 */
+  total: number;
+  tabCounts: ConversationListResponseTabCounts;
+  nextCursor: ConversationCursor | null;
 }

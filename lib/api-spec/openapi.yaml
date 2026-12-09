@@ -68,6 +68,28 @@ paths:
       summary: List conversations for the authenticated tenant
       security:
         - bearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: tab
+          schema: { type: string, enum: [SENT, OPEN, CLOSED] }
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+        - in: query
+          name: beforeAt
+          schema: { type: string, format: date-time }
+        - in: query
+          name: beforeId
+          schema: { type: string }
       responses:
         "200":
           description: Tenant-scoped conversations and current Live Chat states
@@ -1122,12 +1144,32 @@ components:
             type: string
     ConversationListResponse:
       type: object
-      required: [conversations]
+      required: [conversations, total, tabCounts, nextCursor]
       properties:
         conversations:
           type: array
           items:
             $ref: "#/components/schemas/TenantConversation"
+        total:
+          type: integer
+          minimum: 0
+        tabCounts:
+          type: object
+          required: [Sent, Open, Closed]
+          properties:
+            Sent: { type: integer, minimum: 0 }
+            Open: { type: integer, minimum: 0 }
+            Closed: { type: integer, minimum: 0 }
+        nextCursor:
+          oneOf:
+            - $ref: "#/components/schemas/ConversationCursor"
+            - type: "null"
+    ConversationCursor:
+      type: object
+      required: [beforeAt, beforeId]
+      properties:
+        beforeAt: { type: string, format: date-time }
+        beforeId: { type: string }
     TenantNotificationSummary:
       type: object
       required: [unreadCount, notifications]
@@ -1246,12 +1288,16 @@ components:
           type: integer
     MessageListResponse:
       type: object
-      required: [messages]
+      required: [messages, nextCursor]
       properties:
         messages:
           type: array
           items:
             $ref: "#/components/schemas/ConversationMessage"
+        nextCursor:
+          oneOf:
+            - $ref: "#/components/schemas/ConversationCursor"
+            - type: "null"
     ConversationMessage:
       type: object
       required: [id, direction, body, status, createdAt]

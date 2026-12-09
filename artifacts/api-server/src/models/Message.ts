@@ -39,6 +39,7 @@ const messageSchema = new Schema(
 // Only externally ingested messages set this field. Its sparse unique index
 // makes concurrent AutoGamma retries atomic without changing legacy messages.
 messageSchema.index({ externalMessageId: 1 }, { unique: true, sparse: true });
+messageSchema.index({ userId: 1, contactId: 1, createdAt: -1 });
 
 export type Message = InferSchemaType<typeof messageSchema>;
 

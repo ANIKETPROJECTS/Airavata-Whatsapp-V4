@@ -36,6 +36,7 @@ import type {
   FacebookWebhookSubscriptionStatus,
   HealthStatus,
   ListPublicWhatsAppTemplatesParams,
+  ListTenantConversationsParams,
   ListWhatsAppCatalogProductsParams,
   MarkAllNotificationsResult,
   MessageListResponse,
@@ -246,20 +247,27 @@ export function useGetAuthenticatedTenantUser<TData = Awaited<ReturnType<typeof 
 
 
 
-export const getListTenantConversationsUrl = () => {
+export const getListTenantConversationsUrl = (params?: ListTenantConversationsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/conversations`
+  return stringifiedParams.length > 0 ? `/api/conversations?${stringifiedParams}` : `/api/conversations`
 }
 
 /**
  * @summary List conversations for the authenticated tenant
  */
-export const listTenantConversations = async ( options?: RequestInit): Promise<ConversationListResponse> => {
+export const listTenantConversations = async (params?: ListTenantConversationsParams, options?: RequestInit): Promise<ConversationListResponse> => {
 
-  return customFetch<ConversationListResponse>(getListTenantConversationsUrl(),
+  return customFetch<ConversationListResponse>(getListTenantConversationsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -272,23 +280,23 @@ export const listTenantConversations = async ( options?: RequestInit): Promise<C
 
 
 
-export const getListTenantConversationsQueryKey = () => {
+export const getListTenantConversationsQueryKey = (params?: ListTenantConversationsParams,) => {
     return [
-    `/api/conversations`
+    `/api/conversations`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListTenantConversationsQueryOptions = <TData = Awaited<ReturnType<typeof listTenantConversations>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListTenantConversationsQueryOptions = <TData = Awaited<ReturnType<typeof listTenantConversations>>, TError = ErrorType<void>>(params?: ListTenantConversationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListTenantConversationsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListTenantConversationsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTenantConversations>>> = ({ signal }) => listTenantConversations({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listTenantConversations>>> = ({ signal }) => listTenantConversations(params, { signal, ...requestOptions });
 
 
 
@@ -306,11 +314,11 @@ export type ListTenantConversationsQueryError = ErrorType<void>
  */
 
 export function useListTenantConversations<TData = Awaited<ReturnType<typeof listTenantConversations>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListTenantConversationsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listTenantConversations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListTenantConversationsQueryOptions(options)
+  const queryOptions = getListTenantConversationsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

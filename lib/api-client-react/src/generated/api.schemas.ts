@@ -40,6 +40,15 @@ export interface AuthMeResponse {
   user: AuthUser;
 }
 
+export type ConversationListResponseTabCounts = {
+  /** @minimum 0 */
+  Sent: number;
+  /** @minimum 0 */
+  Open: number;
+  /** @minimum 0 */
+  Closed: number;
+};
+
 export type TenantConversationStatus = typeof TenantConversationStatus[keyof typeof TenantConversationStatus];
 
 
@@ -72,8 +81,17 @@ export interface TenantConversation {
   tabState: TenantConversationTabState;
 }
 
+export interface ConversationCursor {
+  beforeAt: string;
+  beforeId: string;
+}
+
 export interface ConversationListResponse {
   conversations: TenantConversation[];
+  /** @minimum 0 */
+  total: number;
+  tabCounts: ConversationListResponseTabCounts;
+  nextCursor: ConversationCursor | null;
 }
 
 export interface TenantNotification {
@@ -193,6 +211,7 @@ export interface ConversationMessage {
 
 export interface MessageListResponse {
   messages: ConversationMessage[];
+  nextCursor: ConversationCursor | null;
 }
 
 export interface SendConversationMessageInput {
@@ -1042,6 +1061,29 @@ export interface WhatsAppCatalogProductResponse {
 export interface WhatsAppCatalogProductDeleteResponse {
   ok: boolean;
 }
+
+export type ListTenantConversationsParams = {
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+tab?: ListTenantConversationsTab;
+search?: string;
+from?: string;
+to?: string;
+beforeAt?: string;
+beforeId?: string;
+};
+
+export type ListTenantConversationsTab = typeof ListTenantConversationsTab[keyof typeof ListTenantConversationsTab];
+
+
+export const ListTenantConversationsTab = {
+  SENT: 'SENT',
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+} as const;
 
 export type ListWhatsAppCatalogProductsParams = {
 /**
