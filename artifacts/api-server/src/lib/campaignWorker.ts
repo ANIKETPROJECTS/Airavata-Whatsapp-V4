@@ -419,6 +419,17 @@ async function processCampaignEnrollmentBatchForTenant(userId: mongoose.Types.Ob
     }
 
     await session.commitTransaction();
+    if (isComplete) {
+      logger.info(
+        {
+          userId: String(userId),
+          campaignId: String(job.campaignId),
+          enrolledRecipients: nextProcessedCount,
+          plannedRecipients: job.contactIds.length,
+        },
+        "Campaign recipient enrollment completed",
+      );
+    }
   } catch (error) {
     await session.abortTransaction().catch(() => {});
     logger.error(
@@ -439,11 +450,20 @@ async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.Obje
     await processCampaignEnrollmentBatchForTenant(userId);
     await recoverStaleActiveRecipientsForTenant(userId);
     await completeCampaignsWithNoOpenRecipients(userId);
+    const sendableCampaigns = await CampaignModel.find({
+      userId,
+      status: { $in: ["SENDING", "SCHEDULED"] },
+    }).select("_id").lean();
+    const sendableCampaignIds = sendableCampaigns.map(
+      (campaign) => campaign._id as mongoose.Types.ObjectId,
+    );
+    if (sendableCampaignIds.length === 0) return;
     let lastSendStartedAt: number | undefined;
     for (;;) {
       const recipient = await CampaignRecipientModel.findOneAndUpdate(
         {
           userId,
+          campaignId: { $in: sendableCampaignIds },
           status: "QUEUED",
           nextActionAt: { $lte: new Date() },
         },
