@@ -689,7 +689,7 @@ export default function CampaignsReport() {
                         ['Template name', selectedCampaign.templateName ?? '—'],
                         ['Campaign ID', selectedCampaign.id],
                         ['Date & time', new Date(selectedCampaign.createdAt).toLocaleString()],
-                        ['Total messages', fmt(campaignDetailData?.apiRequest?.phoneNumbers.length ?? selectedCampaign.stats.totalRecipients)],
+                        ['Total messages', fmt(campaignDetailData?.campaign.stats.totalRecipients ?? selectedCampaign.stats.totalRecipients)],
                         ['Sent', fmt(selectedCampaign.stats.sent)],
                         ['Failed', fmt(selectedCampaign.stats.failed)],
                         [
@@ -748,7 +748,10 @@ export default function CampaignsReport() {
                         </div>
                       </div>
                       <div>
-                        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Phone numbers</p>
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Phone numbers</p>
+                          <p className="text-[10px] text-gray-400">Showing up to 5,000 records</p>
+                        </div>
                         <div className="max-h-32 overflow-y-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700">
                           {campaignDetailData?.apiRequest?.phoneNumbers.length
                             ? campaignDetailData.apiRequest.phoneNumbers.map(phone => <div key={phone}>{phone}</div>)
