@@ -4,6 +4,7 @@ import { connectToDatabase } from "./lib/mongodb";
 import { CreditSettingModel } from "./models/CreditSetting";
 import { UserModel } from "./models/User";
 import { startCampaignWorker } from "./lib/campaignWorker";
+import { startChatbotIdleWorker } from "./lib/chatbotIdleWorker";
 import { migrateAllExistingUsers } from "./lib/tenantMigration";
 import { runWhatsAppOnboardingSweep } from "./routes/integration";
 import {
@@ -83,6 +84,7 @@ connectToDatabase()
 
       logger.info({ port }, "Server listening");
       startCampaignWorker();
+      startChatbotIdleWorker();
       let onboardingSweepRunning = false;
       const runOnboardingSweep = async () => {
         if (onboardingSweepRunning) return;

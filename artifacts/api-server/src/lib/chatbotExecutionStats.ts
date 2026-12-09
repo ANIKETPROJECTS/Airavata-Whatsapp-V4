@@ -1,7 +1,74 @@
 import mongoose from "mongoose";
+import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
+import { ContactModel } from "../models/Contact";
 
 export const CHATBOT_EXECUTION_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+
+export async function completeIdleChatbotExecutionsForTenant(
+  userId: mongoose.Types.ObjectId,
+  flowId?: mongoose.Types.ObjectId,
+): Promise<number> {
+  const idleCutoff = new Date(Date.now() - CHATBOT_EXECUTION_IDLE_TIMEOUT_MS);
+  const staleRuns = await ChatbotExecutionModel.find({
+    userId,
+    status: "ACTIVE",
+    lastActivityAt: { $lte: idleCutoff },
+    ...(flowId ? { flowId } : {}),
+  })
+    .select("_id flowId")
+    .limit(1000)
+    .lean();
+  if (staleRuns.length === 0) return 0;
+
+  const runsByFlow = new Map<string, mongoose.Types.ObjectId[]>();
+  for (const run of staleRuns) {
+    const key = String(run.flowId);
+    const ids = runsByFlow.get(key) ?? [];
+    ids.push(run._id);
+    runsByFlow.set(key, ids);
+  }
+
+  let completedTotal = 0;
+  for (const [flowIdString, executionIds] of runsByFlow) {
+    const currentFlowId = new mongoose.Types.ObjectId(flowIdString);
+    const updated = await ChatbotExecutionModel.updateMany(
+      {
+        _id: { $in: executionIds },
+        userId,
+        flowId: currentFlowId,
+        status: "ACTIVE",
+        lastActivityAt: { $lte: idleCutoff },
+      },
+      { $set: { status: "COMPLETED", endedAt: new Date() } },
+      { timestamps: false },
+    );
+    completedTotal += updated.modifiedCount;
+    if (updated.modifiedCount > 0) {
+      await ChatbotFlowModel.updateOne(
+        { _id: currentFlowId, userId },
+        { $inc: { "analytics.completed": updated.modifiedCount } },
+        { timestamps: false },
+      );
+    }
+
+    const completedIds = await ChatbotExecutionModel.distinct("_id", {
+      _id: { $in: executionIds },
+      userId,
+      flowId: currentFlowId,
+      status: "COMPLETED",
+    });
+    if (completedIds.length) {
+      await ContactModel.updateMany(
+        { userId, "chatbotSession.executionId": { $in: completedIds.map(String) } },
+        { $unset: { chatbotSession: 1 } },
+        { timestamps: false },
+      );
+    }
+  }
+
+  return completedTotal;
+}
 
 export interface ChatbotExecutionStats {
   triggered: number;

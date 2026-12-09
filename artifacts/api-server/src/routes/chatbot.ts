@@ -9,7 +9,7 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
 import {
-  CHATBOT_EXECUTION_IDLE_TIMEOUT_MS,
+  completeIdleChatbotExecutionsForTenant,
   getChatbotExecutionStats,
   mergeChatbotExecutionStats,
 } from "../lib/chatbotExecutionStats";
@@ -707,47 +707,7 @@ router.post("/chatbot/flows/:id/executions/query", authenticate, async (req: Aut
       return;
     }
 
-    const idleCutoff = new Date(Date.now() - CHATBOT_EXECUTION_IDLE_TIMEOUT_MS);
-    const staleRuns = await ChatbotExecutionModel.find({
-      userId,
-      flowId,
-      status: "ACTIVE",
-      lastActivityAt: { $lte: idleCutoff },
-    }).select("_id").lean();
-    if (staleRuns.length) {
-      const staleExecutionIds = staleRuns.map((run) => run._id);
-      const completed = await ChatbotExecutionModel.updateMany(
-        {
-          _id: { $in: staleExecutionIds },
-          userId,
-          flowId,
-          status: "ACTIVE",
-          lastActivityAt: { $lte: idleCutoff },
-        },
-        { $set: { status: "COMPLETED", endedAt: new Date() } },
-        { timestamps: false },
-      );
-      if (completed.modifiedCount > 0) {
-        await ChatbotFlowModel.updateOne(
-          { _id: flowId, userId },
-          { $inc: { "analytics.completed": completed.modifiedCount } },
-          { timestamps: false },
-        );
-      }
-      const completedExecutionIds = await ChatbotExecutionModel.find({
-        _id: { $in: staleExecutionIds },
-        userId,
-        flowId,
-        status: "COMPLETED",
-      }).distinct("_id");
-      if (completedExecutionIds.length) {
-        await ContactModel.updateMany(
-          { userId, "chatbotSession.executionId": { $in: completedExecutionIds.map(String) } },
-          { $unset: { chatbotSession: 1 } },
-          { timestamps: false },
-        );
-      }
-    }
+    await completeIdleChatbotExecutionsForTenant(userId, flowId);
 
     let cursor: { startedAt: Date; id: mongoose.Types.ObjectId } | undefined;
     if (body.cursor !== undefined) {

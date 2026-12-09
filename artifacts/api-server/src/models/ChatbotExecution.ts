@@ -26,6 +26,7 @@ const chatbotExecutionSchema = new Schema(
 );
 
 chatbotExecutionSchema.index({ userId: 1, flowId: 1, startedAt: -1, _id: -1 });
+chatbotExecutionSchema.index({ userId: 1, status: 1, lastActivityAt: 1 });
 chatbotExecutionSchema.index({ sourceMessageId: 1 }, { unique: true, sparse: true });
 
 export const ChatbotExecutionModel = tenantModel<InferSchemaType<typeof chatbotExecutionSchema>>(
