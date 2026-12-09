@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
 
+export const CHATBOT_EXECUTION_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+
 export interface ChatbotExecutionStats {
   triggered: number;
   completed: number;

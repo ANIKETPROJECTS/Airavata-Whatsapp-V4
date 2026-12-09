@@ -12,6 +12,7 @@
 import mongoose from "mongoose";
 import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
+import { CHATBOT_EXECUTION_IDLE_TIMEOUT_MS } from "./chatbotExecutionStats";
 import { ChatbotResponseModel } from "../models/ChatbotResponse";
 import { ContactModel } from "../models/Contact";
 import { MessageModel } from "../models/Message";
@@ -267,7 +268,44 @@ export async function runChatbotEngine(
   if (!contact) return;
 
   const phone = (contact["phone"] as string).replace(/\s+/g, "");
-  const session = contact["chatbotSession"] as Session | undefined;
+  let session = contact["chatbotSession"] as Session | undefined;
+
+  if (
+    session?.executionId &&
+    mongoose.isValidObjectId(session.executionId) &&
+    Date.now() - new Date(session.startedAt).getTime() >= CHATBOT_EXECUTION_IDLE_TIMEOUT_MS
+  ) {
+    try {
+      const execution = await ChatbotExecutionModel.findOne({
+        _id: new mongoose.Types.ObjectId(session.executionId),
+        userId,
+      }).select("status lastActivityAt").lean();
+      const idleExpired = execution?.status === "ACTIVE" &&
+        Date.now() - new Date(execution.lastActivityAt).getTime() >= CHATBOT_EXECUTION_IDLE_TIMEOUT_MS;
+      if (idleExpired) {
+        await clearSession(
+          contactId,
+          userId,
+          "COMPLETED",
+          session.executionId,
+          session.flowId,
+        );
+        session = undefined;
+      } else if (execution && execution.status !== "ACTIVE") {
+        await ContactModel.updateOne(
+          { _id: contactId, userId, "chatbotSession.executionId": session.executionId },
+          { $unset: { chatbotSession: 1 } },
+          { timestamps: false },
+        );
+        session = undefined;
+      }
+    } catch (error) {
+      logger.warn(
+        { executionId: session?.executionId, error: String(error) },
+        "Could not check whether a chatbot session has expired",
+      );
+    }
+  }
 
   // ── Resume existing session (contact mid-flow, waiting for button/list) ──
   if (session?.flowId && session?.currentNodeId) {

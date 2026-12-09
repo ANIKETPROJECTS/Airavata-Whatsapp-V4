@@ -8,7 +8,11 @@ import { FlowModel } from "../models/Flow";
 import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
-import { getChatbotExecutionStats, mergeChatbotExecutionStats } from "../lib/chatbotExecutionStats";
+import {
+  CHATBOT_EXECUTION_IDLE_TIMEOUT_MS,
+  getChatbotExecutionStats,
+  mergeChatbotExecutionStats,
+} from "../lib/chatbotExecutionStats";
 import {
   BHARAT_BOTANICS_CONFIRMATION_MESSAGE,
   BHARAT_BOTANICS_FORM_CTA_LABEL,
@@ -701,6 +705,48 @@ router.post("/chatbot/flows/:id/executions/query", authenticate, async (req: Aut
     if (!flow) {
       res.status(404).json({ error: "Flow not found" });
       return;
+    }
+
+    const idleCutoff = new Date(Date.now() - CHATBOT_EXECUTION_IDLE_TIMEOUT_MS);
+    const staleRuns = await ChatbotExecutionModel.find({
+      userId,
+      flowId,
+      status: "ACTIVE",
+      lastActivityAt: { $lte: idleCutoff },
+    }).select("_id").lean();
+    if (staleRuns.length) {
+      const staleExecutionIds = staleRuns.map((run) => run._id);
+      const completed = await ChatbotExecutionModel.updateMany(
+        {
+          _id: { $in: staleExecutionIds },
+          userId,
+          flowId,
+          status: "ACTIVE",
+          lastActivityAt: { $lte: idleCutoff },
+        },
+        { $set: { status: "COMPLETED", endedAt: new Date() } },
+        { timestamps: false },
+      );
+      if (completed.modifiedCount > 0) {
+        await ChatbotFlowModel.updateOne(
+          { _id: flowId, userId },
+          { $inc: { "analytics.completed": completed.modifiedCount } },
+          { timestamps: false },
+        );
+      }
+      const completedExecutionIds = await ChatbotExecutionModel.find({
+        _id: { $in: staleExecutionIds },
+        userId,
+        flowId,
+        status: "COMPLETED",
+      }).distinct("_id");
+      if (completedExecutionIds.length) {
+        await ContactModel.updateMany(
+          { userId, "chatbotSession.executionId": { $in: completedExecutionIds.map(String) } },
+          { $unset: { chatbotSession: 1 } },
+          { timestamps: false },
+        );
+      }
     }
 
     let cursor: { startedAt: Date; id: mongoose.Types.ObjectId } | undefined;

@@ -285,6 +285,10 @@ export default function ChatbotActivity({
 
   useEffect(() => {
     mutate({ id: flow.id, data: query });
+    const interval = window.setInterval(() => {
+      mutate({ id: flow.id, data: query });
+    }, 60_000);
+    return () => window.clearInterval(interval);
   }, [flow.id, mutate, query]);
 
   const isLoading = (
@@ -378,7 +382,7 @@ export default function ChatbotActivity({
             <div className="min-w-0">
               <h2 className="text-lg font-semibold text-gray-900">Triggered conversations</h2>
               <p className="mt-1 max-w-3xl text-sm text-gray-600">
-                Runs for this chatbot. Open a contact to continue in its existing Live Chat transcript.
+                Runs with no customer activity for one hour are completed automatically. Open a contact to view its existing Live Chat transcript.
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
