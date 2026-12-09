@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Search, MessageSquare,
   Send, CheckCheck, Loader2,
@@ -48,6 +48,13 @@ interface Conversation {
   tabState: ConversationTabState;
 }
 
+interface ConversationPage {
+  conversations: Conversation[];
+  total: number;
+  tabCounts: { Sent: number; Open: number; Closed: number };
+  nextCursor: { beforeAt: string; beforeId: string } | null;
+}
+
 interface Message {
   id: string;
   direction: 'INBOUND' | 'OUTBOUND';
@@ -65,6 +72,10 @@ interface Message {
   readAt?: string | null;
 }
 
+interface MessagePage {
+  messages: Message[];
+  nextCursor: { beforeAt: string; beforeId: string } | null;
+}
 interface AttachmentFile {
   file: File;
   previewUrl: string | null; // only for images
@@ -1083,9 +1094,11 @@ export default function LiveChat() {
   const [location] = useLocation();
   const [activeTab, setActiveTab] = useState<ConversationTab>('Sent');
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [chatDateRange, setChatDateRange] = useState<DateRange>();
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [dateDraftRange, setDateDraftRange] = useState<DateRange>();
@@ -1102,6 +1115,11 @@ export default function LiveChat() {
   const cannedMessagesRef = useRef<HTMLDivElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   // Close pickers when clicking outside
   useEffect(() => {
@@ -1130,16 +1148,48 @@ export default function LiveChat() {
       return !term || template.name.toLowerCase().includes(term) || template.message.toLowerCase().includes(term);
     });
 
-  // ── Conversations list (poll every 10s) ──────────────────────────────────
-
-  const { data: convsData, isLoading: convsLoading } = useQuery<{ conversations: Conversation[] }>({
-    queryKey: ['conversations'],
-    queryFn: () => api.get('/conversations'),
+  // ── Conversations list (50 per cursor page; refreshes the loaded pages) ──
+  const dateFrom = chatDateRange?.from
+    ? (() => {
+        const date = new Date(chatDateRange.from);
+        date.setHours(0, 0, 0, 0);
+        return date.toISOString();
+      })()
+    : '';
+  const dateTo = chatDateRange?.to
+    ? (() => {
+        const date = new Date(chatDateRange.to);
+        date.setHours(23, 59, 59, 999);
+        return date.toISOString();
+      })()
+    : '';
+  const conversationsQuery = useInfiniteQuery({
+    queryKey: ['conversations', activeTab, debouncedSearch, dateFrom, dateTo],
+    initialPageParam: null as { beforeAt: string; beforeId: string } | null,
+    queryFn: async ({ pageParam }): Promise<ConversationPage> => {
+      const params = new URLSearchParams({
+        limit: '50',
+        tab: activeTab.toUpperCase(),
+      });
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (dateFrom) params.set('from', dateFrom);
+      if (dateTo) params.set('to', dateTo);
+      if (pageParam) {
+        params.set('beforeAt', pageParam.beforeAt);
+        params.set('beforeId', pageParam.beforeId);
+      }
+      return api.get(`/conversations?${params.toString()}`);
+    },
+    getNextPageParam: lastPage => lastPage.nextCursor ?? undefined,
     refetchInterval: 10_000,
   });
 
-  const conversations = convsData?.conversations ?? [];
-  const activeConv = conversations.find(c => c.id === activeConvId) ?? null;
+  const conversationPages = conversationsQuery.data?.pages ?? [];
+  const conversations = conversationPages.flatMap(page => page.conversations);
+  const activeConv = conversations.find(c => c.id === activeConvId) ??
+    (activeConversation?.id === activeConvId ? activeConversation : null);
+  const tabCounts = conversationPages[0]?.tabCounts ?? { Sent: 0, Open: 0, Closed: 0 };
+  const conversationTotal = conversationPages[0]?.total ?? 0;
   const requestedConversationId = new URLSearchParams(location.split('?')[1] ?? '').get('conversationId');
   const deleteConversationsMutation = useMutation({
     mutationFn: (contactIds: string[]) =>
@@ -1160,22 +1210,63 @@ export default function LiveChat() {
   useEffect(() => {
     if (requestedConversationId && conversations.some(c => c.id === requestedConversationId)) {
       setActiveConvId(requestedConversationId);
+      setActiveConversation(conversations.find(c => c.id === requestedConversationId) ?? null);
     } else if (!activeConvId && conversations.length > 0) {
       setActiveConvId(conversations[0]!.id);
+      setActiveConversation(conversations[0]!);
+    } else if (activeConvId) {
+      const refreshed = conversations.find(c => c.id === activeConvId);
+      if (refreshed) setActiveConversation(refreshed);
     }
   }, [conversations, activeConvId, requestedConversationId]);
 
   // ── Messages for active conversation (poll every 5s) ─────────────────────
 
-  const { data: msgsData, isLoading: msgsLoading } = useQuery<{ messages: Message[] }>({
+  const [olderMessages, setOlderMessages] = useState<Message[]>([]);
+  const [olderCursor, setOlderCursor] = useState<{ beforeAt: string; beforeId: string } | null>(null);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const { data: msgsData, isLoading: msgsLoading } = useQuery<MessagePage>({
     queryKey: ['messages', activeConvId],
-    queryFn: () => api.get(`/conversations/${activeConvId}/messages`),
+    queryFn: () => api.get(`/conversations/${activeConvId}/messages?limit=50`),
     enabled: !!activeConvId,
     refetchInterval: 5_000,
   });
 
   const messages = msgsData?.messages ?? [];
   const latestMessageId = messages[messages.length - 1]?.id;
+  const displayMessages = [...olderMessages, ...messages];
+
+  useEffect(() => {
+    setOlderMessages([]);
+    setOlderCursor(null);
+    setHasOlderMessages(false);
+  }, [activeConvId]);
+
+  useEffect(() => {
+    setOlderCursor(msgsData?.nextCursor ?? null);
+    setHasOlderMessages(Boolean(msgsData?.nextCursor));
+  }, [activeConvId, msgsData?.nextCursor?.beforeAt, msgsData?.nextCursor?.beforeId]);
+
+  const loadOlderMessages = async () => {
+    if (!activeConvId || !olderCursor || loadingOlderMessages) return;
+    setLoadingOlderMessages(true);
+    try {
+      const params = new URLSearchParams({
+        limit: '50',
+        beforeAt: olderCursor.beforeAt,
+        beforeId: olderCursor.beforeId,
+      });
+      const page = await api.get<MessagePage>(`/conversations/${activeConvId}/messages?${params}`);
+      setOlderMessages(current => [...page.messages, ...current]);
+      setOlderCursor(page.nextCursor);
+      setHasOlderMessages(Boolean(page.nextCursor));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load older messages');
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  };
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -1311,36 +1402,10 @@ export default function LiveChat() {
     });
   };
 
-  // ── Filter conversations ──────────────────────────────────────────────────
-
-  const dateFiltered = conversations.filter(c => {
-    if (!chatDateRange?.from && !chatDateRange?.to) return true;
-    const activityDate = new Date(c.lastMessageAt);
-    if (Number.isNaN(activityDate.getTime())) return false;
-    const from = chatDateRange.from;
-    const to = chatDateRange.to ?? from;
-    const start = from ? new Date(from) : null;
-    const end = to ? new Date(to) : null;
-    start?.setHours(0, 0, 0, 0);
-    end?.setHours(23, 59, 59, 999);
-    return (!start || activityDate >= start) && (!end || activityDate <= end);
-  });
+  // Filtering is server-side so only the active page reaches the browser.
   const dateFilterActive = Boolean(chatDateRange?.from || chatDateRange?.to);
-
-  const filtered = dateFiltered.filter(c => {
-    const matchTab = c.tabState === activeTab.toUpperCase();
-    const matchSearch =
-      !search ||
-      c.contactName.toLowerCase().includes(search.toLowerCase()) ||
-      c.contactPhone.includes(search);
-    return matchTab && matchSearch;
-  });
-
-  const conversationTotals = {
-    Sent: dateFiltered.filter(conversation => conversation.tabState === 'SENT').length,
-    Open: dateFiltered.filter(conversation => conversation.tabState === 'OPEN').length,
-    Closed: dateFiltered.filter(conversation => conversation.tabState === 'CLOSED').length,
-  };
+  const filtered = conversations;
+  const conversationTotals = tabCounts;
 
   const tabs: ConversationTab[] = ['Sent', 'Open', 'Closed'];
   const visibleIds = filtered.map(conversation => conversation.contactId);
@@ -1592,12 +1657,10 @@ export default function LiveChat() {
           </div>
           <div className="flex items-center justify-between gap-2 text-sm text-gray-500">
             <span>
-              Showing {filtered.length} {filtered.length === 1 ? 'conversation' : 'conversations'}
+              Showing {filtered.length} of {conversationTotal} {conversationTotal === 1 ? 'conversation' : 'conversations'}
               {search || dateFilterActive ? ' matching the current filters' : ' in Live Chat'}
             </span>
-            {(search || dateFilterActive) && (
-              <span className="shrink-0">{dateFiltered.length} after date filter</span>
-            )}
+            {conversationsQuery.isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin" />}
           </div>
           <div className="flex items-center justify-between gap-2">
             <button
@@ -1630,7 +1693,7 @@ export default function LiveChat() {
         </div>
 
         <div className="flex-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-          {convsLoading ? (
+          {conversationsQuery.isLoading ? (
             <div className="flex items-center justify-center h-32 text-gray-400">
               <Loader2 className="w-5 h-5 animate-spin" />
             </div>
@@ -1677,7 +1740,10 @@ export default function LiveChat() {
                 />
                 <button
                   type="button"
-                  onClick={() => setActiveConvId(conv.id)}
+                  onClick={() => {
+                    setActiveConvId(conv.id);
+                    setActiveConversation(conv);
+                  }}
                   className="flex min-w-0 flex-1 gap-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400"
                 >
                   <div className="relative shrink-0">
@@ -1699,6 +1765,17 @@ export default function LiveChat() {
                 </button>
               </div>
             ))
+          )}
+          {conversationsQuery.hasNextPage && (
+            <button
+              type="button"
+              onClick={() => void conversationsQuery.fetchNextPage()}
+              disabled={conversationsQuery.isFetchingNextPage}
+              className="mx-auto my-3 flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {conversationsQuery.isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin" />}
+              Load more conversations
+            </button>
           )}
         </div>
       </div>
@@ -1761,12 +1838,25 @@ export default function LiveChat() {
               </div>
             ) : (
               <div className="space-y-5 max-w-4xl mx-auto">
-                {messages.map((msg, index) => {
+                {hasOlderMessages && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => void loadOlderMessages()}
+                      disabled={loadingOlderMessages}
+                      className="inline-flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      {loadingOlderMessages && <Loader2 className="h-4 w-4 animate-spin" />}
+                      Load older messages
+                    </button>
+                  </div>
+                )}
+                {displayMessages.map((msg, index) => {
                   const messageTime = getMessageTimestamp(msg);
                   const bodyIsMediaPlaceholder =
                     Boolean(msg.mediaType) &&
                     /^\[(image|video|document|audio)\]$/i.test(msg.body.trim());
-                  const previousMessage = messages[index - 1];
+                  const previousMessage = displayMessages[index - 1];
                   const previousMessageTime = previousMessage
                     ? getMessageTimestamp(previousMessage)
                     : undefined;

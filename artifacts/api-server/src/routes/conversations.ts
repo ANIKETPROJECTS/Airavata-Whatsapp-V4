@@ -29,6 +29,13 @@ const router = Router();
 router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+    const beforeAtRaw = typeof req.query.beforeAt === "string" ? req.query.beforeAt : "";
+    const beforeId = typeof req.query.beforeId === "string" ? req.query.beforeId : "";
+    const requestedTab = typeof req.query.tab === "string" ? req.query.tab.toUpperCase() : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+    const fromRaw = typeof req.query.from === "string" ? req.query.from : "";
+    const toRaw = typeof req.query.to === "string" ? req.query.to : "";
 
     // Aggregate: group messages by contactId, pick the latest message per contact.
     // Unread messages are calculated separately from Contact.lastReadAt so
@@ -44,7 +51,7 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
           lastDirection: { $first: "$direction" },
         },
       },
-      { $sort: { lastMessageAt: -1 } },
+      { $sort: { lastMessageAt: -1, _id: -1 } },
       {
         $lookup: {
           from: "contacts",
@@ -55,30 +62,6 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
       },
       { $unwind: "$contact" },
     ]);
-
-    const unreadRows = await MessageModel.aggregate([
-      { $match: { userId, direction: "INBOUND" } },
-      {
-        $lookup: {
-          from: "contacts",
-          localField: "contactId",
-          foreignField: "_id",
-          as: "contact",
-        },
-      },
-      { $unwind: "$contact" },
-      {
-        $match: {
-          $expr: {
-            $gt: ["$createdAt", { $ifNull: ["$contact.lastReadAt", new Date(0)] }],
-          },
-        },
-      },
-      { $group: { _id: "$contactId", unread: { $sum: 1 } } },
-    ]);
-    const unreadByContact = new Map(
-      unreadRows.map((row) => [String(row._id), Number(row.unread ?? 0)]),
-    );
 
     const now = Date.now();
     const twentyFourHours = 24 * 60 * 60 * 1000;
@@ -140,7 +123,7 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
         contactPhone: c.contact.phone ?? "",
         lastMessage: c.lastMessage ?? "",
         lastMessageAt: c.lastMessageAt,
-        unread: unreadByContact.get(String(c._id)) ?? 0,
+        unread: 0,
         status:
           tabState === "CLOSED"
             ? "Closed"
@@ -156,7 +139,73 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
       };
     });
 
-    res.json({ conversations: shaped });
+    const fromDate = fromRaw && !Number.isNaN(Date.parse(fromRaw)) ? new Date(fromRaw) : null;
+    const toDate = toRaw && !Number.isNaN(Date.parse(toRaw)) ? new Date(toRaw) : null;
+    const dateFiltered = shaped.filter((conversation) => {
+      const activityDate = new Date(conversation.lastMessageAt);
+      return (!fromDate || activityDate >= fromDate) && (!toDate || activityDate <= toDate);
+    });
+    const tabCounts = {
+      Sent: dateFiltered.filter((conversation) => conversation.tabState === "SENT").length,
+      Open: dateFiltered.filter((conversation) => conversation.tabState === "OPEN").length,
+      Closed: dateFiltered.filter((conversation) => conversation.tabState === "CLOSED").length,
+    };
+    const filtered = dateFiltered.filter((conversation) => {
+      const matchesTab = !requestedTab || conversation.tabState === requestedTab;
+      const matchesSearch = !search ||
+        conversation.contactName.toLowerCase().includes(search) ||
+        conversation.contactPhone.toLowerCase().includes(search);
+      return matchesTab && matchesSearch;
+    });
+    const beforeTime = beforeAtRaw ? Date.parse(beforeAtRaw) : NaN;
+    const cursorFiltered = Number.isNaN(beforeTime)
+      ? filtered
+      : filtered.filter((conversation) => {
+          const time = new Date(conversation.lastMessageAt).getTime();
+          return time < beforeTime || (time === beforeTime && conversation.id < beforeId);
+        });
+    const page = cursorFiltered.slice(0, limit);
+    const pageIds = page.map((conversation) => new mongoose.Types.ObjectId(conversation.contactId));
+    const unreadRows = pageIds.length
+      ? await MessageModel.aggregate([
+          { $match: { userId, contactId: { $in: pageIds }, direction: "INBOUND" } },
+          {
+            $lookup: {
+              from: "contacts",
+              localField: "contactId",
+              foreignField: "_id",
+              as: "contact",
+            },
+          },
+          { $unwind: "$contact" },
+          {
+            $match: {
+              $expr: {
+                $gt: ["$createdAt", { $ifNull: ["$contact.lastReadAt", new Date(0)] }],
+              },
+            },
+          },
+          { $group: { _id: "$contactId", unread: { $sum: 1 } } },
+        ])
+      : [];
+    const unreadByContact = new Map(
+      unreadRows.map((row) => [String(row._id), Number(row.unread ?? 0)]),
+    );
+    const conversations = page.map((conversation) => ({
+      ...conversation,
+      unread: unreadByContact.get(conversation.contactId) ?? 0,
+    }));
+    const last = conversations[conversations.length - 1];
+    const hasMore = cursorFiltered.length > conversations.length;
+
+    res.json({
+      conversations,
+      total: filtered.length,
+      tabCounts,
+      nextCursor: hasMore && last
+        ? { beforeAt: last.lastMessageAt, beforeId: last.id }
+        : null,
+    });
   } catch (err: unknown) {
     logger.error({ err }, "GET /conversations failed");
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
@@ -253,22 +302,40 @@ router.put("/conversations/:contactId/status", authenticate, async (req: AuthReq
 // ── GET /api/conversations/:contactId/messages
 // Returns paginated message history for a specific contact
 
-router.get("/conversations/:contactId/messages", authenticate, async (req: AuthRequest, res) => {
+router.get("/conversations/:contactId/messages", authenticate, async (req: AuthRequest, res): Promise<void> => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
-    const contactId = new mongoose.Types.ObjectId(req.params.contactId);
-    const limit = Math.min(Number(req.query.limit) || 50, 100);
-    const before = req.query.before as string | undefined; // ISO timestamp for pagination
+    const rawContactId = Array.isArray(req.params.contactId)
+      ? req.params.contactId[0]
+      : req.params.contactId;
+    if (!rawContactId || !mongoose.isValidObjectId(rawContactId)) {
+      res.status(400).json({ error: "Invalid contact ID" });
+      return;
+    }
+    const contactId = new mongoose.Types.ObjectId(rawContactId);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+    const beforeAt = typeof req.query.beforeAt === "string" ? req.query.beforeAt : "";
+    const beforeId = typeof req.query.beforeId === "string" ? req.query.beforeId : "";
 
     const filter: Record<string, unknown> = { userId, contactId };
-    if (before) filter.createdAt = { $lt: new Date(before) };
+    if (beforeAt && !Number.isNaN(Date.parse(beforeAt))) {
+      const beforeDate = new Date(beforeAt);
+      filter.$or = [
+        { createdAt: { $lt: beforeDate } },
+        ...(mongoose.isValidObjectId(beforeId)
+          ? [{ createdAt: beforeDate, _id: { $lt: new mongoose.Types.ObjectId(beforeId) } }]
+          : []),
+      ];
+    }
 
-    const messages = await MessageModel.find(filter)
-      .sort({ createdAt: -1 })
-      .limit(limit)
+    const fetched = await MessageModel.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
       .lean();
+    const hasMore = fetched.length > limit;
+    const page = fetched.slice(0, limit);
 
-    const shaped = messages.reverse().map((m) => ({
+    const shaped = page.reverse().map((m) => ({
       id: String(m._id),
       direction: m.direction,
       body: m.body ?? "",
@@ -286,7 +353,13 @@ router.get("/conversations/:contactId/messages", authenticate, async (req: AuthR
       createdAt: m.createdAt,
     }));
 
-    res.json({ messages: shaped });
+    const oldest = shaped[0];
+    res.json({
+      messages: shaped,
+      nextCursor: hasMore && oldest
+        ? { beforeAt: oldest.createdAt, beforeId: oldest.id }
+        : null,
+    });
   } catch (err: unknown) {
     logger.error({ err }, "GET /conversations/:contactId/messages failed");
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
