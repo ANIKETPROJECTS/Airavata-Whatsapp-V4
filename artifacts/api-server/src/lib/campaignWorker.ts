@@ -66,6 +66,7 @@ async function processCampaignCsvImportBatchForTenant(userId: mongoose.Types.Obj
   const session = await mongoose.startSession();
   session.startTransaction();
   let createdIds: mongoose.Types.ObjectId[] = [];
+  let eligibleRecipientCount: number | null = null;
   try {
     const entries = [...unique.values()];
     const variants = [...new Set(entries.flatMap(({ phone }) => [phone, phone.replace(/\D/g, "")]))];
@@ -92,14 +93,30 @@ async function processCampaignCsvImportBatchForTenant(userId: mongoose.Types.Obj
     await CampaignCsvImportModel.updateOne(
       { _id: job._id, userId, processedCount: job.processedCount },
       {
-        $addToSet: { contactIds: { $each: activeIds } },
         $set: { processedCount: nextCount, status: complete ? "COMPLETED" : "QUEUED", leaseExpiresAt: null },
       },
       { session },
     );
     if (complete) {
-      const allIds = [...new Set([...job.contactIds.map(String), ...activeIds.map(String)])]
+      // Rebuild the final audience from the full CSV. This avoids losing
+      // recipients if a persisted ID accumulator is incomplete across batches.
+      const allPhones = [...new Set(job.rows.map((value) => {
+        const row = value as { phone?: unknown };
+        return normalizeCampaignPhone(String(row.phone ?? "").trim());
+      }).filter((phone): phone is string => Boolean(phone)))];
+      const allPhoneVariants = [...new Set(
+        allPhones.flatMap((phone) => [phone, phone.replace(/\D/g, "")]),
+      )];
+      const eligibleContacts = allPhoneVariants.length
+        ? await ContactModel.find({
+            userId,
+            status: "active",
+            phone: { $in: allPhoneVariants },
+          }).select("_id").session(session).lean()
+        : [];
+      const allIds = [...new Set(eligibleContacts.map((contact) => String(contact._id)))]
         .map((id) => new mongoose.Types.ObjectId(id));
+      eligibleRecipientCount = allIds.length;
       if (!allIds.length) {
         await CampaignModel.updateOne({ _id: job.campaignId, userId }, { $set: { status: "FAILED" } }, { session });
       } else {
@@ -117,6 +134,17 @@ async function processCampaignCsvImportBatchForTenant(userId: mongoose.Types.Obj
       );
     }
     await session.commitTransaction();
+    if (eligibleRecipientCount !== null) {
+      logger.info(
+        {
+          userId: String(userId),
+          campaignId: String(job.campaignId),
+          csvRows: job.rows.length,
+          eligibleRecipients: eligibleRecipientCount,
+        },
+        "CSV campaign contact import completed",
+      );
+    }
   } catch (error) {
     await session.abortTransaction().catch(() => {});
     const retriedJob = await CampaignCsvImportModel.findOneAndUpdate(
