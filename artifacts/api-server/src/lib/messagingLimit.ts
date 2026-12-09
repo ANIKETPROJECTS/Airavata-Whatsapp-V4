@@ -6,7 +6,7 @@ import { logger } from "./logger";
 
 const GRAPH_BASE = "https://graph.facebook.com/v22.0";
 const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
-const SAFETY_RATIO = 0.9;
+const SAFETY_RATIO = 0.95;
 
 type StoredUserLimit = {
   whatsappMessagingLimitTier?: string | null;
