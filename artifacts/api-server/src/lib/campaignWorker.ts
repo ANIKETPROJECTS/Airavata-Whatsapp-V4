@@ -2,6 +2,8 @@ import { CampaignModel } from "../models/Campaign";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
 import { CampaignEnrollmentJobModel } from "../models/CampaignEnrollmentJob";
+import { CampaignCsvImportModel } from "../models/CampaignCsvImport";
+import { ContactModel } from "../models/Contact";
 import { NotificationModel } from "../models/Notification";
 import { UserModel } from "../models/User";
 import mongoose from "mongoose";
@@ -9,12 +11,137 @@ import { executeCampaignSend } from "./campaignExecutor";
 import { logger } from "./logger";
 import { runWithTenant } from "./tenantDatabase";
 import { checkMessagingLimitBeforeSend } from "./messagingLimit";
+import { normalizeCampaignPhone, normalizeContactPhone } from "./contactPhone";
+import { enrollNewContactsInTriggerCampaigns } from "./triggerEnrollment";
+import { emitContactCreatedEvents } from "./clientWebhooks";
 
 let running = false;
 export const CAMPAIGN_SEND_PACING_MS = 350;
 const ACTIVE_RECIPIENT_STALE_MS = 30 * 60_000;
 const ENROLLMENT_BATCH_SIZE = 250;
 const ENROLLMENT_LEASE_MS = 2 * 60_000;
+const CSV_IMPORT_BATCH_SIZE = 250;
+const CSV_IMPORT_LEASE_MS = 2 * 60_000;
+
+async function processCampaignCsvImportBatchForTenant(userId: mongoose.Types.ObjectId) {
+  const now = new Date();
+  const job = await CampaignCsvImportModel.findOneAndUpdate(
+    {
+      userId,
+      $or: [
+        { status: "QUEUED" },
+        { status: "PROCESSING", leaseExpiresAt: { $lte: now } },
+      ],
+    },
+    {
+      $set: {
+        status: "PROCESSING",
+        leaseExpiresAt: new Date(now.getTime() + CSV_IMPORT_LEASE_MS),
+      },
+    },
+    { returnDocument: "after", sort: { createdAt: 1 } },
+  ).lean();
+  if (!job) return;
+
+  const rows = job.rows.slice(job.processedCount, job.processedCount + CSV_IMPORT_BATCH_SIZE);
+  const unique = new Map<string, { phone: string; name?: string; email?: string; attributes?: Record<string, string> }>();
+  for (const value of rows) {
+    const row = value as { phone?: unknown; name?: unknown; email?: unknown; attributes?: unknown };
+    const phone = normalizeCampaignPhone(String(row.phone ?? "").trim());
+    if (!phone) {
+      await CampaignCsvImportModel.updateOne({ _id: job._id, userId }, { $set: { status: "FAILED", error: "The CSV contains an invalid phone number.", leaseExpiresAt: null } });
+      await CampaignModel.updateOne({ _id: job.campaignId, userId }, { $set: { status: "FAILED" } });
+      return;
+    }
+    const key = phone.replace(/\D/g, "");
+    if (unique.has(key)) continue;
+    const attributes = row.attributes && typeof row.attributes === "object"
+      ? Object.fromEntries(Object.entries(row.attributes as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "").trim()]).filter(([, v]) => v))
+      : undefined;
+    const name = String(row.name ?? "").trim();
+    const email = String(row.email ?? "").trim();
+    unique.set(key, { phone, ...(name ? { name } : {}), ...(email ? { email } : {}), ...(attributes && Object.keys(attributes).length ? { attributes } : {}) });
+  }
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+  let createdIds: mongoose.Types.ObjectId[] = [];
+  try {
+    const entries = [...unique.values()];
+    const variants = [...new Set(entries.flatMap(({ phone }) => [phone, phone.replace(/\D/g, "")]))];
+    const existing = await ContactModel.find({ userId, phone: { $in: variants } })
+      .select("_id phone status").session(session).lean();
+    const byPhone = new Map(existing.map((c) => [normalizeContactPhone(c.phone).replace(/\D/g, ""), c]));
+    const missing = entries.filter((entry) => !byPhone.has(entry.phone.replace(/\D/g, "")));
+    if (missing.length) {
+      const inserted = await ContactModel.insertMany(missing.map((entry) => ({
+        userId, name: entry.name || entry.phone, phone: entry.phone,
+        ...(entry.email ? { email: entry.email } : {}),
+        ...(entry.attributes ? { attributes: entry.attributes } : {}),
+        status: "active",
+      })), { ordered: true, session });
+      createdIds = inserted.map((contact) => contact._id as mongoose.Types.ObjectId);
+      inserted.forEach((contact) => byPhone.set(contact.phone.replace(/\D/g, ""), contact));
+      await enrollNewContactsInTriggerCampaigns(userId, createdIds, { session });
+    }
+    const activeIds = entries.map((entry) => byPhone.get(entry.phone.replace(/\D/g, "")))
+      .filter((contact) => contact?.status === "active")
+      .map((contact) => contact!._id as mongoose.Types.ObjectId);
+    const nextCount = job.processedCount + rows.length;
+    const complete = nextCount >= job.rows.length;
+    await CampaignCsvImportModel.updateOne(
+      { _id: job._id, userId, processedCount: job.processedCount },
+      {
+        $addToSet: { contactIds: { $each: activeIds } },
+        $set: { processedCount: nextCount, status: complete ? "COMPLETED" : "QUEUED", leaseExpiresAt: null },
+      },
+      { session },
+    );
+    if (complete) {
+      const allIds = [...new Set([...job.contactIds.map(String), ...activeIds.map(String)])]
+        .map((id) => new mongoose.Types.ObjectId(id));
+      if (!allIds.length) {
+        await CampaignModel.updateOne({ _id: job.campaignId, userId }, { $set: { status: "FAILED" } }, { session });
+      } else {
+        await CampaignEnrollmentJobModel.create([{
+          userId, campaignId: job.campaignId, contactIds: allIds, processedCount: 0, status: "QUEUED",
+        }], { session });
+        await CampaignModel.updateOne({ _id: job.campaignId, userId }, {
+          $set: { "stats.totalRecipients": allIds.length, creditCost: allIds.length },
+        }, { session });
+      }
+      await CampaignCsvImportModel.updateOne(
+        { _id: job._id, userId },
+        { $set: { rows: [], contactIds: [] } },
+        { session },
+      );
+    }
+    await session.commitTransaction();
+  } catch (error) {
+    await session.abortTransaction().catch(() => {});
+    const retriedJob = await CampaignCsvImportModel.findOneAndUpdate(
+      { _id: job._id, userId, status: "PROCESSING" },
+      { $inc: { attemptCount: 1 }, $set: { leaseExpiresAt: null } },
+      { returnDocument: "after" },
+    ).lean();
+    if (retriedJob && retriedJob.attemptCount >= 5) {
+      await CampaignCsvImportModel.updateOne(
+        { _id: job._id, userId },
+        { $set: { status: "FAILED", error: "The import could not be completed after several retries." } },
+      );
+      await CampaignModel.updateOne({ _id: job.campaignId, userId }, { $set: { status: "FAILED" } });
+    } else if (retriedJob) {
+      await CampaignCsvImportModel.updateOne(
+        { _id: job._id, userId },
+        { $set: { status: "QUEUED" } },
+      );
+    }
+    logger.error({ err: error, userId: String(userId), campaignId: String(job.campaignId) }, "CSV campaign import batch failed");
+  } finally {
+    session.endSession();
+  }
+  if (createdIds.length) void emitContactCreatedEvents(userId, createdIds);
+}
 
 function sleep(milliseconds: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -280,6 +407,7 @@ async function processCampaignEnrollmentBatchForTenant(userId: mongoose.Types.Ob
  * instances from processing the same contact concurrently.
  */
 async function processDueCampaignRecipientsForTenant(userId: mongoose.Types.ObjectId) {
+    await processCampaignCsvImportBatchForTenant(userId);
     await processCampaignEnrollmentBatchForTenant(userId);
     await recoverStaleActiveRecipientsForTenant(userId);
     await completeCampaignsWithNoOpenRecipients(userId);

@@ -37,11 +37,14 @@ app.use((req, res, next) => {
 app.use(cors({ origin: true, credentials: true }));
 app.use(cookieParser());
 const flowWriteJsonParser = express.json({ limit: "5mb" });
+const campaignWriteJsonParser = express.json({ limit: "10mb" });
 app.use((req, res, next) => {
   const isFlowCreate = req.method === "POST" && req.path === "/api/flows";
   const isFlowUpdate = req.method === "PUT" && /^\/api\/flows\/[^/]+$/.test(req.path);
-  if (!isFlowCreate && !isFlowUpdate) return next();
-  flowWriteJsonParser(req, res, next);
+  const isCampaignCreate = req.method === "POST" && req.path === "/api/campaigns";
+  if (isCampaignCreate) return campaignWriteJsonParser(req, res, next);
+  if (isFlowCreate || isFlowUpdate) return flowWriteJsonParser(req, res, next);
+  next();
 });
 // Imported chatbot graphs commonly exceed Express's 100 KB JSON default.
 // 512 KB accommodates imported graphs while keeping individual writes bounded.
@@ -55,7 +58,7 @@ app.use(express.urlencoded({ extended: true }));
 const bodyParserErrorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (err?.type === "entity.too.large") {
     res.status(413).json({
-      error: "Request body too large. Flow edits are limited to 5 MB; other JSON requests are limited to 512 KB.",
+      error: "Request body too large. Campaign CSV uploads are limited to 10 MB, flow edits to 5 MB, and other JSON requests to 512 KB.",
     });
     return;
   }

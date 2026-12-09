@@ -14,6 +14,7 @@ import { MessageModel } from "../models/Message";
 import { CampaignRecipientModel } from "../models/CampaignRecipient";
 import { CampaignSendModel } from "../models/CampaignSend";
 import { CampaignEnrollmentJobModel } from "../models/CampaignEnrollmentJob";
+import { CampaignCsvImportModel } from "../models/CampaignCsvImport";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import { resolveAudience } from "../lib/audienceResolver";
@@ -1116,6 +1117,7 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       filter,
       steps = [],
       trigger,
+       clientRequestId,
     } = req.body as {
       name: string;
       type?: "QUICK" | "CSV" | "SEGMENT" | "FLOW" | "DRIP" | "TRIGGER";
@@ -1134,6 +1136,7 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       filter?: Record<string, unknown>;
       steps?: Array<Record<string, unknown>>;
       trigger?: Record<string, unknown>;
+      clientRequestId?: string;
     };
     const headerValues: Record<string, string> = { ...requestedHeaderValues };
     const isCsvCampaign = type === "CSV";
@@ -1227,6 +1230,50 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
           missingParameters,
         });
       }
+    }
+
+    const csvRows = Array.isArray(csvContacts) && csvContacts.length
+      ? csvContacts
+      : (Array.isArray(phoneNumbers) ? phoneNumbers.map(phone => ({ phone })) : []);
+    if (isCsvCampaign && csvRows.length > CAMPAIGN_ENROLLMENT_BATCH_THRESHOLD) {
+      const requestId = typeof clientRequestId === "string" ? clientRequestId.trim() : "";
+      if (!requestId) {
+        await session.abortTransaction();
+        session.endSession();
+        res.status(400).json({ error: "A campaign request ID is required for large CSV uploads. Reload the page and retry." });
+        return;
+      }
+      const existingImport = await CampaignCsvImportModel.findOne({ userId, requestId }).session(session).lean();
+      if (existingImport) {
+        const existingCampaign = await CampaignModel.findOne({ _id: existingImport.campaignId, userId }).session(session).lean();
+        await session.abortTransaction();
+        session.endSession();
+        res.status(202).json({ campaign: existingCampaign ? {
+          id: String(existingCampaign._id), name: existingCampaign.name, status: existingCampaign.status,
+          stats: existingCampaign.stats, creditCost: existingCampaign.creditCost,
+        } : null, import: { id: String(existingImport._id), status: existingImport.status } });
+        return;
+      }
+      const campaign = await CampaignModel.create([{
+        userId, name, type, templateId: new mongoose.Types.ObjectId(templateId),
+        audience: { contactIds: [], groupIds: [] }, variableValues, headerValues,
+        scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
+        status: "PREPARING",
+        stats: { totalRecipients: csvRows.length, sent: 0, delivered: 0, read: 0, failed: 0 },
+        creditCost: csvRows.length,
+      }], { session });
+      const createdImport = await CampaignCsvImportModel.create([{
+        userId, campaignId: campaign[0]!._id, requestId, rows: csvRows,
+        processedCount: 0, contactIds: [], status: "QUEUED",
+      }], { session });
+      await session.commitTransaction();
+      session.endSession();
+      res.status(202).json({
+        campaign: { id: String(campaign[0]!._id), name: campaign[0]!.name, status: "PREPARING",
+          stats: campaign[0]!.stats, creditCost: campaign[0]!.creditCost },
+        import: { id: String(createdImport[0]!._id), status: "QUEUED", totalRows: csvRows.length },
+      });
+      return;
     }
 
     // Resolve contacts by raw phone numbers (Quick / Tags / Flow campaigns)

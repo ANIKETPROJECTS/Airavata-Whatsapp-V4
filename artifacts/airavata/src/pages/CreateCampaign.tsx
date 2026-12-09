@@ -745,6 +745,7 @@ export default function CreateCampaign() {
   const headerMediaInputRef = useRef<HTMLInputElement>(null);
   const headerMediaUploadGeneration = useRef(0);
   const csvBatchLaunchRef = useRef(false);
+  const csvRequestIdsRef = useRef<string[]>([]);
   const responderPrefillApplied = useRef(false);
 
   // Schedule modal state (simple — just stores a datetime string)
@@ -923,8 +924,8 @@ export default function CreateCampaign() {
   const launchMutation = useMutation({
     mutationFn: (payload: Record<string, unknown>) => api.post('/campaigns', payload),
     onSuccess: () => {
-      toast.success('Campaign created successfully!');
       if (!csvBatchLaunchRef.current) {
+        toast.success('Campaign created successfully!');
         setTimeout(() => navigate('/campaigns-report'), 1200);
       }
     },
@@ -1038,11 +1039,12 @@ export default function CreateCampaign() {
     launchMutation.mutate(buildPayload({ phoneNumbers: parsed.valid }));
   }
 
-  function csvPayload(batch: ParsedCsvBatch) {
+  function csvPayload(batch: ParsedCsvBatch, requestId: string) {
     const contactRows = batch.contacts;
     return {
       phoneNumbers: contactRows.map(contact => contact.phone),
       csvContacts: contactRows,
+      clientRequestId: requestId,
     };
   }
 
@@ -1068,6 +1070,9 @@ export default function CreateCampaign() {
 
     csvBatchLaunchRef.current = true;
     try {
+      if (csvRequestIdsRef.current.length !== csvBatches.length) {
+        csvRequestIdsRef.current = csvBatches.map(() => crypto.randomUUID());
+      }
       for (const [index, batch] of csvBatches.entries()) {
         const batchName = csvBatches.length > 1
           ? `${campaignName.trim()} - Batch ${index + 1}/${csvBatches.length}`
@@ -1075,14 +1080,17 @@ export default function CreateCampaign() {
         await launchMutation.mutateAsync(buildPayload({
           name: batchName,
           ...(scheduledAtIso ? { scheduledAt: scheduledAtIso } : {}),
-          ...csvPayload(batch),
+          ...csvPayload(batch, csvRequestIdsRef.current[index]!),
         }));
       }
       toast.success(
-        csvBatches.length > 1
+        csvBatches.some(batch => batch.contacts.length > 250)
+          ? 'Campaign queued. Contacts are being prepared in the background.'
+          : csvBatches.length > 1
           ? `Created ${csvBatches.length} campaign batches successfully`
           : 'Campaign created successfully!',
       );
+      csvRequestIdsRef.current = [];
       setTimeout(() => navigate('/campaigns-report'), 1200);
     } finally {
       csvBatchLaunchRef.current = false;
