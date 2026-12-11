@@ -2,7 +2,7 @@
  * Module 8: Campaigns Report — wired to real campaign data from MongoDB.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Users, CheckCircle2, MessageSquare, Download, Eye, Loader2, X, Copy, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -105,6 +105,16 @@ interface CampaignPagePayload {
   response: unknown;
 }
 
+function sanitizeWhatsAppDiagnostic(value?: string | null) {
+  if (!value?.trim()) return undefined;
+  return value
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\bEA[A-Za-z0-9]{20,}\b/g, '[token redacted]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]')
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, '[phone redacted]')
+    .slice(0, 500);
+}
+
 const formatUsageReset = (value: string, timezone: string) => {
   try {
     return new Intl.DateTimeFormat('en', {
@@ -131,6 +141,7 @@ export default function CampaignsReport() {
   const [campaignDetailStatus, setCampaignDetailStatus] = useState('ALL');
   const [showPagePayloads, setShowPagePayloads] = useState(false);
   const queryClient = useQueryClient();
+  const loggedCampaignFailures = useRef(new Set<string>());
 
   const { data, isLoading } = useQuery<{ campaigns: Campaign[] }>({
     queryKey: ['campaigns'],
@@ -199,6 +210,37 @@ export default function CampaignsReport() {
   }));
   const detailPagination = campaignDetailData?.messageDetailsPagination;
   const totalDetailPages = detailPagination?.totalPages ?? 1;
+
+  useEffect(() => {
+    if (!selectedCampaign || !campaignDetailData) return;
+    for (const row of campaignDetailData.messageDetails) {
+      if (row.status.toUpperCase() !== 'FAILED') continue;
+      const diagnosticKey = [
+        selectedCampaign.id,
+        row.id,
+        row.errorCode ?? '',
+        row.errorReason ?? '',
+        row.errorDetails ?? '',
+      ].join(':');
+      if (loggedCampaignFailures.current.has(diagnosticKey)) continue;
+      loggedCampaignFailures.current.add(diagnosticKey);
+      console.error('[WhatsApp delivery failure]', {
+        source: 'campaign-report',
+        campaignId: selectedCampaign.id,
+        messageId: row.messageId ?? row.id,
+        status: row.status,
+        occurredAt: row.updatedAt,
+        ...(row.errorCode ? { metaErrorCode: row.errorCode } : {}),
+        ...(sanitizeWhatsAppDiagnostic(row.errorReason)
+          ? { metaErrorTitle: sanitizeWhatsAppDiagnostic(row.errorReason) }
+          : {}),
+        ...(sanitizeWhatsAppDiagnostic(row.errorDetails)
+          ? { metaErrorDetails: sanitizeWhatsAppDiagnostic(row.errorDetails) }
+          : {}),
+      });
+    }
+  }, [campaignDetailData?.messageDetails, selectedCampaign]);
+
   const stats = campaigns.reduce(
     (totals, campaign) => ({
       totalSent: totals.totalSent + (campaign.stats.sent ?? 0),

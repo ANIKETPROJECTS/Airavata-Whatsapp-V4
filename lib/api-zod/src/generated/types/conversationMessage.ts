@@ -23,6 +23,14 @@ export interface ConversationMessage {
   /** @nullable */
   whatsappMessageId?: string | null;
   /** @nullable */
+  failureReason?: string | null;
+  /** @nullable */
+  metaErrorCode?: number | null;
+  /** @nullable */
+  metaErrorTitle?: string | null;
+  /** @nullable */
+  metaErrorDetails?: string | null;
+  /** @nullable */
   sentAt?: Date | null;
   /** @nullable */
   deliveredAt?: Date | null;

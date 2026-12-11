@@ -740,6 +740,22 @@ async function handleStatusUpdate(
     { returnDocument: "after" },
   );
 
+  if (status.status === "failed" && (msg || campaignSend)) {
+    const metaError = status.errors?.[0];
+    logger.warn(
+      {
+        tenantUserId,
+        whatsappMessageId: status.id,
+        phoneNumberId,
+        ...(campaignSend?.campaignId ? { campaignId: String(campaignSend.campaignId) } : {}),
+        ...(typeof metaError?.code === "number" ? { metaErrorCode: metaError.code } : {}),
+        ...(metaError?.title ? { metaErrorTitle: metaError.title } : {}),
+        ...(metaError?.details ? { metaErrorDetails: metaError.details } : {}),
+      },
+      "WhatsApp message delivery failed",
+    );
+  }
+
   if (!msg && !campaignSend) {
     const [knownMessage, knownCampaignSend] = await Promise.all([
       MessageModel.exists({

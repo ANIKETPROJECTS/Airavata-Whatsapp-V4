@@ -70,6 +70,11 @@ interface Message {
   sentAt?: string | null;
   deliveredAt?: string | null;
   readAt?: string | null;
+  whatsappMessageId?: string | null;
+  failureReason?: string | null;
+  metaErrorCode?: number | null;
+  metaErrorTitle?: string | null;
+  metaErrorDetails?: string | null;
 }
 
 interface MessagePage {
@@ -83,6 +88,16 @@ interface AttachmentFile {
 
 const MAX_IMAGE_FILE_SIZE_BYTES = 5 * 1024 * 1024;
 const MAX_MEDIA_FILE_SIZE_BYTES = 16 * 1024 * 1024;
+
+function sanitizeWhatsAppDiagnostic(value?: string | null) {
+  if (!value?.trim()) return undefined;
+  return value
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\bEA[A-Za-z0-9]{20,}\b/g, '[token redacted]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]')
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, '[phone redacted]')
+    .slice(0, 500);
+}
 
 const getMediaFileLimitBytes = (file: File) =>
   file.type.toLowerCase().startsWith('image/')
@@ -1256,6 +1271,35 @@ export default function LiveChat() {
   const messages = msgsData?.messages ?? [];
   const latestMessageId = messages[messages.length - 1]?.id;
   const displayMessages = [...olderMessages, ...messages];
+  const loggedMessageFailures = useRef(new Set<string>());
+
+  useEffect(() => {
+    for (const message of messages) {
+      if (message.direction !== 'OUTBOUND' || message.status.toUpperCase() !== 'FAILED') continue;
+      const diagnosticKey = [
+        activeConvId ?? '',
+        message.id,
+        message.metaErrorCode ?? '',
+        message.metaErrorTitle ?? message.failureReason ?? '',
+        message.metaErrorDetails ?? '',
+      ].join(':');
+      if (loggedMessageFailures.current.has(diagnosticKey)) continue;
+      loggedMessageFailures.current.add(diagnosticKey);
+      console.error('[WhatsApp delivery failure]', {
+        source: 'live-chat',
+        messageId: message.whatsappMessageId ?? message.id,
+        status: message.status,
+        occurredAt: message.createdAt,
+        ...(message.metaErrorCode != null ? { metaErrorCode: message.metaErrorCode } : {}),
+        ...(sanitizeWhatsAppDiagnostic(message.metaErrorTitle ?? message.failureReason)
+          ? { metaErrorTitle: sanitizeWhatsAppDiagnostic(message.metaErrorTitle ?? message.failureReason) }
+          : {}),
+        ...(sanitizeWhatsAppDiagnostic(message.metaErrorDetails)
+          ? { metaErrorDetails: sanitizeWhatsAppDiagnostic(message.metaErrorDetails) }
+          : {}),
+      });
+    }
+  }, [activeConvId, messages]);
 
   useEffect(() => {
     setOlderMessages([]);

@@ -1357,6 +1357,14 @@ components:
           type: string
         whatsappMessageId:
           type: ["string", "null"]
+        failureReason:
+          type: ["string", "null"]
+        metaErrorCode:
+          type: ["integer", "null"]
+        metaErrorTitle:
+          type: ["string", "null"]
+        metaErrorDetails:
+          type: ["string", "null"]
         sentAt:
           type: ["string", "null"]
           format: date-time
