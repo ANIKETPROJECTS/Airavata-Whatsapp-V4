@@ -20,6 +20,8 @@ export async function runPerformanceMigrations() {
         ["messages", { userId: 1, direction: 1, createdAt: -1 }],
         ["contacts", { userId: 1, lastMessageAt: -1 }],
         ["contacts", { userId: 1, createdAt: -1 }],
+        ["campaignrecipients", { userId: 1, campaignId: 1, status: 1 }],
+        ["campaignsends", { userId: 1, campaignId: 1, status: 1 }],
       ] as const) {
         const collection = db.collection(name);
         const indexes = await collection.listIndexes().toArray().catch((err) => {
