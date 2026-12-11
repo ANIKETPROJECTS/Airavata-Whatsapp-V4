@@ -4,6 +4,7 @@ import mongoose, {
   type Schema,
 } from "mongoose";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { cachedValue } from "./performanceCache";
 
 type TenantContext = {
   userId: string;
@@ -81,6 +82,7 @@ export async function databaseNameForUserProfile(
 
 export async function getTenantDatabaseName(userId: string) {
   const normalized = normalizeUserId(userId);
+  return cachedValue(`tenant:${normalized}`, 60_000, async () => {
   const db = mongoose.connection.db;
   if (!db) throw new Error("MongoDB is not connected");
   const users = db.collection("users");
@@ -109,6 +111,7 @@ export async function getTenantDatabaseName(userId: string) {
     { $set: { tenantDatabaseName: databaseName } },
   );
   return databaseName;
+  });
 }
 
 export function getTenantContext() {

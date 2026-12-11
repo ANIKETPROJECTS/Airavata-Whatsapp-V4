@@ -355,7 +355,15 @@ export default function ManageTemplates() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => refetch()}
+            onClick={async () => {
+              try {
+                await api.post('/templates/sync', {});
+                await refetch();
+                toast.success('Templates synced from Meta');
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Template sync failed');
+              }
+            }}
             disabled={isFetching}
             className="p-2 border rounded-lg text-gray-500 hover:bg-gray-50 disabled:opacity-50"
             title="Sync template details from Meta"

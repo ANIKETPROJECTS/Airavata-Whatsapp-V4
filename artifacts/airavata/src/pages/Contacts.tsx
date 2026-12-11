@@ -863,6 +863,11 @@ export default function Contacts() {
   const [chatStateFilter, setChatStateFilter] = useState('');
   const [page, setPage]           = useState(1);
   const perPage = 30;
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 400);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const [selected, setSelected]   = useState<Set<string>>(new Set());
   const [selectionMode, setSelectionMode] = useState(false);
   const [viewContact, setViewContact] = useState<Contact | null>(null);
@@ -871,7 +876,7 @@ export default function Contacts() {
   const [showExportOptions, setShowExportOptions] = useState(false);
 
   const params = new URLSearchParams({
-    search, page: String(page), limit: String(perPage),
+    search: debouncedSearch, page: String(page), limit: String(perPage),
     ...(groupFilter ? { groupId: groupFilter } : {}),
     ...(tagFilter ? { tagId: tagFilter } : {}),
     ...(countryFilter ? { country: countryFilter } : {}),
@@ -880,10 +885,10 @@ export default function Contacts() {
   });
 
   const { data, isLoading } = useQuery<{ contacts: Contact[]; total: number; pages: number }>({
-    queryKey: ['contacts', search, groupFilter, tagFilter, countryFilter, statusFilter, chatStateFilter, page, perPage],
+    queryKey: ['contacts', debouncedSearch, groupFilter, tagFilter, countryFilter, statusFilter, chatStateFilter, page, perPage],
     queryFn: () => api.get(`/contacts?${params}`),
     placeholderData: prev => prev,
-    refetchInterval: 10000,
+    refetchOnWindowFocus: false,
   });
 
   const { data: groupsData } = useQuery<{ groups: GroupObj[] }>({

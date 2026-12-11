@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Search, MessageSquare,
   Send, CheckCheck, Loader2,
@@ -1163,29 +1163,49 @@ export default function LiveChat() {
         return date.toISOString();
       })()
     : '';
-  const conversationsQuery = useInfiniteQuery({
-    queryKey: ['conversations', activeTab, debouncedSearch, dateFrom, dateTo],
-    initialPageParam: null as { beforeAt: string; beforeId: string } | null,
-    queryFn: async ({ pageParam }): Promise<ConversationPage> => {
-      const params = new URLSearchParams({
-        limit: '50',
-        tab: activeTab.toUpperCase(),
-      });
-      if (debouncedSearch) params.set('search', debouncedSearch);
-      if (dateFrom) params.set('from', dateFrom);
-      if (dateTo) params.set('to', dateTo);
-      if (pageParam) {
-        params.set('beforeAt', pageParam.beforeAt);
-        params.set('beforeId', pageParam.beforeId);
-      }
-      return api.get(`/conversations?${params.toString()}`);
-    },
-    getNextPageParam: lastPage => lastPage.nextCursor ?? undefined,
-    refetchInterval: 10_000,
+  const [extraConversationPages, setExtraConversationPages] = useState<ConversationPage[]>([]);
+  const [loadingConversationPage, setLoadingConversationPage] = useState(false);
+  useEffect(() => { setExtraConversationPages([]); }, [activeTab, debouncedSearch, dateFrom, dateTo]);
+  const conversationParams = new URLSearchParams({
+    limit: '50', tab: activeTab.toUpperCase(),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(dateFrom ? { from: dateFrom } : {}), ...(dateTo ? { to: dateTo } : {}),
   });
-
-  const conversationPages = conversationsQuery.data?.pages ?? [];
-  const conversations = conversationPages.flatMap(page => page.conversations);
+  const firstConversationPage = useQuery<ConversationPage>({
+    queryKey: ['conversations', activeTab, debouncedSearch, dateFrom, dateTo],
+    queryFn: () => api.get(`/conversations?${conversationParams}`),
+    refetchInterval: 30_000,
+  });
+  const conversationPages = firstConversationPage.data ? [firstConversationPage.data, ...extraConversationPages] : [];
+  const nextConversationCursor = conversationPages.at(-1)?.nextCursor;
+  const pageIdentity = conversationParams.toString();
+  const pageIdentityRef = useRef(pageIdentity);
+  pageIdentityRef.current = pageIdentity;
+  const conversationsQuery = {
+    isLoading: firstConversationPage.isLoading,
+    isFetchingNextPage: loadingConversationPage,
+    hasNextPage: Boolean(nextConversationCursor),
+    fetchNextPage: async () => {
+      if (!nextConversationCursor || loadingConversationPage) return;
+      setLoadingConversationPage(true);
+      const identity = pageIdentity;
+      try {
+        const params = new URLSearchParams(conversationParams);
+        params.set('beforeAt', nextConversationCursor.beforeAt);
+        params.set('beforeId', nextConversationCursor.beforeId);
+        const page = await api.get<ConversationPage>(`/conversations?${params}`);
+        if (pageIdentityRef.current === identity) setExtraConversationPages(current => [...current, page]);
+      } catch (err) { toast.error(err instanceof Error ? err.message : 'Unable to load conversations'); }
+      finally { setLoadingConversationPage(false); }
+    },
+  };
+  // Keep the fresh first-page version when a contact also occurs in an older page.
+  const seenConversations = new Set<string>();
+  const conversations = conversationPages.flatMap(page => page.conversations).filter(c => {
+    if (seenConversations.has(c.id)) return false;
+    seenConversations.add(c.id);
+    return true;
+  });
   const activeConv = conversations.find(c => c.id === activeConvId) ??
     (activeConversation?.id === activeConvId ? activeConversation : null);
   const tabCounts = conversationPages[0]?.tabCounts ?? { Sent: 0, Open: 0, Closed: 0 };
@@ -1230,7 +1250,7 @@ export default function LiveChat() {
     queryKey: ['messages', activeConvId],
     queryFn: () => api.get(`/conversations/${activeConvId}/messages?limit=50`),
     enabled: !!activeConvId,
-    refetchInterval: 5_000,
+    refetchInterval: 10_000,
   });
 
   const messages = msgsData?.messages ?? [];

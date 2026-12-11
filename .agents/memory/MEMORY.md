@@ -61,3 +61,4 @@
 - [ATwassup Smart Bot fallback](atwassup-smart-bot.md) — tenant-enabled AI answers only after keyword automation misses; preserve tenant knowledge isolation, active flows, and the five-minute idle handoff.
 - [HTML input pattern v-flag compatibility](html-pattern-v-flag.md) — modern browsers compile `pattern` with Unicode Sets semantics; escape reserved punctuation and test with the `v` flag.
 - [Standalone mobile deployment boundary](standalone-mobile-deployment.md) — clients install the APK without Expo Go; released API calls should use the user’s app.atwassup.com domain.
+- [Safe performance rollout](performance-rollout-safety.md) — additive automatic batches; verify conversation parity under concurrent traffic before enabling each tenant.

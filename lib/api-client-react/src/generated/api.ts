@@ -34,6 +34,7 @@ import type {
   ConversationReadResult,
   DailyMessagingUsage,
   FacebookWebhookSubscriptionStatus,
+  GetDashboardSummary200,
   HealthStatus,
   ListPublicWhatsAppTemplatesParams,
   ListTenantConversationsParams,
@@ -47,6 +48,7 @@ import type {
   PushDeviceRegistrationInput,
   SendConversationMessageInput,
   SendConversationMessageResponse,
+  SyncTenantTemplates200,
   TemplateListResponse,
   TemplateSendInput,
   TemplateSendResponse,
@@ -98,6 +100,154 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetDashboardSummaryUrl = () => {
+
+
+
+
+  return `/api/dashboard/summary`
+}
+
+/**
+ * @summary Get the tenant dashboard snapshot cached for sixty seconds
+ */
+export const getDashboardSummary = async ( options?: RequestInit): Promise<GetDashboardSummary200> => {
+
+  return customFetch<GetDashboardSummary200>(getGetDashboardSummaryUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDashboardSummaryQueryKey = () => {
+    return [
+    `/api/dashboard/summary`
+    ] as const;
+    }
+
+
+export const getGetDashboardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDashboardSummaryQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDashboardSummary>>> = ({ signal }) => getDashboardSummary({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDashboardSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getDashboardSummary>>>
+export type GetDashboardSummaryQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the tenant dashboard snapshot cached for sixty seconds
+ */
+
+export function useGetDashboardSummary<TData = Awaited<ReturnType<typeof getDashboardSummary>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDashboardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDashboardSummaryQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSyncTenantTemplatesUrl = () => {
+
+
+
+
+  return `/api/templates/sync`
+}
+
+/**
+ * @summary Explicitly synchronize template statuses with Meta
+ */
+export const syncTenantTemplates = async ( options?: RequestInit): Promise<SyncTenantTemplates200> => {
+
+  return customFetch<SyncTenantTemplates200>(getSyncTenantTemplatesUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSyncTenantTemplatesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncTenantTemplates>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncTenantTemplates>>, TError,void, TContext> => {
+
+const mutationKey = ['syncTenantTemplates'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncTenantTemplates>>, void> = () => {
+
+
+          return  syncTenantTemplates(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncTenantTemplatesMutationResult = NonNullable<Awaited<ReturnType<typeof syncTenantTemplates>>>
+
+    export type SyncTenantTemplatesMutationError = ErrorType<void>
+
+    /**
+ * @summary Explicitly synchronize template statuses with Meta
+ */
+export const useSyncTenantTemplates = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncTenantTemplates>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof syncTenantTemplates>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSyncTenantTemplatesMutationOptions(options));
+    }
 
 export const getLoginTenantUserUrl = () => {
 

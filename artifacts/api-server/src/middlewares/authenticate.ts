@@ -2,12 +2,18 @@ import { Request, Response, NextFunction } from "express";
 import { verifyToken, type JwtPayload } from "../lib/jwt";
 import { UserModel } from "../models/User";
 import { runWithTenant } from "../lib/tenantDatabase";
+import { cachedValue } from "../lib/performanceCache";
 
 export interface AuthRequest extends Request {
   user?: JwtPayload;
+  authenticationVerified?: boolean;
 }
 
 export function authenticate(req: AuthRequest, res: Response, next: NextFunction): void {
+  if (req.authenticationVerified) {
+    next();
+    return;
+  }
   // Accept token from Authorization: Bearer header (primary) or cookie (fallback)
   let token: string | undefined;
 
@@ -26,18 +32,21 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
   try {
     req.user = verifyToken(token);
     if (req.user.kind === "master") {
+      req.authenticationVerified = true;
       next();
       return;
     }
-    UserModel.findById(req.user.userId)
-      .select("active")
-      .lean()
+    cachedValue(`auth:${req.user.userId}`, 60_000, () =>
+      UserModel.findById(req.user!.userId).select("active").lean().exec())
       .then((user) => {
         if (!user || user.active === false) {
           res.status(403).json({ error: "This account is inactive" });
           return;
         }
-        void runWithTenant(req.user!.userId, () => next()).catch(() =>
+        void runWithTenant(req.user!.userId, () => {
+          req.authenticationVerified = true;
+          next();
+        }).catch(() =>
           res.status(500).json({ error: "Unable to initialize tenant database" }),
         );
       })

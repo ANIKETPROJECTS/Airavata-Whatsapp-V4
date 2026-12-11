@@ -144,14 +144,18 @@ router.post("/templates/header-media", authenticate, headerMediaUpload.single("f
  * GET /api/templates
  * Returns all templates for the user, syncing statuses from Meta in the background.
  */
-router.get("/templates", authenticate, async (req: AuthRequest, res) => {
-  try {
-    // Best-effort status sync from Meta
+const templateSyncTimes = new Map<string, number>();
+const templateSyncs = new Map<string, Promise<void>>();
+async function syncTenantTemplates(userId: string, force = false): Promise<void> {
+  const running = templateSyncs.get(userId);
+  if (running) return running;
+  if (!force && Date.now() - (templateSyncTimes.get(userId) ?? 0) < 600_000) return;
+  templateSyncTimes.set(userId, Date.now());
+  const task = (async () => {
     let liveTemplates: Awaited<ReturnType<typeof getMetaTemplates>> = [];
-    try {
-      liveTemplates = await getMetaTemplates(req.user!.userId);
+      liveTemplates = await getMetaTemplates(userId);
       const metaByName = new Map(liveTemplates.map((t) => [t.name, t]));
-      const dbTemplates = await TemplateModel.find({ userId: req.user!.userId }).lean();
+      const dbTemplates = await TemplateModel.find({ userId }).lean();
 
       const ops = dbTemplates
         .filter((t) => {
@@ -179,27 +183,31 @@ router.get("/templates", authenticate, async (req: AuthRequest, res) => {
       // This is a background status refresh, not a template edit. Keep it
       // from bumping updatedAt every time the Manage Templates page is opened.
       if (ops.length) await TemplateModel.bulkWrite(ops, { timestamps: false });
-    } catch {
-      // Sync failure is non-fatal — serve stale status rather than error
-    }
+  })().finally(() => templateSyncs.delete(userId));
+  templateSyncs.set(userId, task);
+  return task;
+}
+
+router.post("/templates/sync", authenticate, async (req: AuthRequest, res) => {
+  try {
+    await syncTenantTemplates(req.user!.userId, true);
+    res.json({ ok: true });
+  } catch (err: unknown) {
+    res.status(502).json({ error: err instanceof Error ? err.message : "Template sync failed" });
+  }
+});
+
+router.get("/templates", authenticate, async (req: AuthRequest, res) => {
+  try {
+    // Local reads never wait on Meta. Single-flight throttles automatic sync.
+    void syncTenantTemplates(req.user!.userId).catch(() => undefined);
 
     const templates = await TemplateModel.find({ userId: req.user!.userId })
       .sort({ createdAt: -1 })
       .lean();
 
-    const metaByName = new Map(liveTemplates.map((template) => [template.name, template]));
     res.json({
-      templates: templates.map((template) => {
-        const live = metaByName.get(String(template.name));
-        const category = metaTemplateCategory(live?.category);
-        const status = metaTemplateStatus(live?.status);
-        return shape({
-          ...template,
-          ...(live?.components ? { metaComponents: live.components } : {}),
-          ...(status ? { status } : {}),
-          ...(category ? { category } : {}),
-        });
-      }),
+      templates: templates.map(template => shape(template)),
     });
   } catch (err: unknown) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });

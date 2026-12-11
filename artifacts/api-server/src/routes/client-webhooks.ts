@@ -5,7 +5,7 @@ import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { CLIENT_WEBHOOK_EVENTS, WebhookModel } from "../models/Webhook";
 
 const router = Router();
-router.use(authenticate);
+router.use("/webhooks", authenticate);
 
 function serializeWebhook(webhook: {
   _id: unknown;

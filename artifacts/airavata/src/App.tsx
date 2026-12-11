@@ -9,7 +9,9 @@ import Login from './pages/Login';
 import Privacy from './pages/Privacy';
 import MasterAdmin from './pages/MasterAdmin';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchIntervalInBackground: false } },
+});
 
 /** Renders a full-page loading spinner while the session is being restored. */
 function LoadingScreen() {

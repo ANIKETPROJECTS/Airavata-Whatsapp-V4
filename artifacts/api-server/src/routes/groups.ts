@@ -5,7 +5,7 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 
 const router = Router();
-router.use(authenticate);
+router.use("/groups", authenticate);
 
 // GET /api/groups  — list groups with member counts
 router.get("/groups", async (req: AuthRequest, res) => {

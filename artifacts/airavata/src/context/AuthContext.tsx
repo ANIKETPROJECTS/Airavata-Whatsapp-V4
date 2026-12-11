@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleProfileChanged = (event: StorageEvent) => {
       if (event.key === USER_PROFILE_CHANGED_KEY) syncVisibleSession();
     };
-    const interval = window.setInterval(syncVisibleSession, 15_000);
+    const interval = window.setInterval(syncVisibleSession, 300_000);
 
     window.addEventListener('focus', syncVisibleSession);
     window.addEventListener('storage', handleProfileChanged);

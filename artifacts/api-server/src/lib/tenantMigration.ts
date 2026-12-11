@@ -7,6 +7,7 @@ import {
 } from "./tenantDatabase";
 import { UserModel } from "../models/User";
 import { logger } from "./logger";
+import { setTimeout as pause } from "node:timers/promises";
 
 const TENANT_COLLECTIONS = [
   "agents",
@@ -54,21 +55,17 @@ async function copyCollection(
   collectionName: CollectionName,
   userId: mongoose.Types.ObjectId,
 ) {
-  const documents = await source
+  const sourceCount = await source.collection(collectionName).countDocuments({ userId });
+  const documents = source
     .collection(collectionName)
     .find({ userId })
-    .toArray();
-
-  if (documents.length === 0) {
-    return { collectionName, sourceCount: 0, targetCount: 0 };
-  }
+    .batchSize(500);
 
   const targetCollection = target.collection(collectionName);
-  const operations = [];
+  let operations: import("mongoose").mongo.AnyBulkWriteOperation[] = [];
 
-  for (const document of documents) {
+  for await (const document of documents) {
     let filter = { _id: document._id };
-    let replacement = document;
 
     /**
      * A previous migration or application write may have created the same
@@ -96,18 +93,22 @@ async function copyCollection(
           );
           continue;
         }
-        filter = { _id: existing._id };
-        replacement = { ...document, _id: existing._id };
+        continue; // Existing tenant data always wins over a legacy copy.
       }
     }
 
     operations.push({
-      replaceOne: {
+      updateOne: {
         filter,
-        replacement,
+        update: { $setOnInsert: document },
         upsert: true,
       },
     });
+    if (operations.length === 500) {
+      await targetCollection.bulkWrite(operations, { ordered: false });
+      operations = [];
+      await pause(100);
+    }
   }
 
   if (operations.length > 0) {
@@ -115,7 +116,7 @@ async function copyCollection(
   }
 
   const targetCount = await targetCollection.countDocuments({ userId });
-  return { collectionName, sourceCount: documents.length, targetCount };
+  return { collectionName, sourceCount, targetCount };
 }
 
 export async function migrateExistingUser(userId: string) {
@@ -144,7 +145,7 @@ export async function migrateExistingUser(userId: string) {
     collections.push(await copyCollection(source, target, collectionName, id));
   }
 
-  const verified = collections.every((item) => item.sourceCount === item.targetCount);
+  const verified = collections.every((item) => item.sourceCount <= item.targetCount);
   if (verified) {
     await migrationState.updateOne(
       { userId: id },

@@ -9,6 +9,20 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Get the tenant dashboard snapshot cached for sixty seconds
+ */
+export const GetDashboardSummaryResponse = zod.record(zod.string(), zod.unknown())
+
+
+/**
+ * @summary Explicitly synchronize template statuses with Meta
+ */
+export const SyncTenantTemplatesResponse = zod.object({
+  "ok": zod.boolean()
+})
+
+
+/**
  * @summary Sign in to an Airavata tenant workspace
  */
 

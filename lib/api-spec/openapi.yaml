@@ -19,6 +19,42 @@ tags:
   - name: messagingUsage
     description: Current tenant WhatsApp daily usage
 paths:
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get the tenant dashboard snapshot cached for sixty seconds
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Combined local dashboard snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "401":
+          description: Authentication required
+  /templates/sync:
+    post:
+      operationId: syncTenantTemplates
+      tags: [templates]
+      summary: Explicitly synchronize template statuses with Meta
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Templates synchronized
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+        "502":
+          description: Meta template synchronization failed
   /auth/login:
     post:
       operationId: loginTenantUser

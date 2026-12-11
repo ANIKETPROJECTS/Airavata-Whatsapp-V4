@@ -948,10 +948,7 @@ router.post(
  * Reports whether the authenticated user's old control-plane credential can
  * be restored. Credential contents and identifiers are never returned.
  */
-router.get(
-  "/integration/facebook/recovery-status",
-  authenticate,
-  async (req: AuthRequest, res) => {
+export async function facebookRecoveryStatus(req: AuthRequest, res: Response) {
     try {
       const userId = new mongoose.Types.ObjectId(req.user!.userId);
       const userIdString = String(userId);
@@ -1007,8 +1004,8 @@ router.get(
       logger.error({ err: error, userId: req.user!.userId }, "Facebook credential recovery status lookup failed");
       res.status(500).json({ error: "Unable to check for a saved Facebook connection" });
     }
-  },
-);
+}
+router.get("/integration/facebook/recovery-status", authenticate, facebookRecoveryStatus);
 
 /**
  * POST /api/integration/facebook/restore-legacy
@@ -1270,10 +1267,7 @@ router.post(
 /**
  * GET /api/integration/facebook/status
  */
-router.get(
-  "/integration/facebook/status",
-  authenticate,
-  async (req: AuthRequest, res) => {
+export async function facebookConnectionStatus(req: AuthRequest, res: Response) {
     const user = await UserModel.findById(req.user!.userId).select(
       "email isProtectedMasterAdmin metaWabaConnected metaWabaId metaPhoneNumberId",
     );
@@ -1302,8 +1296,8 @@ router.get(
       credentialReadable: protectedAccount || credentialReadable,
       isProtectedMasterAdmin: protectedAccount,
     });
-  },
-);
+}
+router.get("/integration/facebook/status", authenticate, facebookConnectionStatus);
 
 /**
  * GET /api/integration/whatsapp/catalog-settings

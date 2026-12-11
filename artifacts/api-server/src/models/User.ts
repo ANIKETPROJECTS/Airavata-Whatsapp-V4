@@ -1,4 +1,5 @@
 import { Schema, model, type InferSchemaType } from "mongoose";
+import { invalidatePerformanceCache } from "../lib/performanceCache";
 const userSchema = new Schema(
   {
     businessName: { type: String, required: true, trim: true },
@@ -93,5 +94,15 @@ const userSchema = new Schema(
   },
   { timestamps: true },
 );
+// Invalidate after successful user changes, including administrative edits.
+// Clearing these small caches also handles updateMany without guessing IDs.
+function invalidateUserCaches() {
+  invalidatePerformanceCache("auth:");
+  invalidatePerformanceCache("tenant:");
+}
+userSchema.post("save", invalidateUserCaches);
+userSchema.post("updateOne", invalidateUserCaches);
+userSchema.post("updateMany", invalidateUserCaches);
+userSchema.post("findOneAndUpdate", invalidateUserCaches);
 export type User = InferSchemaType<typeof userSchema>;
 export const UserModel = model("User", userSchema);

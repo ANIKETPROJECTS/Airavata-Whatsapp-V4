@@ -40,7 +40,7 @@ const router = Router();
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_ORDER_BODY = "Your order is ready. Review the details and pay securely in WhatsApp.";
 
-router.use(authenticate);
+router.use("/wa-pay", authenticate);
 
 function apiDate(value: unknown): string | null {
   return value instanceof Date && Number.isFinite(value.getTime()) ? value.toISOString() : null;

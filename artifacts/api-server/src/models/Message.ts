@@ -1,5 +1,6 @@
 import { Schema, type InferSchemaType } from "mongoose";
 import { tenantModel } from "../lib/tenantDatabase";
+import { refreshMessageContacts } from "../lib/conversationSummary";
 
 const messageSchema = new Schema(
   {
@@ -40,6 +41,30 @@ const messageSchema = new Schema(
 // makes concurrent AutoGamma retries atomic without changing legacy messages.
 messageSchema.index({ externalMessageId: 1 }, { unique: true, sparse: true });
 messageSchema.index({ userId: 1, contactId: 1, createdAt: -1 });
+
+messageSchema.post("save", async function (doc) {
+  await refreshMessageContacts(this.collection.conn!.db!, [{ userId: doc.userId, contactId: doc.contactId }]);
+});
+messageSchema.post("insertMany", async function (this: any, docs: any) {
+  await refreshMessageContacts(this.db.db!, docs.map((doc: any) => ({ userId: doc.userId, contactId: doc.contactId })));
+});
+// Capture affected IDs before status changes (including failure webhooks).
+for (const operation of ["updateOne", "updateMany", "findOneAndUpdate"] as const) {
+  messageSchema.pre(operation, async function () {
+    (this as any).cast(this.model);
+    (this as any)._summaryPairs = await this.model.collection.find(
+      this.getFilter(), { projection: { userId: 1, contactId: 1 } },
+    ).toArray();
+  });
+  messageSchema.post(operation, async function () {
+    const pairs = (this as any)._summaryPairs ?? [];
+    // Upserts have no preimage; include the newly inserted message as well.
+    const found = await this.model.collection.find(
+      this.getFilter(), { projection: { userId: 1, contactId: 1 } },
+    ).toArray();
+    await refreshMessageContacts(this.model.db.db!, [...pairs, ...found]);
+  });
+}
 
 export type Message = InferSchemaType<typeof messageSchema>;
 

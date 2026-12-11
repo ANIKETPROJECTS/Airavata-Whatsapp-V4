@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { cachedValue, invalidatePerformanceCache } from "../lib/performanceCache";
 import mongoose from "mongoose";
 import { ContactModel } from "../models/Contact";
 import { GroupModel } from "../models/Group";
@@ -12,7 +13,17 @@ import { emitContactCreatedEvents, emitContactCreatedEvent } from "../lib/client
 import { normalizeContactPhone, sameContactPhone, tryNormalizeContactPhone } from "../lib/contactPhone";
 
 const router = Router();
-router.use(authenticate);
+router.use("/contacts", authenticate);
+router.use("/contacts", (req: AuthRequest, res, next) => {
+  if (req.method !== "GET") res.once("finish", () => {
+    if (res.statusCode < 400 && req.user) {
+      invalidatePerformanceCache(`contacts-total:${req.user.userId}`);
+      invalidatePerformanceCache(`contacts-countries:${req.user.userId}`);
+      invalidatePerformanceCache(`dashboard:${req.user.userId}`);
+    }
+  });
+  next();
+});
 
 const KNOWN_COUNTRY_CODES = [
   "1", "7", "20", "27", "31", "33", "34", "39", "41", "44", "49",
@@ -212,8 +223,11 @@ router.get("/contacts", async (req: AuthRequest, res) => {
         .populate({ path: "groupIds", select: "name", strictPopulate: false })
         .sort({ createdAt: -1 })
         .skip(skip)
-        .limit(limitNum),
-      ContactModel.countDocuments(filter),
+        .limit(limitNum)
+        .lean(),
+      Object.keys(filter).length === 1
+        ? cachedValue(`contacts-total:${req.user!.userId}`, 60_000, () => ContactModel.countDocuments(filter).exec())
+        : ContactModel.countDocuments(filter),
     ]);
     const contactIds = contacts.map((contact) => contact._id);
     const [latestRows, unreadRows] = await Promise.all([
@@ -361,15 +375,16 @@ router.get("/contacts", async (req: AuthRequest, res) => {
 // GET /api/contacts/countries — only country codes represented in this workspace
 router.get("/contacts/countries", async (req: AuthRequest, res) => {
   try {
+    const countries = await cachedValue(`contacts-countries:${req.user!.userId}`, 600_000, async () => {
     const contacts = await ContactModel.find({ userId: req.user!.userId }).select("phone").lean();
     const counts = new Map<string, number>();
     for (const contact of contacts) {
       const code = countryCodeFromPhone(contact.phone);
       counts.set(code, (counts.get(code) ?? 0) + 1);
     }
-    res.json({
-      countries: [...counts.entries()].map(([code, count]) => ({ code, count })),
+    return [...counts.entries()].map(([code, count]) => ({ code, count }));
     });
+    res.json({ countries });
   } catch (error) {
     logger.error({ err: error }, "Country filter options failed");
     res.status(500).json({ error: "Internal server error" });

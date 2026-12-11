@@ -5,7 +5,7 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 
 const router = Router();
-router.use(authenticate);
+router.use("/tags", authenticate);
 
 // GET /api/tags
 router.get("/tags", async (req: AuthRequest, res) => {

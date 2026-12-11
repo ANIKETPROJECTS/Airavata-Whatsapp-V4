@@ -1,7 +1,8 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { UserModel } from "../models/User";
-import { signToken } from "../lib/jwt";
+import { signToken, verifyToken } from "../lib/jwt";
+import { invalidatePerformanceCache } from "../lib/performanceCache";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import { ensureTenantDatabase } from "../lib/tenantDatabase";
@@ -190,7 +191,16 @@ router.post("/auth/login", async (req, res) => {
 });
 
 // POST /api/auth/logout
-router.post("/auth/logout", (_req, res) => {
+router.post("/auth/logout", (req, res) => {
+  const token = req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.slice(7) : req.cookies?.[COOKIE_NAME];
+  if (token) {
+    try {
+      const { userId } = verifyToken(token);
+      invalidatePerformanceCache(`auth:${userId}`);
+      invalidatePerformanceCache(`tenant:${userId}`);
+    } catch { /* Logout must also clear an expired session cookie. */ }
+  }
   res.clearCookie(COOKIE_NAME, { path: "/" });
   res.json({ ok: true });
 });

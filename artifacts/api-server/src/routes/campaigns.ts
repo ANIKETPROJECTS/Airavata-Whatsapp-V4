@@ -4,6 +4,7 @@
  */
 
 import { Router } from "express";
+import { cachedValue, peekCachedValue } from "../lib/performanceCache";
 import multer from "multer";
 import mongoose from "mongoose";
 import { CampaignModel } from "../models/Campaign";
@@ -219,7 +220,7 @@ interface ReconciledCampaignCounts {
  * idempotent source of truth, so reports use per-send status rows to repair
  * both old inflated counters and any future duplicate notifications.
  */
-async function getReconciledCampaignCounts(
+export async function getReconciledCampaignCounts(
   userId: mongoose.Types.ObjectId,
   campaignIds: mongoose.Types.ObjectId[],
 ): Promise<Map<string, ReconciledCampaignCounts>> {
@@ -272,7 +273,7 @@ async function getReconciledCampaignCounts(
   );
 }
 
-function statsForCampaign(
+export function statsForCampaign(
   campaign: Record<string, unknown> & { _id: unknown },
   reconciledCounts: Map<string, ReconciledCampaignCounts>,
 ): unknown {
@@ -1520,10 +1521,7 @@ router.get(
  * WhatsApp message is the source of truth, so Meta's duplicate status
  * webhooks cannot inflate the overview.
  */
-router.get(
-  "/messages/stats/summary",
-  authenticate,
-  async (req: AuthRequest, res) => {
+export async function messageStatsSummary(req: AuthRequest, res: import("express").Response) {
     try {
       const userId = new mongoose.Types.ObjectId(req.user!.userId);
       const hasMessageId = {
@@ -1533,6 +1531,7 @@ router.get(
         ],
       };
 
+      const mongoStats = await cachedValue(`message-stats:${userId}`, 300_000, async () => {
       const [row] = await MessageModel.aggregate<{
         totalSent: number;
         totalDelivered: number;
@@ -1595,13 +1594,14 @@ router.get(
         direction: "INBOUND",
       });
 
-      const mongoStats = {
+      return {
         totalSent: row?.totalSent ?? 0,
         totalDelivered: row?.totalDelivered ?? 0,
         totalRead: row?.totalRead ?? 0,
         totalFailed: row?.totalFailed ?? 0,
         totalReceived,
       };
+      });
 
       let stats = mongoStats;
       let source: {
@@ -1609,6 +1609,7 @@ router.get(
         delivered: "META" | "MONGODB";
         read: "MONGODB";
         failed: "MONGODB";
+        received: "META" | "MONGODB";
       } = {
         sent: "MONGODB",
         delivered: "MONGODB",
@@ -1619,7 +1620,15 @@ router.get(
       let metaWindow: { start: number; end: number; lookbackDays: number } | null = null;
 
       try {
-        const metaStats = await getMetaMessagingAnalytics(String(req.user!.userId));
+        // Refresh once per five minutes without holding the response open.
+        const metaKey = `meta-message-stats:${userId}`;
+        void cachedValue(metaKey, 300_000, () => getMetaMessagingAnalytics(String(userId))
+          .catch(err => {
+            logger.warn({ err, userId: String(userId) }, "Background Meta analytics refresh failed");
+            return null;
+          }));
+        const metaStats = peekCachedValue<Awaited<ReturnType<typeof getMetaMessagingAnalytics>>>(metaKey);
+        if (metaStats) {
         stats = {
           ...mongoStats,
           totalSent: metaStats.sent,
@@ -1637,6 +1646,7 @@ router.get(
           end: metaStats.end,
           lookbackDays: metaStats.lookbackDays,
         };
+        }
       } catch (err: unknown) {
         // Accounts that have not connected WhatsApp yet still get the local
         // overview. A connected account's Meta API errors are surfaced below
@@ -1668,7 +1678,7 @@ router.get(
         .status(500)
         .json({ error: err instanceof Error ? err.message : "Unknown error" });
     }
-  },
-);
+}
+router.get("/messages/stats/summary", authenticate, messageStatsSummary);
 
 export default router;

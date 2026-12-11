@@ -3,7 +3,7 @@
  * Returns real conversation data from MongoDB and lets agents reply.
  */
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import mongoose from "mongoose";
 import multer from "multer";
 import { MessageModel } from "../models/Message";
@@ -15,6 +15,7 @@ import { withCreditCharge } from "../lib/creditDeduction";
 import { deriveConversationTabState } from "../lib/conversationTabState";
 import { buildConversationActivityMatch } from "../lib/conversationActivityQuery";
 import { runWithTenant } from "../lib/tenantDatabase";
+import { fastConversations } from "../lib/fastConversations";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -26,10 +27,10 @@ const router = Router();
 // ── GET /api/conversations
 // Returns all conversations for the logged-in user (latest message per contact)
 
-router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
+export async function legacyConversations(req: AuthRequest, res: Response, maximumLimit = 100, session?: mongoose.mongo.ClientSession, frozenNow?: number) {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
-    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), maximumLimit);
     const beforeAtRaw = typeof req.query.beforeAt === "string" ? req.query.beforeAt : "";
     const beforeId = typeof req.query.beforeId === "string" ? req.query.beforeId : "";
     const requestedTab = typeof req.query.tab === "string" ? req.query.tab.toUpperCase() : "";
@@ -61,9 +62,9 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
         },
       },
       { $unwind: "$contact" },
-    ]);
+    ]).session(session ?? null);
 
-    const now = Date.now();
+    const now = frozenNow ?? Date.now();
     const twentyFourHours = 24 * 60 * 60 * 1000;
 
     // Derive the Live Chat tabs from inbound replies and successful template sends.
@@ -88,7 +89,7 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
           },
         },
       },
-    ]);
+    ]).session(session ?? null);
     const activityByContact = new Map(
       activityRows.map((row) => [
         String(row._id),
@@ -186,7 +187,7 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
             },
           },
           { $group: { _id: "$contactId", unread: { $sum: 1 } } },
-        ])
+        ]).session(session ?? null)
       : [];
     const unreadByContact = new Map(
       unreadRows.map((row) => [String(row._id), Number(row.unread ?? 0)]),
@@ -209,6 +210,17 @@ router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
   } catch (err: unknown) {
     logger.error({ err }, "GET /conversations failed");
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+}
+
+router.get("/conversations", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const fast = await fastConversations(new mongoose.Types.ObjectId(req.user!.userId), req.query);
+    if (fast) { res.json(fast); return; }
+    await legacyConversations(req, res);
+  } catch (err) {
+    logger.error({ err }, "Fast conversations failed; serving legacy response");
+    await legacyConversations(req, res);
   }
 });
 
@@ -253,7 +265,7 @@ router.post("/conversations/:contactId/read", authenticate, async (req: AuthRequ
     const contactId = new mongoose.Types.ObjectId(req.params.contactId);
     const contact = await ContactModel.findOneAndUpdate(
       { _id: contactId, userId },
-      { $set: { lastReadAt: new Date() } },
+      { $set: { lastReadAt: new Date(), unreadCount: 0 }, $inc: { conversationRevision: 1 } },
       { returnDocument: "after" },
     ).lean();
     if (!contact) return res.status(404).json({ error: "Contact not found" });
@@ -280,7 +292,7 @@ router.put("/conversations/:contactId/status", authenticate, async (req: AuthReq
       {
         $set: {
           chatState: requestedStatus === "Resolved" ? "CLOSED" : "ACTIVE",
-          ...(requestedStatus === "Resolved" ? { lastReadAt: new Date() } : {}),
+          ...(requestedStatus === "Resolved" ? { lastReadAt: new Date(), unreadCount: 0 } : {}),
         },
         ...(requestedStatus === "Resolved"
           ? { $unset: { aiSmartBotSessionStartedAt: 1, aiSmartBotLastActivityAt: 1 } }

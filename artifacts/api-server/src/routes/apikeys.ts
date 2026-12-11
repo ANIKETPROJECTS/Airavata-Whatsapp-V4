@@ -9,7 +9,7 @@ import { getCredentials } from "../lib/whatsapp";
 const router = Router();
 
 // All routes require auth
-router.use(authenticate);
+router.use("/apikeys", authenticate);
 
 /** Generate a secure random key: aira_<40 random hex chars> */
 function generateRawKey(): string {

@@ -1062,6 +1062,12 @@ export interface WhatsAppCatalogProductDeleteResponse {
   ok: boolean;
 }
 
+export type GetDashboardSummary200 = { [key: string]: unknown };
+
+export type SyncTenantTemplates200 = {
+  ok: boolean;
+};
+
 export type ListTenantConversationsParams = {
 /**
  * @minimum 1

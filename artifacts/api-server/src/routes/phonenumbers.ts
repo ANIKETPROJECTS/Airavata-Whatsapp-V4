@@ -4,7 +4,7 @@
  * Meta deprecated messaging_limit_tier; use the Business Manager messaging
  * limit field for the current limit shown in WhatsApp Manager.
  */
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { getCredentials, logMetaTokenAuthFailure } from "../lib/whatsapp";
 
@@ -12,7 +12,7 @@ const router = Router();
 
 const GRAPH_BASE = "https://graph.facebook.com/v20.0";
 
-router.get("/phonenumbers", authenticate, async (req: AuthRequest, res): Promise<void> => {
+export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<void> {
   try {
     const { wabaId, accessToken } = await getCredentials(req.user!.userId, {
       allowEnvFallback: false,
@@ -89,6 +89,7 @@ router.get("/phonenumbers", authenticate, async (req: AuthRequest, res): Promise
     }
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }
-});
+}
+router.get("/phonenumbers", authenticate, getPhoneNumbers);
 
 export default router;

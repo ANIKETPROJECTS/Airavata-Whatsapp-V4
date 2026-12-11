@@ -5,7 +5,7 @@ import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolveAudience, type AudienceFilter } from "../lib/audienceResolver";
 
 const router = Router();
-router.use(authenticate);
+router.use("/audience-segments", authenticate);
 
 function shape(segment: { _id: unknown; name: string; filter: unknown; estimatedCount?: number; createdAt?: Date; updatedAt?: Date }) {
   return {

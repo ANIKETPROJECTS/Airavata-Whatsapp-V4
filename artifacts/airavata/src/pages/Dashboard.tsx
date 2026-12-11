@@ -259,24 +259,34 @@ export default function Dashboard() {
   );
   const [restoringFacebookConnection, setRestoringFacebookConnection] = useState(false);
   const [retryingWhatsAppSetup, setRetryingWhatsAppSetup] = useState(false);
-  const { data: recoveryStatus } = useQuery<FacebookRecoveryStatus>({
-    queryKey: ['facebook-recovery-status', user?.id],
-    queryFn: () => api.get('/integration/facebook/recovery-status'),
-    enabled: Boolean(user && !user.metaWabaConnected && !user.isProtectedMasterAdmin),
-    refetchOnWindowFocus: true,
+  const { data: summary, isLoading: summaryLoading, refetch: refetchWaSetupStatus } = useQuery<{
+    recoveryStatus?: FacebookRecoveryStatus;
+    facebookStatus?: FacebookConnectionStatus;
+    waSetupStatus?: WhatsAppOnboardingStatus;
+    phoneData: { numbers: PhoneNumber[] };
+    statsData: MessageStatsResponse;
+    campaignsData: { campaigns: Campaign[] };
+    templatesData: { templates: TemplateRecord[] };
+    conversationsData: { conversations: Conversation[] };
+    contactsData: ContactsSummary;
+    flowsData: { flows: ChatbotFlow[] };
+    billingData: { balance: number; transactions: CreditTransaction[] };
+  }>({
+    queryKey: ['dashboard-summary', user?.id],
+    queryFn: () => api.get('/dashboard/summary'),
+    enabled: Boolean(user),
+    refetchInterval: 60_000,
   });
-  const { data: facebookStatus } = useQuery<FacebookConnectionStatus>({
-    queryKey: ['facebook-connection-status', user?.id],
-    queryFn: () => api.get('/integration/facebook/status'),
-    enabled: Boolean(user && user.metaWabaConnected && !user.isProtectedMasterAdmin),
-    refetchOnWindowFocus: true,
-  });
-  const { data: waSetupStatus, refetch: refetchWaSetupStatus } = useQuery<WhatsAppOnboardingStatus>({
-    queryKey: ['whatsapp-onboarding-status', user?.id],
-    queryFn: () => api.get('/whatsapp/status'),
-    enabled: Boolean(user && !user.isProtectedMasterAdmin),
-    refetchInterval: (query) => query.state.data?.connected ? 60_000 : 15_000,
-  });
+  const { recoveryStatus, facebookStatus, waSetupStatus, phoneData, statsData,
+    campaignsData, templatesData, conversationsData, contactsData, flowsData, billingData } = summary ?? {};
+  const phoneLoading = summaryLoading;
+  const statsLoading = summaryLoading;
+  const campaignsLoading = summaryLoading;
+  const templatesLoading = summaryLoading;
+  const conversationsLoading = summaryLoading;
+  const contactsLoading = summaryLoading;
+  const flowsLoading = summaryLoading;
+  const billingLoading = summaryLoading;
   const webhookRepairAttempted = useRef<string | null>(null);
 
   useEffect(() => {
@@ -336,54 +346,6 @@ export default function Dashboard() {
     return () => window.removeEventListener('focus', onFocus);
   }, [refreshUser]);
 
-  const { data: phoneData, isLoading: phoneLoading } = useQuery<{ numbers: PhoneNumber[] }>({
-    queryKey: ['dashboard-phonenumbers', user?.id],
-    queryFn: () => api.get('/phonenumbers'),
-    enabled: Boolean(
-      user?.metaWabaConnected ||
-      facebookStatus?.connected ||
-      (facebookStatus?.credentialStored && facebookStatus.credentialReadable),
-    ),
-    retry: false,
-    refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
-  });
-  const { data: statsData, isLoading: statsLoading } = useQuery<MessageStatsResponse>({
-    queryKey: ['messages-stats'],
-    queryFn: () => api.get('/messages/stats/summary'),
-    refetchInterval: 30_000,
-  });
-  const { data: campaignsData, isLoading: campaignsLoading } = useQuery<{ campaigns: Campaign[] }>({
-    queryKey: ['campaigns'],
-    queryFn: () => api.get('/campaigns'),
-    refetchInterval: 30_000,
-  });
-  const { data: templatesData, isLoading: templatesLoading } = useQuery<{ templates: TemplateRecord[] }>({
-    queryKey: ['templates'],
-    queryFn: () => api.get('/templates'),
-    refetchInterval: 60_000,
-  });
-  const { data: conversationsData, isLoading: conversationsLoading } = useQuery<{ conversations: Conversation[] }>({
-    queryKey: ['dashboard-conversations'],
-    queryFn: () => api.get('/conversations'),
-    refetchInterval: 30_000,
-  });
-  const { data: contactsData, isLoading: contactsLoading } = useQuery<ContactsSummary>({
-    queryKey: ['dashboard-contacts-summary'],
-    queryFn: () => api.get('/contacts?limit=1'),
-    refetchInterval: 60_000,
-  });
-  const { data: flowsData, isLoading: flowsLoading } = useQuery<{ flows: ChatbotFlow[] }>({
-    queryKey: ['dashboard-chatbot-flows'],
-    queryFn: () => api.get('/chatbot/flows'),
-    refetchInterval: 60_000,
-  });
-  const { data: billingData, isLoading: billingLoading } = useQuery<{ balance: number; transactions: CreditTransaction[] }>({
-    queryKey: ['dashboard-billing'],
-    queryFn: () => api.get('/billing'),
-    enabled: !isMetaDirect,
-    refetchInterval: 30_000,
-  });
 
   const stats = statsData?.stats;
   const campaigns = campaignsData?.campaigns ?? [];

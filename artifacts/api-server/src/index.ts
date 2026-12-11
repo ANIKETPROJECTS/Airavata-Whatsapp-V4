@@ -6,6 +6,7 @@ import { UserModel } from "./models/User";
 import { startCampaignWorker } from "./lib/campaignWorker";
 import { startChatbotIdleWorker } from "./lib/chatbotIdleWorker";
 import { migrateAllExistingUsers } from "./lib/tenantMigration";
+import { runPerformanceMigrations } from "./lib/performanceMigrations";
 import { runWhatsAppOnboardingSweep } from "./routes/integration";
 import {
   ensureEcosystemWebhookSubscription,
@@ -48,7 +49,6 @@ connectToDatabase()
         if (!Number.isInteger(setting.marketingRate) || setting.marketingRate < 1) updates.marketingRate = 3;
         if (Object.keys(updates).length > 0) await CreditSettingModel.updateOne({ _id: setting._id }, { $set: updates });
       }
-      await CreditSettingModel.deleteMany({ key: "creditsPerMessage" });
     });
   })
   .then(() => {
@@ -64,18 +64,6 @@ connectToDatabase()
     );
   })
   .then(() => {
-    return migrateAllExistingUsers();
-  })
-  .then((migrationReport) => {
-    logger.info(
-      {
-        totalUsers: migrationReport.totalUsers,
-        verifiedUsers: migrationReport.verifiedUsers,
-      },
-      "Tenant database migration check completed",
-    );
-  })
-  .then(() => {
     app.listen(port, (err) => {
       if (err) {
         logger.error({ err }, "Error listening on port");
@@ -83,6 +71,20 @@ connectToDatabase()
       }
 
       logger.info({ port }, "Server listening");
+      // Additive migration work begins only after requests can be served.
+      let performanceMigrationRunning = false;
+      const runPerformanceMaintenance = async () => {
+        if (performanceMigrationRunning) return;
+        performanceMigrationRunning = true;
+        try { await runPerformanceMigrations(); }
+        catch (err) { logger.error({ err }, "Background performance maintenance failed"); }
+        finally { performanceMigrationRunning = false; }
+      };
+      void migrateAllExistingUsers()
+        .catch(err => logger.error({ err }, "Legacy additive migration failed"))
+        .then(runPerformanceMaintenance);
+      const performanceTimer = setInterval(() => void runPerformanceMaintenance(), 300_000);
+      performanceTimer.unref();
       startCampaignWorker();
       startChatbotIdleWorker();
       let onboardingSweepRunning = false;
