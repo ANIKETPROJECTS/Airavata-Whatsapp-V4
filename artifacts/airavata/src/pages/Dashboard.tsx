@@ -264,6 +264,7 @@ export default function Dashboard() {
     facebookStatus?: FacebookConnectionStatus;
     waSetupStatus?: WhatsAppOnboardingStatus;
     phoneData: { numbers: PhoneNumber[] };
+    phoneDataError?: string | null;
     statsData: MessageStatsResponse;
     campaignsData: { campaigns: Campaign[] };
     templatesData: { templates: TemplateRecord[] };
@@ -277,7 +278,7 @@ export default function Dashboard() {
     enabled: Boolean(user),
     refetchInterval: 60_000,
   });
-  const { recoveryStatus, facebookStatus, waSetupStatus, phoneData, statsData,
+  const { recoveryStatus, facebookStatus, waSetupStatus, phoneData, phoneDataError, statsData,
     campaignsData, templatesData, conversationsData, contactsData, flowsData, billingData } = summary ?? {};
   const phoneLoading = summaryLoading;
   const statsLoading = summaryLoading;
@@ -353,9 +354,9 @@ export default function Dashboard() {
   const conversations = conversationsData?.conversations ?? [];
   const flows = flowsData?.flows ?? [];
   const creditTransactions = billingData?.transactions ?? [];
-  const connectedPhone = phoneData?.numbers?.find(
-    (phone) => phone.status.trim().toUpperCase() === 'CONNECTED',
-  ) ?? phoneData?.numbers?.[0];
+  const connectedPhone = phoneData?.numbers?.[0];
+  const livePhoneStatus = connectedPhone?.status.trim().toUpperCase();
+  const livePhoneConnected = livePhoneStatus === 'CONNECTED';
   const isWhatsAppConnected = Boolean(user?.metaWabaConnected || facebookStatus?.connected || connectedPhone);
   const contactTotal = contactsData?.total ?? 0;
 
@@ -456,25 +457,30 @@ export default function Dashboard() {
           )}
 
         {(isWhatsAppConnected || waSetupStatus) && (
-          <div className={`flex flex-wrap items-center justify-between gap-4 rounded-none border bg-white px-5 py-4 shadow-sm ${waSetupStatus?.state === 'action_required' || waSetupStatus?.state === 'failed' ? 'border-red-200' : waSetupStatus?.connected ? 'border-green-200' : 'border-amber-200'}`}>
+        <div className={`flex flex-wrap items-center justify-between gap-4 rounded-none border bg-white px-5 py-4 shadow-sm ${waSetupStatus?.state === 'action_required' || waSetupStatus?.state === 'failed' ? 'border-red-200' : livePhoneConnected || (!connectedPhone && waSetupStatus?.connected) ? 'border-green-200' : 'border-amber-200'}`}>
             <div className="flex items-center gap-3">
-              <span className={`h-2.5 w-2.5 rounded-full ring-4 ${waSetupStatus?.connected ? 'bg-green-500 ring-green-100' : waSetupStatus?.state === 'action_required' || waSetupStatus?.state === 'failed' ? 'bg-red-500 ring-red-100' : 'animate-pulse bg-amber-500 ring-amber-100'}`} />
+            <span className={`h-2.5 w-2.5 rounded-full ring-4 ${livePhoneConnected || (!connectedPhone && waSetupStatus?.connected) ? 'bg-green-500 ring-green-100' : waSetupStatus?.state === 'action_required' || waSetupStatus?.state === 'failed' ? 'bg-red-500 ring-red-100' : 'animate-pulse bg-amber-500 ring-amber-100'}`} />
               <div>
                 <p className="text-xs text-gray-800">WhatsApp connection</p>
-                <p className="text-sm font-bold text-black">{user?.isProtectedMasterAdmin ? 'Connected' : waSetupStatus?.connected ? 'Connected' : waSetupStatus?.state === 'action_required' ? 'Action required' : waSetupStatus?.state === 'failed' ? 'Setup failed' : waSetupStatus?.state === 'signup_complete' ? 'Registration pending' : waSetupStatus?.state === 'registering' ? 'Registering number…' : waSetupStatus?.state === 'subscribing' ? 'Subscribing app…' : phoneLoading ? 'Checking status…' : connectedPhone?.status || 'Setup pending'}</p>
+              <p className="text-sm font-bold text-black">{user?.isProtectedMasterAdmin ? 'Connected' : connectedPhone && livePhoneStatus !== 'UNKNOWN' ? (livePhoneConnected ? 'Connected' : connectedPhone.status) : waSetupStatus?.state === 'action_required' ? 'Action required' : waSetupStatus?.state === 'failed' ? 'Setup failed' : waSetupStatus?.state === 'signup_complete' ? 'Registration pending' : waSetupStatus?.state === 'registering' ? 'Registering number…' : waSetupStatus?.state === 'subscribing' ? 'Subscribing app…' : phoneLoading ? 'Checking status…' : 'Setup pending'}</p>
                 {!waSetupStatus?.connected && waSetupStatus?.message ? <p className="mt-1 max-w-xl text-xs text-gray-600">{waSetupStatus.message}</p> : null}
               </div>
             </div>
             <div className="flex gap-6 text-xs">
-              <div><p className="text-gray-800">Quality</p><p className="mt-1 font-semibold text-black">{connectedPhone?.quality || waSetupStatus?.quality || '—'}</p></div>
-              <div><p className="text-gray-800">Messaging tier</p><p className="mt-1 font-semibold text-black">{formatMessagingTier(connectedPhone?.messagingTier || waSetupStatus?.tier || '—')}</p></div>
-              <div><p className="text-gray-800">Number</p><p className="mt-1 font-semibold text-black">{connectedPhone?.number || waSetupStatus?.phoneNumberId || '—'}</p></div>
+            <div data-testid="dashboard-whatsapp-quality"><p className="text-gray-800">Quality</p><p className="mt-1 font-semibold text-black">{connectedPhone?.quality || '—'}</p></div>
+            <div data-testid="dashboard-whatsapp-limit"><p className="text-gray-800">Messaging tier</p><p className="mt-1 font-semibold text-black">{formatMessagingTier(connectedPhone?.messagingTier || '—')}</p></div>
+            <div data-testid="dashboard-whatsapp-number"><p className="text-gray-800">Number</p><p className="mt-1 font-semibold text-black">{connectedPhone?.number || '—'}</p></div>
               {!waSetupStatus?.connected && !user?.isProtectedMasterAdmin && (
                 waSetupStatus?.errorCode === 190 || waSetupStatus?.errorCode === 102
                   ? <button onClick={() => launchFbSignup()} disabled={fbConnecting} className="rounded-md bg-red-600 px-3 py-2 font-semibold text-white disabled:opacity-60">{fbConnecting ? 'Connecting…' : 'Reconnect Facebook'}</button>
                   : <button onClick={() => void retryWhatsAppSetup()} disabled={retryingWhatsAppSetup || fbConnecting} className="rounded-md bg-amber-500 px-3 py-2 font-semibold text-white disabled:opacity-60">{retryingWhatsAppSetup ? 'Retrying…' : 'Retry setup'}</button>
               )}
             </div>
+          {phoneDataError && (
+            <p className="w-full text-xs text-amber-700" data-testid="dashboard-live-phone-data-error">
+              Live WhatsApp account details are temporarily unavailable.
+            </p>
+          )}
           </div>
         )}
 

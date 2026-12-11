@@ -3,7 +3,7 @@
  * Sending deducts 1 credit per recipient and stores per-message records.
  */
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { once } from "node:events";
 import { cachedValue, peekCachedValue } from "../lib/performanceCache";
 import multer from "multer";
@@ -148,10 +148,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function getMetaErrorDetails(
   response: unknown,
-  failureReason?: string,
-  metaErrorCode?: number,
-  metaErrorTitle?: string,
-  metaErrorDetails?: string,
+  failureReason?: string | null,
+  metaErrorCode?: number | null,
+  metaErrorTitle?: string | null,
+  metaErrorDetails?: string | null,
 ) {
   const error = asRecord(asRecord(response).error);
   const code = typeof error.code === "number" || typeof error.code === "string"
@@ -211,6 +211,132 @@ interface ReconciledCampaignCounts {
   delivered: number;
   read: number;
   failed: number;
+  totalRecords?: number;
+  reserved?: number;
+  sending?: number;
+  skipped?: number;
+  statusCounts?: Record<string, number>;
+}
+
+const CAMPAIGN_DETAIL_PAGE_SIZE = 50;
+const CAMPAIGN_DETAIL_STATUS_TTL = 30_000;
+const CAMPAIGN_EXPORT_BATCH_SIZE = 500;
+const CAMPAIGN_SEND_STATUSES = new Set([
+  "RESERVED",
+  "SENDING",
+  "SENT",
+  "DELIVERED",
+  "READ",
+  "FAILED",
+  "SKIPPED",
+] as const);
+const CAMPAIGN_RECIPIENT_STATUSES = new Set([
+  "QUEUED",
+  "ACTIVE",
+  "WAITING",
+  "COMPLETED",
+  "FAILED",
+  "SKIPPED",
+  "OPTED_OUT",
+] as const);
+
+function pageFromQuery(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, 1_000_000) : 1;
+}
+
+function statusFilterFromQuery<T extends string>(value: unknown, allowed: ReadonlySet<T>): T | undefined {
+  const status = String(value ?? "").trim().toUpperCase();
+  return status && status !== "ALL" && allowed.has(status as T) ? status as T : undefined;
+}
+
+function csvLine(values: unknown[]): string {
+  return `${values.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",")}\r\n`;
+}
+
+function exportFilename(name: unknown, suffix: string): string {
+  const stem = String(name ?? "campaign")
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase()
+    .slice(0, 80) || "campaign";
+  return `${stem}-${suffix}.csv`;
+}
+
+async function writeCsvChunk(res: Response, chunk: string) {
+  if (!res.write(chunk)) await once(res, "drain");
+}
+
+async function getCachedCampaignStatusTotals(
+  userId: mongoose.Types.ObjectId,
+  campaignId: mongoose.Types.ObjectId,
+): Promise<ReconciledCampaignCounts> {
+  return cachedValue(
+    `campaign-status-totals:${userId}:${campaignId}`,
+    CAMPAIGN_DETAIL_STATUS_TTL,
+    async () => {
+      const [totals] = await CampaignSendModel.aggregate<ReconciledCampaignCounts & {
+        sentOnly: number;
+        deliveredOnly: number;
+      }>([
+        { $match: { userId, campaignId } },
+        {
+          $group: {
+            _id: null,
+            totalRecords: { $sum: 1 },
+            sent: {
+              $sum: {
+                $cond: [{ $in: ["$status", ["SENT", "DELIVERED", "READ"]] }, 1, 0],
+              },
+            },
+            delivered: {
+              $sum: { $cond: [{ $in: ["$status", ["DELIVERED", "READ"]] }, 1, 0] },
+            },
+            read: { $sum: { $cond: [{ $eq: ["$status", "READ"] }, 1, 0] } },
+            failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+            reserved: { $sum: { $cond: [{ $eq: ["$status", "RESERVED"] }, 1, 0] } },
+            sending: { $sum: { $cond: [{ $eq: ["$status", "SENDING"] }, 1, 0] } },
+            skipped: { $sum: { $cond: [{ $eq: ["$status", "SKIPPED"] }, 1, 0] } },
+            sentOnly: { $sum: { $cond: [{ $eq: ["$status", "SENT"] }, 1, 0] } },
+            deliveredOnly: { $sum: { $cond: [{ $eq: ["$status", "DELIVERED"] }, 1, 0] } },
+          },
+        },
+        { $project: { _id: 0, totalRecords: 1, sent: 1, delivered: 1, read: 1, failed: 1, reserved: 1, sending: 1, skipped: 1, sentOnly: 1, deliveredOnly: 1 } },
+      ]);
+      const row = totals ?? {
+        totalRecords: 0,
+        sent: 0,
+        delivered: 0,
+        read: 0,
+        failed: 0,
+        reserved: 0,
+        sending: 0,
+        skipped: 0,
+        sentOnly: 0,
+        deliveredOnly: 0,
+      };
+      return {
+        totalRecords: row.totalRecords ?? 0,
+        sent: row.sent ?? 0,
+        delivered: row.delivered ?? 0,
+        read: row.read ?? 0,
+        failed: row.failed ?? 0,
+        reserved: row.reserved ?? 0,
+        sending: row.sending ?? 0,
+        skipped: row.skipped ?? 0,
+        statusCounts: {
+          RESERVED: row.reserved ?? 0,
+          SENDING: row.sending ?? 0,
+          SENT: row.sentOnly ?? 0,
+          DELIVERED: row.deliveredOnly ?? 0,
+          READ: row.read ?? 0,
+          FAILED: row.failed ?? 0,
+          SKIPPED: row.skipped ?? 0,
+        },
+      };
+    },
+  );
 }
 
 /**
@@ -285,7 +411,12 @@ export function statsForCampaign(
       : {};
   return {
     ...storedStats,
-    ...(counts ?? { sent: 0, delivered: 0, read: 0, failed: 0 }),
+    ...(counts ?? {
+      sent: storedStats.sent ?? 0,
+      delivered: storedStats.delivered ?? 0,
+      read: storedStats.read ?? 0,
+      failed: storedStats.failed ?? 0,
+    }),
   };
 }
 
@@ -532,13 +663,10 @@ router.get("/campaigns", authenticate, async (req: AuthRequest, res) => {
       },
     ]);
 
-    const reconciledCounts = await getReconciledCampaignCounts(
-      userId,
-      campaigns.map((campaign) => campaign._id as mongoose.Types.ObjectId),
-    );
+    const storedCampaignCounts = new Map<string, ReconciledCampaignCounts>();
     res.json({
       campaigns: campaigns.map((campaign) =>
-        shapeCampaign(campaign, statsForCampaign(campaign, reconciledCounts)),
+        shapeCampaign(campaign, statsForCampaign(campaign, storedCampaignCounts)),
       ),
     });
   } catch (err: unknown) {
@@ -768,6 +896,9 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
     const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const page = pageFromQuery(req.query.page);
+    const status = statusFilterFromQuery(req.query.status, CAMPAIGN_SEND_STATUSES);
+    const pageFilter = { userId, campaignId, ...(status ? { status } : {}) };
 
     const [campaign] = await CampaignModel.aggregate([
       {
@@ -788,133 +919,132 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
 
     if (!campaign) return res.status(404).json({ error: "Campaign not found" });
 
-    const reconciledCounts = await getReconciledCampaignCounts(
-      userId,
-      [campaign._id as mongoose.Types.ObjectId],
+    const statusTotals = await getCachedCampaignStatusTotals(userId, campaignId);
+    const recipientProgress = await cachedValue(
+      `campaign-recipient-progress:${userId}:${campaignId}`,
+      CAMPAIGN_DETAIL_STATUS_TTL,
+      async () => {
+        const [progress] = await CampaignRecipientModel.aggregate<{
+          queued: number;
+          active: number;
+          waiting: number;
+          completed: number;
+          failed: number;
+          skipped: number;
+          optedOut: number;
+          safetyPausedCount: number;
+          resumesAt: Date | null;
+        }>([
+          { $match: { campaignId, userId } },
+          {
+            $group: {
+              _id: null,
+              queued: { $sum: { $cond: [{ $eq: ["$status", "QUEUED"] }, 1, 0] } },
+              active: { $sum: { $cond: [{ $eq: ["$status", "ACTIVE"] }, 1, 0] } },
+              waiting: { $sum: { $cond: [{ $eq: ["$status", "WAITING"] }, 1, 0] } },
+              completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
+              failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+              skipped: { $sum: { $cond: [{ $eq: ["$status", "SKIPPED"] }, 1, 0] } },
+              optedOut: { $sum: { $cond: [{ $eq: ["$status", "OPTED_OUT"] }, 1, 0] } },
+              safetyPausedCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ["$status", "QUEUED"] },
+                        {
+                          $regexMatch: {
+                            input: { $ifNull: ["$lastError", ""] },
+                            regex: "Daily WhatsApp messaging limit safeguard reached",
+                          },
+                        },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              resumesAt: {
+                $max: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ["$status", "QUEUED"] },
+                        {
+                          $regexMatch: {
+                            input: { $ifNull: ["$lastError", ""] },
+                            regex: "Daily WhatsApp messaging limit safeguard reached",
+                          },
+                        },
+                      ],
+                    },
+                    "$nextActionAt",
+                    null,
+                  ],
+                },
+              },
+            },
+          },
+        ]);
+        return progress ?? null;
+      },
     );
 
-    const [recipientProgress] = await CampaignRecipientModel.aggregate<{
-      queued: number;
-      active: number;
-      waiting: number;
-      completed: number;
-      failed: number;
-      skipped: number;
-      optedOut: number;
-      safetyPausedCount: number;
-      resumesAt: Date | null;
-    }>([
-      { $match: { campaignId, userId } },
-      {
-        $group: {
-          _id: null,
-          queued: { $sum: { $cond: [{ $eq: ["$status", "QUEUED"] }, 1, 0] } },
-          active: { $sum: { $cond: [{ $eq: ["$status", "ACTIVE"] }, 1, 0] } },
-          waiting: { $sum: { $cond: [{ $eq: ["$status", "WAITING"] }, 1, 0] } },
-          completed: { $sum: { $cond: [{ $eq: ["$status", "COMPLETED"] }, 1, 0] } },
-          failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
-          skipped: { $sum: { $cond: [{ $eq: ["$status", "SKIPPED"] }, 1, 0] } },
-          optedOut: { $sum: { $cond: [{ $eq: ["$status", "OPTED_OUT"] }, 1, 0] } },
-          safetyPausedCount: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ["$status", "QUEUED"] },
-                    {
-                      $regexMatch: {
-                        input: { $ifNull: ["$lastError", ""] },
-                        regex: "Daily WhatsApp messaging limit safeguard reached",
-                      },
-                    },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          resumesAt: {
-            $max: {
-              $cond: [
-                {
-                  $and: [
-                    { $eq: ["$status", "QUEUED"] },
-                    {
-                      $regexMatch: {
-                        input: { $ifNull: ["$lastError", ""] },
-                        regex: "Daily WhatsApp messaging limit safeguard reached",
-                      },
-                    },
-                  ],
-                },
-                "$nextActionAt",
-                null,
-              ],
-            },
-          },
-        },
-      },
-    ]);
-
-    // Per-recipient breakdown (latest 200 messages)
-    const messages = await MessageModel.find({
-      campaignId,
-      userId,
-    })
-      .populate("contactId", "name phone")
-      .limit(200)
+    const sends = await CampaignSendModel.find(pageFilter)
+      .select("contactId status whatsappMessageId updatedAt metaErrorCode failureReason metaErrorTitle metaErrorDetails")
+      .sort({ createdAt: 1, _id: 1 })
+      .skip((page - 1) * CAMPAIGN_DETAIL_PAGE_SIZE)
+      .limit(CAMPAIGN_DETAIL_PAGE_SIZE)
       .lean();
+    const total = status
+      ? statusTotals.statusCounts?.[status] ?? 0
+      : statusTotals.totalRecords ?? 0;
+    const contactIds = [...new Set(sends.map((send) => String(send.contactId)))];
+    const contacts = contactIds.length
+      ? await ContactModel.find({
+          userId,
+          _id: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        })
+          .select("_id phone")
+          .lean()
+      : [];
+    const phoneByContact = new Map(contacts.map((contact) => [String(contact._id), contact.phone]));
 
-    const sends = await CampaignSendModel.find({
-      campaignId,
-      userId,
-    })
-      .populate("contactId", "name phone")
-      .sort({ createdAt: 1 })
-      .limit(5000)
-      .lean();
-
-    const template = asRecord(asRecord(campaign).template?.[0]);
+    const campaignRecord = campaign as Record<string, unknown> & {
+      _id: unknown;
+      template?: Array<Record<string, unknown>>;
+    };
+    const template = asRecord(campaignRecord.template?.[0]);
     const messageDetails = sends.map((send) => {
-      const contact = asRecord(send.contactId);
       const error = getMetaErrorDetails(
-        send.responsePayload,
+        null,
         send.failureReason,
         send.metaErrorCode,
         send.metaErrorTitle,
         send.metaErrorDetails,
       );
-      const phoneNumber = typeof contact.phone === "string" ? contact.phone : "—";
-      const request = send.requestPayload ??
-        (template.name ? buildTemplateRequestFallback(template, phoneNumber, campaign.variableValues) : null);
-      const response = send.responsePayload ??
-        (send.whatsappMessageId
-          ? { messages: [{ id: send.whatsappMessageId }], reconstructed: true }
-          : send.failureReason
-            ? { error: { message: send.failureReason }, reconstructed: true }
-            : null);
+      const phoneNumber = phoneByContact.get(String(send.contactId)) ?? "—";
       return {
         id: String(send._id),
         phoneNumber,
-        contactName: typeof contact.name === "string" ? contact.name : null,
+        contactName: null,
         status: send.status,
         messageId: send.whatsappMessageId ?? null,
         updatedAt: send.updatedAt,
         errorCode: error.code,
         errorReason: error.reason,
         errorDetails: error.details,
-        request,
-        response,
+        request: null,
+        response: null,
       };
     });
 
-    const requestPayloads = messageDetails
-      .map((detail) => detail.request)
-      .filter(Boolean);
+    const reconciledCounts = new Map([[String(campaignRecord._id), statusTotals]]);
 
-    res.json({
-      campaign: shapeCampaign(campaign, statsForCampaign(campaign, reconciledCounts)),
+    return res.json({
+      campaign: shapeCampaign(campaignRecord, statsForCampaign(campaignRecord, reconciledCounts)),
+      statusTotals,
       recipientProgress: {
         queued: recipientProgress?.queued ?? 0,
         active: recipientProgress?.active ?? 0,
@@ -926,42 +1056,265 @@ router.get("/campaigns/:id", authenticate, async (req: AuthRequest, res) => {
         safetyPausedCount: recipientProgress?.safetyPausedCount ?? 0,
         resumesAt: recipientProgress?.resumesAt?.toISOString() ?? null,
       },
-      messages,
+      messages: [],
       messageDetails,
+      messageDetailsPagination: {
+        page,
+        pageSize: CAMPAIGN_DETAIL_PAGE_SIZE,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / CAMPAIGN_DETAIL_PAGE_SIZE)),
+        status: status ?? "ALL",
+      },
       apiRequest: {
         templateName: template.name ?? null,
         language: template.language ?? null,
         variables: campaign.variableValues ?? {},
         phoneNumbers: messageDetails.map((detail) => detail.phoneNumber),
-        payloads: requestPayloads,
+        payloads: [],
       },
-      rawResponses: messageDetails.map((detail) => ({
-        phoneNumber: detail.phoneNumber,
-        messageId: detail.messageId,
-        status: detail.status,
-        response: detail.response,
+      rawResponses: [],
+    });
+  } catch (err: unknown) {
+    return res
+      .status(500)
+      .json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
+
+router.get("/campaigns/:id/payloads", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const page = pageFromQuery(req.query.page);
+    const status = statusFilterFromQuery(req.query.status, CAMPAIGN_SEND_STATUSES);
+    const pageFilter = { userId, campaignId, ...(status ? { status } : {}) };
+    const campaign = await CampaignModel.exists({ _id: campaignId, userId });
+    if (!campaign) return res.status(404).json({ error: "Campaign not found" });
+
+    const sends = await CampaignSendModel.find(pageFilter)
+      .select("contactId status whatsappMessageId requestPayload responsePayload failureReason")
+      .sort({ createdAt: 1, _id: 1 })
+      .skip((page - 1) * CAMPAIGN_DETAIL_PAGE_SIZE)
+      .limit(CAMPAIGN_DETAIL_PAGE_SIZE)
+      .lean();
+    const contactIds = [...new Set(sends.map((send) => String(send.contactId)))];
+    const contacts = contactIds.length
+      ? await ContactModel.find({
+          userId,
+          _id: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        })
+          .select("_id phone")
+          .lean()
+      : [];
+    const phoneByContact = new Map(contacts.map((contact) => [String(contact._id), contact.phone]));
+    return res.json({
+      payloads: sends.map((send) => ({
+        phoneNumber: phoneByContact.get(String(send.contactId)) ?? "—",
+        messageId: send.whatsappMessageId ?? null,
+        status: send.status,
+        request: send.requestPayload ??
+          (send.whatsappMessageId ? { messages: [{ id: send.whatsappMessageId }], reconstructed: true } : null),
+        response: send.responsePayload ??
+          (send.failureReason ? { error: { message: send.failureReason }, reconstructed: true } : null),
       })),
     });
   } catch (err: unknown) {
-    res
-      .status(500)
-      .json({ error: err instanceof Error ? err.message : "Unknown error" });
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Unable to load campaign payloads" });
+  }
+});
+
+router.get("/campaigns/:id/export", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const status = statusFilterFromQuery(req.query.status, CAMPAIGN_SEND_STATUSES);
+    const campaign = await CampaignModel.findOne({ _id: campaignId, userId })
+      .select("name")
+      .lean();
+    if (!campaign) return res.status(404).json({ error: "Campaign not found" });
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${exportFilename(campaign.name, "messages")}"`);
+    await writeCsvChunk(res, `\uFEFF${csvLine([
+      "Phone Number",
+      "Status",
+      "Message ID",
+      "Updated timestamp",
+      "Error Code",
+      "Error Reason",
+      "Error Details",
+    ])}`);
+
+    let after: { createdAt: Date; _id: mongoose.Types.ObjectId } | undefined;
+    while (!res.destroyed) {
+      const cursorFilter = after
+        ? {
+            $or: [
+              { createdAt: { $gt: after.createdAt } },
+              { createdAt: after.createdAt, _id: { $gt: after._id } },
+            ],
+          }
+        : {};
+      const batch = await CampaignSendModel.find({
+        userId,
+        campaignId,
+        ...(status ? { status } : {}),
+        ...cursorFilter,
+      })
+        .select("_id contactId status whatsappMessageId updatedAt createdAt responsePayload failureReason metaErrorCode metaErrorTitle metaErrorDetails")
+        .sort({ createdAt: 1, _id: 1 })
+        .limit(CAMPAIGN_EXPORT_BATCH_SIZE)
+        .lean();
+      if (!batch.length) break;
+
+      const contactIds = [...new Set(batch.map((send) => String(send.contactId)))];
+      const contacts = contactIds.length
+        ? await ContactModel.find({
+            userId,
+            _id: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+          })
+            .select("_id phone")
+            .lean()
+        : [];
+      const phoneByContact = new Map(contacts.map((contact) => [String(contact._id), contact.phone]));
+      for (const send of batch) {
+        const error = getMetaErrorDetails(
+          send.responsePayload,
+          send.failureReason,
+          send.metaErrorCode,
+          send.metaErrorTitle,
+          send.metaErrorDetails,
+        );
+        await writeCsvChunk(res, csvLine([
+          phoneByContact.get(String(send.contactId)) ?? "—",
+          send.status,
+          send.whatsappMessageId ?? "",
+          send.updatedAt instanceof Date ? send.updatedAt.toISOString() : "",
+          error.code ?? "",
+          error.reason ?? "",
+          error.details ?? "",
+        ]));
+      }
+      const last = batch[batch.length - 1]!;
+      after = { createdAt: last.createdAt, _id: last._id as mongoose.Types.ObjectId };
+      if (batch.length < CAMPAIGN_EXPORT_BATCH_SIZE) break;
+    }
+    return res.end();
+  } catch (err: unknown) {
+    if (res.headersSent) {
+      res.destroy(err instanceof Error ? err : undefined);
+      return;
+    }
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Unable to export campaign messages" });
+  }
+});
+
+router.get("/campaigns/:id/remaining-numbers/export", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const campaign = await CampaignModel.findOne({ _id: campaignId, userId })
+      .select("name")
+      .lean();
+    if (!campaign) return res.status(404).json({ error: "Campaign not found" });
+
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${exportFilename(campaign.name, "remaining-numbers")}"`);
+    await writeCsvChunk(res, `\uFEFF${csvLine(["Phone Number"])}`);
+
+    let after: { createdAt: Date; _id: mongoose.Types.ObjectId } | undefined;
+    while (!res.destroyed) {
+      const cursorFilter = after
+        ? {
+            $or: [
+              { createdAt: { $gt: after.createdAt } },
+              { createdAt: after.createdAt, _id: { $gt: after._id } },
+            ],
+          }
+        : {};
+      const batch = await CampaignRecipientModel.find({
+        userId,
+        campaignId,
+        status: { $in: ["QUEUED", "ACTIVE"] },
+        ...cursorFilter,
+      })
+        .select("_id contactId createdAt")
+        .sort({ createdAt: 1, _id: 1 })
+        .limit(CAMPAIGN_EXPORT_BATCH_SIZE)
+        .lean();
+      if (!batch.length) break;
+
+      const contactIds = [...new Set(batch.map((recipient) => String(recipient.contactId)))];
+      const contacts = contactIds.length
+        ? await ContactModel.find({
+            userId,
+            _id: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+          })
+            .select("_id phone")
+            .lean()
+        : [];
+      const phoneByContact = new Map(contacts.map((contact) => [String(contact._id), contact.phone]));
+      for (const recipient of batch) {
+        const phone = phoneByContact.get(String(recipient.contactId));
+        if (phone) await writeCsvChunk(res, csvLine([phone]));
+      }
+      const last = batch[batch.length - 1]!;
+      after = { createdAt: last.createdAt, _id: last._id as mongoose.Types.ObjectId };
+      if (batch.length < CAMPAIGN_EXPORT_BATCH_SIZE) break;
+    }
+    return res.end();
+  } catch (err: unknown) {
+    if (res.headersSent) {
+      res.destroy(err instanceof Error ? err : undefined);
+      return;
+    }
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Unable to export remaining recipients" });
   }
 });
 
 router.get("/campaigns/:id/recipients", authenticate, async (req: AuthRequest, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
-    const campaignId = new mongoose.Types.ObjectId(req.params.id);
+    const campaignId = new mongoose.Types.ObjectId(String(req.params.id));
+    const page = pageFromQuery(req.query.page);
+    const status = statusFilterFromQuery(req.query.status, CAMPAIGN_RECIPIENT_STATUSES);
+    const filter = { campaignId, userId, ...(status ? { status } : {}) };
     const campaign = await CampaignModel.exists({ _id: campaignId, userId });
     if (!campaign) return res.status(404).json({ error: "Campaign not found" });
-    const recipients = await CampaignRecipientModel.find({ campaignId, userId })
-      .populate("contactId", "name phone")
-      .sort({ createdAt: 1 })
-      .lean();
-    res.json({ recipients });
-  } catch {
-    res.status(500).json({ error: "Internal server error" });
+    const [rows, total] = await Promise.all([
+      CampaignRecipientModel.find(filter)
+        .select("contactId status")
+        .sort({ createdAt: 1, _id: 1 })
+        .skip((page - 1) * CAMPAIGN_DETAIL_PAGE_SIZE)
+        .limit(CAMPAIGN_DETAIL_PAGE_SIZE)
+        .lean(),
+      CampaignRecipientModel.countDocuments(filter),
+    ]);
+    const contactIds = [...new Set(rows.map((row) => String(row.contactId)))];
+    const contacts = contactIds.length
+      ? await ContactModel.find({
+          userId,
+          _id: { $in: contactIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        })
+          .select("_id phone")
+          .lean()
+      : [];
+    const phoneByContact = new Map(contacts.map((contact) => [String(contact._id), contact.phone]));
+    return res.json({
+      recipients: rows.map((row) => ({
+        status: row.status,
+        contactId: { phone: phoneByContact.get(String(row.contactId)) ?? null },
+      })),
+      pagination: {
+        page,
+        pageSize: CAMPAIGN_DETAIL_PAGE_SIZE,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / CAMPAIGN_DETAIL_PAGE_SIZE)),
+        status: status ?? "ALL",
+      },
+    });
+  } catch (err: unknown) {
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Internal server error" });
   }
 });
 
@@ -1475,13 +1828,10 @@ router.get(
       const campaigns = await CampaignModel.find({ userId })
         .select("_id stats")
         .lean();
-      const reconciledCounts = await getReconciledCampaignCounts(
-        userId,
-        campaigns.map((campaign) => campaign._id as mongoose.Types.ObjectId),
-      );
+      const storedCampaignCounts = new Map<string, ReconciledCampaignCounts>();
       const stats = campaigns.reduce(
         (totals, campaign) => {
-          const campaignStats = statsForCampaign(campaign, reconciledCounts) as {
+          const campaignStats = statsForCampaign(campaign, storedCampaignCounts) as {
             sent?: number;
             delivered?: number;
             read?: number;

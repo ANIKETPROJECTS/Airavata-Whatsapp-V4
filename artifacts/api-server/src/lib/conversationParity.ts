@@ -19,10 +19,14 @@ export async function compareConversationPaths(userId: string, includeRepairIds 
     // JSON normalizes the Date representation exactly as the HTTP response does.
     const oldRows = JSON.parse(JSON.stringify(legacy));
     const newRows = JSON.parse(JSON.stringify(fast));
+    if (!oldRows?.conversations || !newRows?.conversations) {
+      throw new Error("Conversation parity could not load both paths");
+    }
     const differences: string[] = [];
     const fieldDifferences: Record<string, number> = {};
     const repairIds = new Set<string>();
     const fastById = new Map(newRows.conversations.map((row: any) => [row.id, row]));
+    const oldById = new Map(oldRows.conversations.map((row: any) => [row.id, row]));
     for (const old of oldRows.conversations) {
       const current = fastById.get(old.id) as any;
       if (!current) { fieldDifferences.missingSummary = (fieldDifferences.missingSummary ?? 0) + 1; repairIds.add(old.id); continue; }
@@ -31,7 +35,12 @@ export async function compareConversationPaths(userId: string, includeRepairIds 
         repairIds.add(old.id);
       }
     }
-    if (!oldRows?.conversations || !newRows?.conversations) throw new Error("Conversation parity could not load both paths");
+    for (const current of newRows.conversations) {
+      if (!oldById.has(current.id)) {
+        fieldDifferences.extraSummary = (fieldDifferences.extraSummary ?? 0) + 1;
+        repairIds.add(current.id);
+      }
+    }
     if (oldRows.total !== newRows.total) differences.push("total");
     if (JSON.stringify(oldRows.tabCounts) !== JSON.stringify(newRows.tabCounts)) differences.push("tabCounts");
     const length = Math.max(oldRows.conversations.length, newRows.conversations.length);

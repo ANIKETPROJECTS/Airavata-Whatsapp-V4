@@ -6,7 +6,60 @@ import { compareConversationPaths } from "./conversationParity";
 import { watchConversationSummaries } from "./conversationSummaryWatch";
 
 // Additive only: never syncIndexes(), drop, replace, or delete existing data.
-export async function runPerformanceMigrations() {
+async function reconcileCampaignStats(db: mongoose.mongo.Db, userId: mongoose.Types.ObjectId) {
+  const campaigns = await db.collection("campaigns")
+    .find({ userId }, { projection: { _id: 1 } })
+    .toArray();
+  if (!campaigns.length) return;
+
+  const rows = await db.collection("campaignsends").aggregate<{
+    _id: mongoose.Types.ObjectId;
+    sent: number;
+    delivered: number;
+    read: number;
+    failed: number;
+  }>([
+    { $match: { userId } },
+    {
+      $group: {
+        _id: "$campaignId",
+        sent: {
+          $sum: {
+            $cond: [{ $in: ["$status", ["SENT", "DELIVERED", "READ"]] }, 1, 0],
+          },
+        },
+        delivered: {
+          $sum: { $cond: [{ $in: ["$status", ["DELIVERED", "READ"]] }, 1, 0] },
+        },
+        read: { $sum: { $cond: [{ $eq: ["$status", "READ"] }, 1, 0] } },
+        failed: { $sum: { $cond: [{ $eq: ["$status", "FAILED"] }, 1, 0] } },
+      },
+    },
+  ]).toArray();
+  const counts = new Map(rows.map((row) => [String(row._id), row]));
+  await db.collection("campaigns").bulkWrite(
+    campaigns.map((campaign) => {
+      const totals = counts.get(String(campaign._id));
+      return {
+        updateOne: {
+          filter: { _id: campaign._id, userId },
+          update: {
+            $set: {
+              "stats.sent": totals?.sent ?? 0,
+              "stats.delivered": totals?.delivered ?? 0,
+              "stats.read": totals?.read ?? 0,
+              "stats.failed": totals?.failed ?? 0,
+            },
+          },
+        },
+      };
+    }),
+    { ordered: false },
+  );
+}
+
+export async function runPerformanceMigrations(options: { verifyCompleted?: boolean } = {}) {
+  const verifyCompleted = options.verifyCompleted ?? false;
   const control = mongoose.connection.db!;
   const users = control.collection("users").find(
     { tenantDatabaseName: { $type: "string" } },
@@ -22,6 +75,8 @@ export async function runPerformanceMigrations() {
         ["contacts", { userId: 1, createdAt: -1 }],
         ["campaignrecipients", { userId: 1, campaignId: 1, status: 1 }],
         ["campaignsends", { userId: 1, campaignId: 1, status: 1 }],
+        ["campaignrecipients", { userId: 1, campaignId: 1, createdAt: 1, _id: 1 }],
+        ["campaignsends", { userId: 1, campaignId: 1, createdAt: 1, _id: 1 }],
       ] as const) {
         const collection = db.collection(name);
         const indexes = await collection.listIndexes().toArray().catch((err) => {
@@ -32,16 +87,30 @@ export async function runPerformanceMigrations() {
           await collection.createIndex(key, { background: true });
         }
       }
-      if (await db.collection("_migrations").findOne({ name: CONVERSATION_MIGRATION, done: true })) continue;
-      let after: mongoose.Types.ObjectId | undefined;
-      while (true) {
-        const contacts = await db.collection("contacts").find({
-          userId: user._id, ...(after ? { _id: { $gt: after } } : {}),
-        }).sort({ _id: 1 }).limit(500).toArray();
-        if (!contacts.length) break;
-        await summarizeContacts(db, contacts);
-        after = contacts.at(-1)!._id;
-        await pause(100);
+      await reconcileCampaignStats(db, user._id as mongoose.Types.ObjectId);
+      const existingMarker = await db.collection("_migrations").findOne({
+        name: CONVERSATION_MIGRATION,
+      });
+      const markerWasComplete = existingMarker?.done === true;
+      if (markerWasComplete && !verifyCompleted) continue;
+      if (markerWasComplete) {
+        // Keep the legacy path active until this startup's fresh snapshot check
+        // confirms the derived summaries still match.
+        await db.collection("_migrations").updateOne(
+          { name: CONVERSATION_MIGRATION },
+          { $set: { done: false, verificationStartedAt: new Date() } },
+        );
+      } else {
+        let after: mongoose.Types.ObjectId | undefined;
+        while (true) {
+          const contacts = await db.collection("contacts").find({
+            userId: user._id, ...(after ? { _id: { $gt: after } } : {}),
+          }).sort({ _id: 1 }).limit(500).toArray();
+          if (!contacts.length) break;
+          await summarizeContacts(db, contacts);
+          after = contacts.at(-1)!._id;
+          await pause(100);
+        }
       }
       let comparison = await compareConversationPaths(String(user._id), true);
       // Catch messages that arrived through another instance while a contact

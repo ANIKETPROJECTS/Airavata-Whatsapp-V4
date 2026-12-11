@@ -205,6 +205,37 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   }
 }
 
+async function downloadFile(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const headers: Record<string, string> = {};
+  const token = tokenStorage.get();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${BASE}${path}`, {
+    method: "GET",
+    credentials: "include",
+    headers,
+  });
+  if (!res.ok) {
+    const rawBody = await res.text().catch(() => "");
+    let message = `HTTP ${res.status}`;
+    try {
+      const data = rawBody ? JSON.parse(rawBody) as { error?: string } : {};
+      message = data.error ?? message;
+    } catch {
+      if (rawBody) message = rawBody.slice(0, 300);
+    }
+    throw new Error(message);
+  }
+
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+  const filename = encodedName
+    ? decodeURIComponent(encodedName)
+    : plainName ?? null;
+  return { blob: await res.blob(), filename };
+}
+
 async function masterRequest<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { json, ...rest } = options;
   const headers: Record<string, string> = { ...(rest.headers as Record<string, string>) };
@@ -225,6 +256,7 @@ async function masterRequest<T>(path: string, options: FetchOptions = {}): Promi
 export const api = {
   get: <T>(path: string, opts?: RequestInit) =>
     request<T>(path, { ...opts, method: "GET" }),
+  download: (path: string) => downloadFile(path),
 
   post: <T>(path: string, body?: unknown, opts?: RequestInit) =>
     request<T>(path, { ...opts, method: "POST", json: body }),

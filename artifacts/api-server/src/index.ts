@@ -73,16 +73,16 @@ connectToDatabase()
       logger.info({ port }, "Server listening");
       // Additive migration work begins only after requests can be served.
       let performanceMigrationRunning = false;
-      const runPerformanceMaintenance = async () => {
+      const runPerformanceMaintenance = async (verifyCompleted = false) => {
         if (performanceMigrationRunning) return;
         performanceMigrationRunning = true;
-        try { await runPerformanceMigrations(); }
+        try { await runPerformanceMigrations({ verifyCompleted }); }
         catch (err) { logger.error({ err }, "Background performance maintenance failed"); }
         finally { performanceMigrationRunning = false; }
       };
       void migrateAllExistingUsers()
         .catch(err => logger.error({ err }, "Legacy additive migration failed"))
-        .then(runPerformanceMaintenance);
+        .then(() => runPerformanceMaintenance(true));
       const performanceTimer = setInterval(() => void runPerformanceMaintenance(), 300_000);
       performanceTimer.unref();
       startCampaignWorker();

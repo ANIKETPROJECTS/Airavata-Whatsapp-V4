@@ -1,18 +1,18 @@
 import { Router, type Response } from "express";
 import mongoose from "mongoose";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
-import { cachedValue, peekCachedValue } from "../lib/performanceCache";
+import { cachedValue } from "../lib/performanceCache";
 import { UserModel } from "../models/User";
 import { ContactModel } from "../models/Contact";
 import { CampaignModel } from "../models/Campaign";
 import { TemplateModel } from "../models/Template";
 import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { CreditTransactionModel } from "../models/CreditTransaction";
-import { messageStatsSummary, getReconciledCampaignCounts, statsForCampaign } from "./campaigns";
+import { messageStatsSummary, statsForCampaign } from "./campaigns";
 import { fastConversations } from "../lib/fastConversations";
 import { legacyConversations } from "./conversations";
 import { facebookConnectionStatus, facebookRecoveryStatus } from "./integration";
-import { getPhoneNumbers } from "./phonenumbers";
+import { getCurrentPhoneNumber } from "./phonenumbers";
 
 const router = Router();
 async function capture(handler: (req: AuthRequest, res: Response) => Promise<unknown>, req: AuthRequest) {
@@ -42,16 +42,21 @@ router.get("/dashboard/summary", authenticate, async (req: AuthRequest, res) => 
           capture(legacyConversations, { ...req, query: { limit: "50" } } as unknown as AuthRequest))(),
       ]);
       if (!user) throw new Error("User not found");
-      const campaignCounts = await getReconciledCampaignCounts(userId, campaigns.map(c => c._id));
+       const storedCampaignCounts = new Map();
       const facebookStatus = await capture(facebookConnectionStatus, req);
       const recoveryStatus = !user.metaWabaConnected ? await capture(facebookRecoveryStatus, req) : undefined;
-      const phoneKey = `dashboard-phone:${userId}`;
-      if (facebookStatus.credentialReadable) {
-        void cachedValue(phoneKey, 60_000, () => capture(getPhoneNumbers, req).catch(() => null));
-      }
+      let phoneDataError: string | null = null;
+      const phoneData = facebookStatus.credentialReadable
+        ? await cachedValue(`dashboard-phone-current:${userId}`, 30_000, async () =>
+            await capture(getCurrentPhoneNumber, req) as { numbers: Array<Record<string, unknown>> },
+          ).catch(() => {
+            phoneDataError = "Live WhatsApp account details are temporarily unavailable.";
+            return { numbers: [] as Array<Record<string, unknown>> };
+          })
+        : { numbers: [] as Array<Record<string, unknown>> };
       return {
         statsData,
-        campaignsData: { campaigns: campaigns.map(c => ({ ...c, id: String(c._id), stats: statsForCampaign(c, campaignCounts),
+        campaignsData: { campaigns: campaigns.map(c => ({ ...c, id: String(c._id), stats: statsForCampaign(c, storedCampaignCounts),
           templateName: (c.templateId as any)?.name ?? null })) },
         templatesData: { templates: templates.map(t => ({ ...t, id: String(t._id) })) },
         flowsData: { flows: flows.map(f => ({ ...f, id: String(f._id) })) },
@@ -64,7 +69,8 @@ router.get("/dashboard/summary", authenticate, async (req: AuthRequest, res) => 
         waSetupStatus: { connected: user.waOnboarding?.state === "connected",
           state: user.waOnboarding?.state ?? "signup_complete", status: user.waStatus,
           quality: user.waQuality, tier: user.waTier, phoneNumberId: user.metaPhoneNumberId },
-        phoneData: peekCachedValue(phoneKey) ?? { numbers: [] },
+        phoneData,
+        phoneDataError,
       };
     });
     res.json(summary);

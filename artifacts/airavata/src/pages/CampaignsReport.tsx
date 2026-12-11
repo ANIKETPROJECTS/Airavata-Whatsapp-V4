@@ -2,7 +2,7 @@
  * Module 8: Campaigns Report — wired to real campaign data from MongoDB.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Users, CheckCircle2, MessageSquare, Download, Eye, Loader2, X, Copy, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -52,6 +52,17 @@ interface CampaignRecipientRecord {
 
 interface CampaignDetailResponse {
   campaign: Campaign;
+  statusTotals?: {
+    totalRecords: number;
+    sent: number;
+    delivered: number;
+    read: number;
+    failed: number;
+    reserved?: number;
+    sending?: number;
+    skipped?: number;
+    statusCounts?: Record<string, number>;
+  };
   recipientProgress?: {
     queued: number;
     active: number;
@@ -64,6 +75,13 @@ interface CampaignDetailResponse {
     resumesAt: string | null;
   };
   messageDetails: CampaignMessageDetail[];
+  messageDetailsPagination?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+    status: string;
+  };
   apiRequest: {
     templateName: string | null;
     language: string | null;
@@ -77,6 +95,14 @@ interface CampaignDetailResponse {
     status: string;
     response: unknown;
   }>;
+}
+
+interface CampaignPagePayload {
+  phoneNumber: string;
+  messageId: string | null;
+  status: string;
+  request: unknown;
+  response: unknown;
 }
 
 const formatUsageReset = (value: string, timezone: string) => {
@@ -100,6 +126,10 @@ export default function CampaignsReport() {
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
   const [isDownloadingRemainingNumbers, setIsDownloadingRemainingNumbers] = useState(false);
+  const [isDownloadingCampaignMessages, setIsDownloadingCampaignMessages] = useState(false);
+  const [campaignDetailPage, setCampaignDetailPage] = useState(1);
+  const [campaignDetailStatus, setCampaignDetailStatus] = useState('ALL');
+  const [showPagePayloads, setShowPagePayloads] = useState(false);
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery<{ campaigns: Campaign[] }>({
@@ -120,11 +150,28 @@ export default function CampaignsReport() {
   });
 
   const { data: campaignDetailData, isLoading: campaignDetailLoading } = useQuery<CampaignDetailResponse>({
-    queryKey: ['campaign-detail', selectedCampaign?.id],
-    queryFn: () => api.get(`/campaigns/${selectedCampaign!.id}`),
+    queryKey: ['campaign-detail', selectedCampaign?.id, campaignDetailPage, campaignDetailStatus],
+    queryFn: () => api.get(
+      `/campaigns/${selectedCampaign!.id}?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
+    ),
     enabled: Boolean(selectedCampaign),
-    refetchInterval: selectedCampaign ? 10_000 : false,
+    refetchInterval: selectedCampaign && campaignDetailPage === 1 ? 10_000 : false,
   });
+
+  const { data: pagePayloadsData, isFetching: pagePayloadsLoading } = useQuery<{ payloads: CampaignPagePayload[] }>({
+    queryKey: ['campaign-detail-payloads', selectedCampaign?.id, campaignDetailPage, campaignDetailStatus],
+    queryFn: () => api.get(
+      `/campaigns/${selectedCampaign!.id}/payloads?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
+    ),
+    enabled: Boolean(selectedCampaign && showPagePayloads),
+    retry: false,
+  });
+
+  useEffect(() => {
+    setCampaignDetailPage(1);
+    setCampaignDetailStatus('ALL');
+    setShowPagePayloads(false);
+  }, [selectedCampaign?.id]);
 
   const deleteCampaignMutation = useMutation({
     mutationFn: (campaignId: string) => api.delete(`/campaigns/${campaignId}`),
@@ -142,6 +189,16 @@ export default function CampaignsReport() {
   });
 
   const campaigns = data?.campaigns ?? [];
+  const pagePayloads = pagePayloadsData?.payloads ?? [];
+  const recordedRequestPayloads = pagePayloads.map(payload => payload.request).filter(Boolean);
+  const recordedRawResponses = pagePayloads.map(payload => ({
+    phoneNumber: payload.phoneNumber,
+    messageId: payload.messageId,
+    status: payload.status,
+    response: payload.response,
+  }));
+  const detailPagination = campaignDetailData?.messageDetailsPagination;
+  const totalDetailPages = detailPagination?.totalPages ?? 1;
   const stats = campaigns.reduce(
     (totals, campaign) => ({
       totalSent: totals.totalSent + (campaign.stats.sent ?? 0),
@@ -229,6 +286,13 @@ export default function CampaignsReport() {
     }
   };
 
+  const openCampaignDetails = (campaign: Campaign) => {
+    setCampaignDetailPage(1);
+    setCampaignDetailStatus('ALL');
+    setShowPagePayloads(false);
+    setSelectedCampaign(campaign);
+  };
+
   const fmt = (n?: number) => (n ?? 0).toLocaleString();
   const rate = (value: number, total: number) =>
     total > 0 ? `${((value / total) * 100).toFixed(1)}%` : '0.0%';
@@ -240,6 +304,16 @@ export default function CampaignsReport() {
     } catch {
       toast.error(`Unable to copy ${label.toLowerCase()}.`);
     }
+  };
+  const saveBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleExport = () => {
@@ -298,79 +372,36 @@ export default function CampaignsReport() {
     toast.success(`Exported ${campaigns.length} campaign${campaigns.length === 1 ? '' : 's'}.`);
   };
 
-  const handleMessageExport = () => {
-    const rows = campaignDetailData?.messageDetails ?? [];
-    if (rows.length === 0) {
-      toast.info('There are no message records to export for this campaign.');
-      return;
+  const handleMessageExport = async () => {
+    if (!selectedCampaign || isDownloadingCampaignMessages) return;
+    setIsDownloadingCampaignMessages(true);
+    try {
+      const statusQuery = campaignDetailStatus === 'ALL'
+        ? ''
+        : `?status=${encodeURIComponent(campaignDetailStatus)}`;
+      const { blob, filename } = await api.download(
+        `/campaigns/${selectedCampaign.id}/export${statusQuery}`,
+      );
+      const fallback = `${(selectedCampaign.name ?? 'campaign').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-messages.csv`;
+      saveBlob(blob, filename ?? fallback);
+      toast.success('Campaign message export downloaded.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download campaign messages.');
+    } finally {
+      setIsDownloadingCampaignMessages(false);
     }
-
-    const csvCell = (value: unknown) =>
-      `"${String(value ?? '').replace(/"/g, '""')}"`;
-    const headers = [
-      'Phone Number',
-      'Status',
-      'Message ID',
-      'Updated timestamp',
-      'Error Code',
-      'Error Reason',
-      'Error Details',
-    ];
-    const csv = [
-      headers,
-      ...rows.map(row => [
-        row.phoneNumber,
-        row.status,
-        row.messageId ?? '',
-        new Date(row.updatedAt).toISOString(),
-        row.errorCode ?? '',
-        row.errorReason ?? '',
-        row.errorDetails ?? '',
-      ]),
-    ].map(row => row.map(csvCell).join(',')).join('\r\n');
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${(selectedCampaign?.name ?? 'campaign').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-messages.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${rows.length} message record${rows.length === 1 ? '' : 's'}.`);
   };
 
   const handleRemainingNumbersExport = async () => {
     if (!selectedCampaign || isDownloadingRemainingNumbers) return;
     setIsDownloadingRemainingNumbers(true);
     try {
-      const { recipients } = await api.get<{ recipients: CampaignRecipientRecord[] }>(
-        `/campaigns/${selectedCampaign.id}/recipients`,
+      const { blob, filename } = await api.download(
+        `/campaigns/${selectedCampaign.id}/remaining-numbers/export`,
       );
-      const phoneNumbers = recipients
-        .filter(recipient => ['QUEUED', 'ACTIVE'].includes(recipient.status.toUpperCase()))
-        .map(recipient => typeof recipient.contactId === 'object' && recipient.contactId
-          ? recipient.contactId.phone
-          : null)
-        .filter((phone): phone is string => typeof phone === 'string' && phone.trim().length > 0);
-
-      if (phoneNumbers.length === 0) {
-        toast.info('There are no remaining recipient numbers to download.');
-        return;
-      }
-
-      const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
-      const csv = ['Phone Number', ...phoneNumbers].map(csvCell).join('\r\n');
-      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${(selectedCampaign.name || 'campaign').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-remaining-numbers.csv`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      toast.success(`Downloaded ${phoneNumbers.length} remaining recipient number${phoneNumbers.length === 1 ? '' : 's'}.`);
+      const fallback = `${(selectedCampaign.name || 'campaign').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-remaining-numbers.csv`;
+      saveBlob(blob, filename ?? fallback);
+      toast.success('Remaining recipient numbers downloaded.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to download remaining recipient numbers.');
     } finally {
@@ -570,7 +601,7 @@ export default function CampaignsReport() {
                   <tr
                     key={camp.id}
                     className="hover:bg-gray-50 cursor-pointer"
-                    onClick={() => setSelectedCampaign(camp)}
+                    onClick={() => openCampaignDetails(camp)}
                   >
                     <td className="px-5 py-4 font-medium">{camp.name}</td>
                     <td className="px-5 py-4 text-gray-600">{camp.templateName ?? '—'}</td>
@@ -591,7 +622,7 @@ export default function CampaignsReport() {
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          setSelectedCampaign(camp);
+                          openCampaignDetails(camp);
                         }}
                         className="p-1.5 text-gray-400 hover:text-primary hover:bg-primary/10 rounded-md"
                         aria-label={`View ${camp.name}`}
@@ -640,9 +671,11 @@ export default function CampaignsReport() {
                 <button
                   type="button"
                   onClick={handleMessageExport}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                    disabled={isDownloadingCampaignMessages}
+                    className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >
-                  <Download className="h-4 w-4" /> Download
+                    {isDownloadingCampaignMessages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                    {isDownloadingCampaignMessages ? 'Preparing…' : 'Download'}
                 </button>
                 {isFailedCampaign(selectedCampaign) && (
                   <button
@@ -667,72 +700,74 @@ export default function CampaignsReport() {
             </div>
 
             <div className="space-y-6 p-5 sm:p-7">
-              {campaignDetailLoading ? (
-                <div className="flex min-h-72 items-center justify-center text-gray-400">
+              <section>
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-gray-900">Campaign summary</h3>
+                    <p className="mt-1 text-sm text-gray-500">The send overview and delivery outcome for this campaign.</p>
+                  </div>
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${campaignDisplayStatus(selectedCampaign).className}`}>
+                    {campaignDisplayStatus(selectedCampaign).label}
+                  </span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-9">
+                  {[
+                    ['Template name', selectedCampaign.templateName ?? '—'],
+                    ['Campaign ID', selectedCampaign.id],
+                    ['Date & time', new Date(selectedCampaign.createdAt).toLocaleString()],
+                    ['Total messages', fmt(campaignDetailData?.campaign.stats.totalRecipients ?? selectedCampaign.stats.totalRecipients)],
+                    ['Sent', fmt(campaignDetailData?.campaign.stats.sent ?? selectedCampaign.stats.sent)],
+                    ['Delivered', fmt(campaignDetailData?.campaign.stats.delivered ?? selectedCampaign.stats.delivered)],
+                    ['Read', fmt(campaignDetailData?.campaign.stats.read ?? selectedCampaign.stats.read)],
+                    ['Failed', fmt(campaignDetailData?.campaign.stats.failed ?? selectedCampaign.stats.failed)],
+                    [
+                      'Remaining to send',
+                      fmt((campaignDetailData?.recipientProgress?.queued ?? 0) + (campaignDetailData?.recipientProgress?.active ?? 0)),
+                    ],
+                  ].map(([label, value]) => (
+                    <div
+                      key={label}
+                      data-testid={`metric-campaign-${String(label).toLowerCase().replace(/\s+/g, '-')}`}
+                      className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3"
+                    >
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+                      <p className="mt-1 truncate text-sm font-bold text-gray-900" title={value}>{value}</p>
+                    </div>
+                  ))}
+                </div>
+                {(campaignDetailData?.recipientProgress?.safetyPausedCount ?? 0) > 0 && (
+                  <div
+                    className="mt-3 flex flex-col gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
+                    data-testid={`status-campaign-cap-pause-${selectedCampaign.id}`}
+                  >
+                    <p>
+                      Daily messaging cap reached. {fmt(campaignDetailData?.recipientProgress?.queued)} recipients are still queued
+                      {campaignDetailData?.recipientProgress?.resumesAt
+                        ? ` and are scheduled to resume after ${new Date(campaignDetailData.recipientProgress.resumesAt).toLocaleString()}.`
+                        : ' and will resume after the daily reset.'}
+                      {' '}The remaining count excludes recipients already sent or marked failed.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleRemainingNumbersExport}
+                      disabled={isDownloadingRemainingNumbers}
+                      data-testid={`button-download-remaining-numbers-${selectedCampaign.id}`}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      <Download className="h-4 w-4" />
+                      {isDownloadingRemainingNumbers ? 'Preparing…' : 'Download remaining numbers'}
+                    </button>
+                  </div>
+                )}
+              </section>
+
+              {campaignDetailLoading && !campaignDetailData ? (
+                <div className="flex min-h-48 items-center justify-center gap-3 text-gray-400">
                   <Loader2 className="h-7 w-7 animate-spin" />
+                  <span>Loading the first 50 message records…</span>
                 </div>
               ) : (
                 <>
-                  {/* Campaign summary */}
-                  <section>
-                    <div className="mb-3 flex items-center justify-between">
-                      <div>
-                        <h3 className="text-base font-bold text-gray-900">Campaign summary</h3>
-                        <p className="mt-1 text-sm text-gray-500">The send overview and delivery outcome for this campaign.</p>
-                      </div>
-                      <span className={`rounded-full px-3 py-1 text-xs font-semibold ${campaignDisplayStatus(selectedCampaign).className}`}>
-                        {campaignDisplayStatus(selectedCampaign).label}
-                      </span>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-                      {[
-                        ['Template name', selectedCampaign.templateName ?? '—'],
-                        ['Campaign ID', selectedCampaign.id],
-                        ['Date & time', new Date(selectedCampaign.createdAt).toLocaleString()],
-                        ['Total messages', fmt(campaignDetailData?.campaign.stats.totalRecipients ?? selectedCampaign.stats.totalRecipients)],
-                        ['Sent', fmt(selectedCampaign.stats.sent)],
-                        ['Failed', fmt(selectedCampaign.stats.failed)],
-                        [
-                          'Remaining to send',
-                          fmt((campaignDetailData?.recipientProgress?.queued ?? 0) + (campaignDetailData?.recipientProgress?.active ?? 0)),
-                        ],
-                      ].map(([label, value]) => (
-                        <div
-                          key={label}
-                          data-testid={`metric-campaign-${String(label).toLowerCase().replace(/\s+/g, '-')}`}
-                          className="min-w-0 rounded-lg border border-gray-200 bg-gray-50 p-3"
-                        >
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>
-                          <p className="mt-1 truncate text-sm font-bold text-gray-900" title={value}>{value}</p>
-                        </div>
-                      ))}
-                    </div>
-                    {(campaignDetailData?.recipientProgress?.safetyPausedCount ?? 0) > 0 && (
-                      <div
-                        className="mt-3 flex flex-col gap-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between"
-                        data-testid={`status-campaign-cap-pause-${selectedCampaign.id}`}
-                      >
-                        <p>
-                          Daily messaging cap reached. {fmt(campaignDetailData?.recipientProgress?.queued)} recipients are still queued
-                          {campaignDetailData?.recipientProgress?.resumesAt
-                            ? ` and are scheduled to resume after ${new Date(campaignDetailData.recipientProgress.resumesAt).toLocaleString()}.`
-                            : ' and will resume after the daily reset.'}
-                          {' '}The remaining count excludes recipients already sent or marked failed.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleRemainingNumbersExport}
-                          disabled={isDownloadingRemainingNumbers}
-                          data-testid={`button-download-remaining-numbers-${selectedCampaign.id}`}
-                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <Download className="h-4 w-4" />
-                          {isDownloadingRemainingNumbers ? 'Preparing…' : 'Download remaining numbers'}
-                        </button>
-                      </div>
-                    )}
-                  </section>
-
                   {/* Request sent to Meta */}
                   <section className="rounded-xl border border-gray-200">
                     <div className="border-b border-gray-200 px-4 py-4 sm:px-5">
@@ -750,7 +785,9 @@ export default function CampaignsReport() {
                       <div>
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Phone numbers</p>
-                          <p className="text-[10px] text-gray-400">Showing up to 5,000 records</p>
+                          <p className="text-[10px] text-gray-400">
+                            Page {detailPagination?.page ?? campaignDetailPage} · {detailPagination?.total ?? 0} total
+                          </p>
                         </div>
                         <div className="max-h-32 overflow-y-auto rounded-lg bg-gray-50 p-3 font-mono text-xs text-gray-700">
                           {campaignDetailData?.apiRequest?.phoneNumbers.length
@@ -777,20 +814,35 @@ export default function CampaignsReport() {
                     <div className="border-t border-gray-200 p-4 sm:p-5">
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Recorded Meta payloads</p>
-                        <button
-                          type="button"
-                          onClick={() => copyJson('Recorded Meta payloads', campaignDetailData?.apiRequest?.payloads ?? [])}
-                          className="inline-flex items-center gap-1 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-                          aria-label="Copy all recorded Meta payloads"
-                          title="Copy all recorded Meta payloads"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          {!showPagePayloads && (
+                            <button
+                              type="button"
+                              onClick={() => setShowPagePayloads(true)}
+                              className="rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                            >
+                              Load payloads for this page
+                            </button>
+                          )}
+                          {showPagePayloads && pagePayloadsLoading && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
+                          <button
+                            type="button"
+                            onClick={() => copyJson('Recorded Meta payloads', recordedRequestPayloads)}
+                            disabled={!recordedRequestPayloads.length}
+                            className="inline-flex items-center gap-1 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:opacity-40"
+                            aria-label="Copy recorded Meta payloads for this page"
+                            title="Copy recorded Meta payloads for this page"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      {campaignDetailData?.apiRequest?.payloads.length ? (
-                        <pre className="max-h-64 overflow-auto rounded-lg bg-gray-950 p-4 text-xs leading-5 text-green-300">{formatJson(campaignDetailData.apiRequest?.payloads)}</pre>
+                      {recordedRequestPayloads.length ? (
+                        <pre className="max-h-64 overflow-auto rounded-lg bg-gray-950 p-4 text-xs leading-5 text-green-300">{formatJson(recordedRequestPayloads)}</pre>
+                      ) : showPagePayloads && !pagePayloadsLoading ? (
+                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">No request payloads were recorded for this page.</p>
                       ) : (
-                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Request payloads were not recorded for these historical sends.</p>
+                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Payloads load only when requested.</p>
                       )}
                     </div>
                   </section>
@@ -805,20 +857,23 @@ export default function CampaignsReport() {
                         </div>
                         <button
                           type="button"
-                          onClick={() => copyJson('Raw Meta responses', campaignDetailData?.rawResponses ?? [])}
+                          onClick={() => copyJson('Raw Meta responses', recordedRawResponses)}
+                          disabled={!recordedRawResponses.length}
                           className="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 p-1.5 text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-800"
-                          aria-label="Copy all raw Meta responses"
-                          title="Copy all raw Meta responses"
+                          aria-label="Copy raw Meta responses for this page"
+                          title="Copy raw Meta responses for this page"
                         >
                           <Copy className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
                     <div className="p-4 sm:p-5">
-                      {campaignDetailData?.rawResponses.length ? (
-                        <pre className="max-h-72 overflow-auto rounded-lg bg-gray-950 p-4 text-xs leading-5 text-sky-300">{formatJson(campaignDetailData.rawResponses)}</pre>
+                      {recordedRawResponses.length ? (
+                        <pre className="max-h-72 overflow-auto rounded-lg bg-gray-950 p-4 text-xs leading-5 text-sky-300">{formatJson(recordedRawResponses)}</pre>
+                      ) : showPagePayloads && pagePayloadsLoading ? (
+                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Loading this page's recorded responses…</p>
                       ) : (
-                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">No Meta responses have been recorded yet.</p>
+                        <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-500">Load this page's payloads to view recorded responses.</p>
                       )}
                     </div>
                   </section>
@@ -828,15 +883,70 @@ export default function CampaignsReport() {
                     <div className="flex flex-col gap-3 border-b border-gray-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                       <div>
                         <h3 className="text-base font-bold text-gray-900">Individual message details</h3>
-                        <p className="mt-1 text-sm text-gray-500">{campaignDetailData?.messageDetails.length ?? 0} message records</p>
+                        <p className="mt-1 text-sm text-gray-500">
+                          Showing {campaignDetailData?.messageDetails.length ?? 0} of {detailPagination?.total ?? 0} records
+                          {campaignDetailStatus !== 'ALL' ? ` · ${campaignDetailStatus.toLowerCase()}` : ''}
+                        </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleMessageExport}
-                        className="inline-flex w-fit items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:opacity-90"
-                      >
-                        <Download className="h-4 w-4" /> Download table
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="text-xs font-medium text-gray-600" htmlFor="campaign-detail-status">Status</label>
+                        <select
+                          id="campaign-detail-status"
+                          data-testid="select-campaign-detail-status"
+                          value={campaignDetailStatus}
+                          onChange={(event) => {
+                            setShowPagePayloads(false);
+                            setCampaignDetailPage(1);
+                            setCampaignDetailStatus(event.target.value);
+                          }}
+                          className="rounded-md border border-gray-200 bg-white px-2.5 py-2 text-sm text-gray-700"
+                        >
+                          {['ALL', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'RESERVED', 'SENDING', 'SKIPPED'].map(status => (
+                            <option key={status} value={status}>{status === 'ALL' ? 'All statuses' : status}</option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1 rounded-md border border-gray-200 px-1 py-1">
+                          <button
+                            type="button"
+                            data-testid="button-campaign-detail-previous-top"
+                            aria-label="Previous message details page"
+                            onClick={() => {
+                              setShowPagePayloads(false);
+                              setCampaignDetailPage(current => Math.max(1, current - 1));
+                            }}
+                            disabled={campaignDetailPage <= 1 || campaignDetailLoading}
+                            className="rounded px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Previous
+                          </button>
+                          <span className="min-w-[5.5rem] text-center text-xs text-gray-500" data-testid="text-campaign-detail-page-top">
+                            {detailPagination?.page ?? campaignDetailPage} / {totalDetailPages}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="button-campaign-detail-next-top"
+                            aria-label="Next message details page"
+                            onClick={() => {
+                              setShowPagePayloads(false);
+                              setCampaignDetailPage(current => Math.min(totalDetailPages, current + 1));
+                            }}
+                            disabled={campaignDetailPage >= totalDetailPages || campaignDetailLoading}
+                            className="rounded px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Next
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="button-campaign-detail-download"
+                          onClick={handleMessageExport}
+                          disabled={isDownloadingCampaignMessages}
+                          className="inline-flex w-fit items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                        >
+                          {isDownloadingCampaignMessages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                          Download full file
+                        </button>
+                      </div>
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[980px] text-left text-sm">
@@ -871,6 +981,37 @@ export default function CampaignsReport() {
                       {!campaignDetailData?.messageDetails.length && (
                         <p className="p-6 text-center text-sm text-gray-500">No individual message records are available for this campaign.</p>
                       )}
+                    </div>
+                    <div className="flex items-center justify-between border-t border-gray-100 px-4 py-3">
+                      <p className="text-xs text-gray-500">
+                        Page {detailPagination?.page ?? campaignDetailPage} of {totalDetailPages}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          data-testid="button-campaign-detail-previous-bottom"
+                          onClick={() => {
+                            setShowPagePayloads(false);
+                            setCampaignDetailPage(current => Math.max(1, current - 1));
+                          }}
+                          disabled={campaignDetailPage <= 1 || campaignDetailLoading}
+                          className="rounded-md border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="button-campaign-detail-next-bottom"
+                          onClick={() => {
+                            setShowPagePayloads(false);
+                            setCampaignDetailPage(current => Math.min(totalDetailPages, current + 1));
+                          }}
+                          disabled={campaignDetailPage >= totalDetailPages || campaignDetailLoading}
+                          className="rounded-md border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                        >
+                          Next
+                        </button>
+                      </div>
                     </div>
                   </section>
                 </>

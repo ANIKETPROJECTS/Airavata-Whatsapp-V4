@@ -11,6 +11,83 @@ import { getCredentials, logMetaTokenAuthFailure } from "../lib/whatsapp";
 const router = Router();
 
 const GRAPH_BASE = "https://graph.facebook.com/v20.0";
+const PHONE_NUMBER_FIELDS = [
+  "id",
+  "display_phone_number",
+  "verified_name",
+  "quality_rating",
+  "whatsapp_business_manager_messaging_limit",
+  "status",
+].join(",");
+
+type MetaPhoneNumber = {
+  id?: string;
+  display_phone_number?: string;
+  verified_name?: string;
+  quality_rating?: string;
+  whatsapp_business_manager_messaging_limit?: string | number;
+  status?: string;
+};
+
+type MetaPhoneNumbersResponse = {
+  data?: MetaPhoneNumber[];
+  error?: {
+    message?: string;
+    type?: string;
+    code?: number;
+    error_subcode?: number;
+    fbtrace_id?: string;
+  };
+};
+
+function shapePhoneNumber(phone: MetaPhoneNumber, fallbackId?: string) {
+  return {
+    id: phone.id ?? fallbackId ?? "",
+    number: phone.display_phone_number ?? "—",
+    verifiedName: phone.verified_name ?? "—",
+    quality: phone.quality_rating ?? "—",
+    // The legacy messaging_limit_tier can lag behind WhatsApp Manager.
+    // Do not present it as the current limit when Meta omits the current field.
+    messagingTier: phone.whatsapp_business_manager_messaging_limit == null
+      ? "—"
+      : String(phone.whatsapp_business_manager_messaging_limit),
+    status: phone.status ?? "UNKNOWN",
+    verified: true,
+  };
+}
+
+async function sendMetaPhoneError(
+  req: AuthRequest,
+  res: Response,
+  metaResponse: globalThis.Response,
+  data: MetaPhoneNumbersResponse,
+  accessToken: string,
+  wabaId?: string,
+  phoneNumberId?: string,
+): Promise<boolean> {
+  if (!data.error && metaResponse.ok) return false;
+  if (data.error?.code === 190) {
+    void logMetaTokenAuthFailure({
+      accessToken,
+      tenantUserId: req.user!.userId,
+      ...(wabaId ? { wabaId } : {}),
+      apiPath: encodeURIComponent(phoneNumberId ?? wabaId ?? ""),
+      method: "GET",
+      error: {
+        httpStatus: metaResponse.status,
+        code: data.error.code,
+        subcode: data.error.error_subcode,
+        type: data.error.type,
+        fbtraceId: data.error.fbtrace_id,
+        message: data.error.message,
+      },
+    });
+  }
+  res.status(502).json({
+    error: data.error?.message ?? "Meta phone-number details are temporarily unavailable",
+  });
+  return true;
+}
 
 export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -23,63 +100,13 @@ export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<
     }
 
     const resp = await fetch(
-      `${GRAPH_BASE}/${wabaId}/phone_numbers?fields=display_phone_number,verified_name,quality_rating,messaging_limit_tier,whatsapp_business_manager_messaging_limit,status`,
+      `${GRAPH_BASE}/${encodeURIComponent(wabaId)}/phone_numbers?fields=${encodeURIComponent(PHONE_NUMBER_FIELDS)}`,
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
-    const data = (await resp.json()) as {
-      data?: Array<{
-        id: string;
-        display_phone_number: string;
-        verified_name: string;
-        quality_rating: string;
-        messaging_limit_tier?: string;
-        whatsapp_business_manager_messaging_limit?: string | number;
-        status: string;
-      }>;
-      error?: {
-        message?: string;
-        type?: string;
-        code?: number;
-        error_subcode?: number;
-        fbtrace_id?: string;
-      };
-    };
+    const data = (await resp.json()) as MetaPhoneNumbersResponse;
+    if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId)) return;
 
-    if (data.error) {
-      if (data.error.code === 190) {
-        void logMetaTokenAuthFailure({
-          accessToken,
-          tenantUserId: req.user!.userId,
-          wabaId,
-          apiPath: `${encodeURIComponent(wabaId)}/phone_numbers`,
-          method: "GET",
-          error: {
-            httpStatus: resp.status,
-            code: data.error.code,
-            subcode: data.error.error_subcode,
-            type: data.error.type,
-            fbtraceId: data.error.fbtrace_id,
-            message: data.error.message,
-          },
-        });
-      }
-      res.status(502).json({ error: data.error.message });
-      return;
-    }
-
-    const numbers = (data.data ?? []).map((pn) => ({
-      id: pn.id,
-      number: pn.display_phone_number,
-      verifiedName: pn.verified_name,
-      quality: pn.quality_rating ?? "UNKNOWN",
-      messagingTier: String(
-        pn.whatsapp_business_manager_messaging_limit ??
-        pn.messaging_limit_tier ??
-        "—",
-      ),
-      status: pn.status ?? "CONNECTED",
-      verified: true,
-    }));
+    const numbers = (data.data ?? []).map((phone) => shapePhoneNumber(phone));
 
     res.json({ numbers });
   } catch (err: unknown) {
@@ -90,6 +117,35 @@ export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }
 }
+
+export async function getCurrentPhoneNumber(req: AuthRequest, res: Response): Promise<void> {
+  try {
+    const { wabaId, phoneNumberId, accessToken } = await getCredentials(req.user!.userId, {
+      allowEnvFallback: false,
+    });
+    if (!phoneNumberId) {
+      res.status(409).json({ error: "WhatsApp is not connected for this account" });
+      return;
+    }
+
+    const path = encodeURIComponent(phoneNumberId);
+    const resp = await fetch(
+      `${GRAPH_BASE}/${path}?fields=${encodeURIComponent(PHONE_NUMBER_FIELDS)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    const data = (await resp.json()) as MetaPhoneNumbersResponse & MetaPhoneNumber;
+    if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId, phoneNumberId)) return;
+
+    res.json({ numbers: [shapePhoneNumber(data, phoneNumberId)] });
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === "WhatsApp is not connected for this account") {
+      res.status(409).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+}
+
 router.get("/phonenumbers", authenticate, getPhoneNumbers);
 
 export default router;
