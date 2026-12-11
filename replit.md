@@ -8,18 +8,21 @@ A full-stack WhatsApp Business solution for managing contacts, conversations, ch
 - **API Server** (`artifacts/api-server`): Express 5 + MongoDB (Mongoose) + JWT auth
 - **Shared libs** (`lib/`): `api-zod` (schemas), `api-spec` (OpenAPI), `api-client-react` (typed React Query hooks), `db` (Drizzle/Postgres scaffold — not used by main app)
 - **Package manager**: pnpm workspaces
+- **Runtime**: Node.js 22
 
 ## How to run
 
-Three workflows are configured:
+Four artifact workflows are configured:
 
 | Workflow | Command | URL |
 |---|---|---|
 | `artifacts/airavata: web` | `pnpm --filter @workspace/airavata run dev` | `/` (preview) |
 | `artifacts/api-server: API Server` | `pnpm --filter @workspace/api-server run dev` | `/api` |
 | `artifacts/mockup-sandbox: Component Preview Server` | `pnpm --filter @workspace/mockup-sandbox run dev` | `/__mockup` |
+| `artifacts/airavata-mobile: expo` | `pnpm --filter @workspace/airavata-mobile run dev` | `/airavata-mobile/` |
 
 The API server builds with esbuild before starting (`build.mjs`), then runs the compiled `dist/index.mjs`.
+The mobile workflow serves the Expo app preview; it does not build or publish a standalone APK.
 
 ## Required Secrets
 
