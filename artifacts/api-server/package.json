@@ -10,6 +10,7 @@
     "test:ingestion": "node ./scripts/test-autogamma-ingestion.mjs",
     "test:conversation-tab-state": "node ./scripts/test-conversation-tab-state.mjs",
     "test:conversation-summary-race": "node ./scripts/test-conversation-summary-race.mjs",
+    "test:meta-phone-number-display": "node ./scripts/test-meta-phone-number-display.mjs",
     "test:inbound-media": "node ./scripts/test-inbound-media.mjs",
     "benchmark:read-paths": "node ./scripts/benchmark-read-paths.mjs",
     "test:whatsapp-onboarding": "node ./scripts/test-whatsapp-onboarding.mjs",

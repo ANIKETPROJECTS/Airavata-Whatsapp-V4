@@ -130,6 +130,22 @@ interface FacebookConnectionStatus {
   isProtectedMasterAdmin?: boolean;
 }
 
+const safePhoneNumberForDisplay = (
+  phone: PhoneNumber | undefined,
+  knownMetaIds: Array<string | null | undefined>,
+) => {
+  const value = phone?.number?.trim();
+  const digits = value?.replace(/\D/g, '') ?? '';
+  const metaIdDigits = [phone?.id, ...knownMetaIds]
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    .map((id) => id.replace(/\D/g, ''))
+    .filter(Boolean);
+  if (!value || digits.length < 7 || digits.length > 15 || metaIdDigits.includes(digits)) {
+    return '—';
+  }
+  return value;
+};
+
 const fmt = (value: number) => value.toLocaleString();
 const fmtCompact = (value: number) => value >= 1000
   ? `${(value / 1000).toFixed(value % 1000 === 0 ? 0 : 1)}k`
@@ -355,6 +371,10 @@ export default function Dashboard() {
   const flows = flowsData?.flows ?? [];
   const creditTransactions = billingData?.transactions ?? [];
   const connectedPhone = phoneData?.numbers?.[0];
+  const connectedPhoneNumber = safePhoneNumberForDisplay(connectedPhone, [
+    waSetupStatus?.phoneNumberId,
+    facebookStatus?.wabaId,
+  ]);
   const livePhoneStatus = connectedPhone?.status.trim().toUpperCase();
   const livePhoneConnected = livePhoneStatus === 'CONNECTED';
   const isWhatsAppConnected = Boolean(user?.metaWabaConnected || facebookStatus?.connected || connectedPhone);
@@ -469,7 +489,7 @@ export default function Dashboard() {
             <div className="flex gap-6 text-xs">
             <div data-testid="dashboard-whatsapp-quality"><p className="text-gray-800">Quality</p><p className="mt-1 font-semibold text-black">{connectedPhone?.quality || '—'}</p></div>
             <div data-testid="dashboard-whatsapp-limit"><p className="text-gray-800">Messaging tier</p><p className="mt-1 font-semibold text-black">{formatMessagingTier(connectedPhone?.messagingTier || '—')}</p></div>
-            <div data-testid="dashboard-whatsapp-number"><p className="text-gray-800">Number</p><p className="mt-1 font-semibold text-black">{connectedPhone?.number || '—'}</p></div>
+            <div data-testid="dashboard-whatsapp-number"><p className="text-gray-800">Number</p><p className="mt-1 font-semibold text-black">{connectedPhoneNumber}</p></div>
               {!waSetupStatus?.connected && !user?.isProtectedMasterAdmin && (
                 waSetupStatus?.errorCode === 190 || waSetupStatus?.errorCode === 102
                   ? <button onClick={() => launchFbSignup()} disabled={fbConnecting} className="rounded-md bg-red-600 px-3 py-2 font-semibold text-white disabled:opacity-60">{fbConnecting ? 'Connecting…' : 'Reconnect Facebook'}</button>

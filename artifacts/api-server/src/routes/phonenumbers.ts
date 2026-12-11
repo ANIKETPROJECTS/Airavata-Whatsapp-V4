@@ -6,6 +6,7 @@
  */
 import { Router, type Response } from "express";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
+import { safeMetaPhoneNumberDisplay } from "../lib/metaPhoneNumberDisplay";
 import { getCredentials, logMetaTokenAuthFailure } from "../lib/whatsapp";
 
 const router = Router();
@@ -40,10 +41,15 @@ type MetaPhoneNumbersResponse = {
   };
 };
 
-function shapePhoneNumber(phone: MetaPhoneNumber, fallbackId?: string) {
+function shapePhoneNumber(phone: MetaPhoneNumber, fallbackId?: string, wabaId?: string) {
   return {
     id: phone.id ?? fallbackId ?? "",
-    number: phone.display_phone_number ?? "—",
+    number: safeMetaPhoneNumberDisplay(
+      phone.display_phone_number,
+      phone.id,
+      fallbackId,
+      wabaId,
+    ),
     verifiedName: phone.verified_name ?? "—",
     quality: phone.quality_rating ?? "—",
     // The legacy messaging_limit_tier can lag behind WhatsApp Manager.
@@ -106,7 +112,7 @@ export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<
     const data = (await resp.json()) as MetaPhoneNumbersResponse;
     if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId)) return;
 
-    const numbers = (data.data ?? []).map((phone) => shapePhoneNumber(phone));
+    const numbers = (data.data ?? []).map((phone) => shapePhoneNumber(phone, undefined, wabaId));
 
     res.json({ numbers });
   } catch (err: unknown) {
@@ -136,7 +142,7 @@ export async function getCurrentPhoneNumber(req: AuthRequest, res: Response): Pr
     const data = (await resp.json()) as MetaPhoneNumbersResponse & MetaPhoneNumber;
     if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId, phoneNumberId)) return;
 
-    res.json({ numbers: [shapePhoneNumber(data, phoneNumberId)] });
+    res.json({ numbers: [shapePhoneNumber(data, phoneNumberId, wabaId)] });
   } catch (err: unknown) {
     if (err instanceof Error && err.message === "WhatsApp is not connected for this account") {
       res.status(409).json({ error: err.message });
