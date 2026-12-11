@@ -266,3 +266,17 @@ mtime_ms = 1796370303868
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/8b2c7dfd-bed5-4deb-a057-9f693070dd16/697caf20-e21f-450b-856e-b7d0ec6aeda4"
 storage_version_token = "1796370309874935"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "li1GHKPnnY1K543kIAfVs"
+uri = "file://reports/read-only-page-performance-audit.html"
+type = "html"
+title = "Read-only performance audit and full source appendix"
+description = "Findings, counts, actual versus declared indexes, three executionStats measurements, and full controllers. External production access gaps are explicitly marked."
+logical_id = "a94579bf-ecc5-434b-8a44-d0eb1074d8db"
+content_hash = "sha256:ca10e46d80f19c6082c65bfe4974e5f965d71da3f047762ef616ef6250a97cd9"
+size = 586091
+mtime_ms = 1796996209181
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/a94579bf-ecc5-434b-8a44-d0eb1074d8db/0969b620-cf6f-457f-9fa4-72a86738a02c"
+storage_version_token = "1796996211049723"
+content_type = "text/html"
