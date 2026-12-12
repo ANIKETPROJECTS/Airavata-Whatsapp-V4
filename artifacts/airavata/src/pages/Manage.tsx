@@ -1004,6 +1004,7 @@ function ServicePricingTab() {
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
 type TabId = 'api' | 'agents' | 'phone' | 'canned' | 'livechat' | 'attributes' | 'tags' | 'pricing';
+const SERVICE_PRICING_ACCOUNT_EMAIL = 'autogamma@wassup.com';
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'api',        label: 'API key',           icon: Key },
@@ -1019,8 +1020,13 @@ const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
 export default function Manage() {
   const [location] = useLocation();
   const requestedTab = new URLSearchParams(location.split('?')[1] ?? '').get('tab');
-  const { logout } = useAuth();
-  const initialTab: TabId = TABS.some(tab => tab.id === requestedTab)
+  const { user, logout } = useAuth();
+  const canManageServicePricing =
+    user?.email.trim().toLowerCase() === SERVICE_PRICING_ACCOUNT_EMAIL;
+  const visibleTabs = canManageServicePricing
+    ? TABS
+    : TABS.filter(tab => tab.id !== 'pricing');
+  const initialTab: TabId = visibleTabs.some(tab => tab.id === requestedTab)
     ? requestedTab as TabId
     : 'api';
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
@@ -1029,6 +1035,12 @@ export default function Manage() {
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!canManageServicePricing && activeTab === 'pricing') {
+      setActiveTab('api');
+    }
+  }, [activeTab, canManageServicePricing]);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -1050,7 +1062,7 @@ export default function Manage() {
       <div className="flex min-w-0 flex-col md:flex-row gap-6">
         {/* Sidebar */}
         <div className="w-full md:w-56 shrink-0 space-y-1">
-          {TABS.map(tab => (
+          {visibleTabs.map(tab => (
             <button key={tab.id} onClick={() => setActiveTab(tab.id)}
               className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors text-left ${
                 activeTab === tab.id ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
@@ -1084,7 +1096,7 @@ export default function Manage() {
           {activeTab === 'livechat'   && <LiveChatSettingsTab />}
           {activeTab === 'attributes' && <AttributesTab />}
           {activeTab === 'tags'       && <TagsTab />}
-          {activeTab === 'pricing'    && <ServicePricingTab />}
+          {activeTab === 'pricing' && canManageServicePricing && <ServicePricingTab />}
         </div>
       </div>
     </div>

@@ -8,6 +8,15 @@ import { ensurePricingCatalog } from "../lib/pricing";
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const SERVICE_PRICING_ACCOUNT_EMAIL = "autogamma@wassup.com";
+
+router.use(authenticate, (req: AuthRequest, res, next) => {
+  if (req.user?.email.trim().toLowerCase() !== SERVICE_PRICING_ACCOUNT_EMAIL) {
+    res.status(403).json({ error: "Service Pricing is not available for this account" });
+    return;
+  }
+  next();
+});
 
 function userId(req: AuthRequest) {
   return new mongoose.Types.ObjectId(req.user!.userId);
@@ -25,7 +34,7 @@ function shapeCatalog(catalog: Record<string, unknown> | null) {
   };
 }
 
-router.get("/service-pricing", authenticate, async (req: AuthRequest, res) => {
+router.get("/service-pricing", async (req: AuthRequest, res) => {
   try {
     const catalog = await ensurePricingCatalog(userId(req));
     res.json({ catalog: shapeCatalog(catalog.toObject() as Record<string, unknown>) });
@@ -34,7 +43,7 @@ router.get("/service-pricing", authenticate, async (req: AuthRequest, res) => {
   }
 });
 
-router.post("/service-pricing/import", authenticate, upload.single("file"), async (req: AuthRequest, res) => {
+router.post("/service-pricing/import", upload.single("file"), async (req: AuthRequest, res) => {
   try {
     if (!req.file) {
       res.status(400).json({ error: "An .xlsx pricing workbook is required" });
@@ -52,7 +61,7 @@ router.post("/service-pricing/import", authenticate, upload.single("file"), asyn
   }
 });
 
-router.put("/service-pricing", authenticate, async (req: AuthRequest, res) => {
+router.put("/service-pricing", async (req: AuthRequest, res) => {
   try {
     const rows = (req.body as { rows?: Array<{ service?: string; category?: string; price?: number; currency?: string }> }).rows;
     if (!Array.isArray(rows)) {
