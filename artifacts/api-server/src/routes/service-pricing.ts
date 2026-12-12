@@ -10,7 +10,7 @@ const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 const SERVICE_PRICING_ACCOUNT_EMAIL = "autogamma@wassup.com";
 
-router.use(authenticate, (req: AuthRequest, res, next) => {
+router.use("/service-pricing", authenticate, (req: AuthRequest, res, next) => {
   if (req.user?.email.trim().toLowerCase() !== SERVICE_PRICING_ACCOUNT_EMAIL) {
     res.status(403).json({ error: "Service Pricing is not available for this account" });
     return;
