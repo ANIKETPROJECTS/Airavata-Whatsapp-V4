@@ -27,6 +27,7 @@ const messageSchema = new Schema(
     metaErrorCode: { type: Number },
     metaErrorTitle: { type: String },
     metaErrorDetails: { type: String },
+    metaFbTraceId: { type: String },
     sentAt: { type: Date },
     deliveredAt: { type: Date },
     readAt: { type: Date },

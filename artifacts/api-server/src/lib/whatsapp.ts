@@ -186,6 +186,20 @@ export function normalizeWhatsAppPhone(phone: string): string {
   return normalizeContactPhone(phone).slice(1);
 }
 
+function maskWhatsAppRecipient(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return `***${digits.slice(-4)}`;
+}
+
+function sanitizeMetaDiagnostic(value?: string): string | undefined {
+  if (!value?.trim()) return undefined;
+  return value
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\bEA[A-Za-z0-9]{20,}\b/g, "[token redacted]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone redacted]")
+    .slice(0, 500);
+}
+
 /**
  * Subscribe a WABA to this app's webhook events.
  * Meta requires this per connected WABA, including tenant accounts created
@@ -1780,17 +1794,49 @@ export async function sendTemplateMessage(
       : [],
   }));
   logger.info(
-    { userId, templateName, componentSummary },
+    { userId, templateName, recipientLast4: maskWhatsAppRecipient(to), componentSummary },
     "Sending WhatsApp template message",
   );
-  const result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
-    path,
-    accessToken,
-    {
-      method: "POST",
-      body: JSON.stringify(body),
-    },
-  );
+  let result: { messages: Array<{ id: string }> };
+  try {
+    result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
+      path,
+      accessToken,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+  } catch (err) {
+    const response = err instanceof MetaApiError && err.response && typeof err.response === "object"
+      ? (err.response as { error?: {
+          code?: number;
+          error_subcode?: number;
+          type?: string;
+          fbtrace_id?: string;
+          message?: string;
+          error_data?: { details?: string };
+        } })
+      : {};
+    const metaError = response.error;
+    logger.error(
+      {
+        userId,
+        phoneNumberId,
+        templateName,
+        recipientLast4: maskWhatsAppRecipient(to),
+        ...(err instanceof MetaApiError ? { httpStatus: err.status } : {}),
+        ...(typeof metaError?.code === "number" ? { metaErrorCode: metaError.code } : {}),
+        ...(typeof metaError?.error_subcode === "number" ? { metaErrorSubcode: metaError.error_subcode } : {}),
+        ...(metaError?.type ? { metaErrorType: metaError.type } : {}),
+        ...(metaError?.message ? { metaErrorTitle: sanitizeMetaDiagnostic(metaError.message) } : {}),
+        ...(metaError?.error_data?.details ? { metaErrorDetails: sanitizeMetaDiagnostic(metaError.error_data.details) } : {}),
+        ...(metaError?.fbtrace_id ? { fbtraceId: metaError.fbtrace_id } : {}),
+      },
+      "WhatsApp template send request rejected",
+    );
+    throw err;
+  }
   logger.info(
     {
       userId,

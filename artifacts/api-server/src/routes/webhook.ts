@@ -708,6 +708,7 @@ async function handleStatusUpdate(
     if (typeof metaError?.code === "number") update.metaErrorCode = metaError.code;
     update.metaErrorTitle = metaErrorTitle;
     if (metaErrorDetails) update.metaErrorDetails = metaErrorDetails;
+    if (metaError?.fbtrace_id) update.metaFbTraceId = metaError.fbtrace_id;
   }
 
   // Meta can retry the same webhook, and status notifications can arrive out
@@ -747,10 +748,19 @@ async function handleStatusUpdate(
         tenantUserId,
         whatsappMessageId: status.id,
         phoneNumberId,
+        recipientLast4: maskWhatsAppRecipient(status.recipient_id),
+        ...(msg ? { messageRecordId: String(msg._id), contactId: String(msg.contactId) } : {}),
         ...(campaignSend?.campaignId ? { campaignId: String(campaignSend.campaignId) } : {}),
         ...(typeof metaError?.code === "number" ? { metaErrorCode: metaError.code } : {}),
-        ...(metaError?.title ? { metaErrorTitle: metaError.title } : {}),
-        ...(metaError?.details ? { metaErrorDetails: metaError.details } : {}),
+        ...((metaError?.title ?? metaError?.message)
+          ? { metaErrorTitle: sanitizeMetaDiagnostic(metaError.title ?? metaError.message) }
+          : {}),
+        ...(metaError?.details || metaError?.error_data?.details
+          ? { metaErrorDetails: sanitizeMetaDiagnostic(metaError.details ?? metaError.error_data?.details) }
+          : {}),
+        ...(metaError?.fbtrace_id ? { fbtraceId: metaError.fbtrace_id } : {}),
+        ...(metaError?.type ? { metaErrorType: metaError.type } : {}),
+        ...(typeof metaError?.error_subcode === "number" ? { metaErrorSubcode: metaError.error_subcode } : {}),
       },
       "WhatsApp message delivery failed",
     );
@@ -779,9 +789,15 @@ async function handleStatusUpdate(
           id: status.id,
           status: status.status,
           phoneNumberId,
+          recipientLast4: maskWhatsAppRecipient(status.recipient_id),
           ...(typeof metaError?.code === "number" ? { metaErrorCode: metaError.code } : {}),
-          ...(metaError?.title ? { metaErrorTitle: metaError.title } : {}),
-          ...(metaError?.details ? { metaErrorDetails: metaError.details } : {}),
+          ...((metaError?.title ?? metaError?.message)
+            ? { metaErrorTitle: sanitizeMetaDiagnostic(metaError.title ?? metaError.message) }
+            : {}),
+          ...(metaError?.details || metaError?.error_data?.details
+            ? { metaErrorDetails: sanitizeMetaDiagnostic(metaError.details ?? metaError.error_data?.details) }
+            : {}),
+          ...(metaError?.fbtrace_id ? { fbtraceId: metaError.fbtrace_id } : {}),
         },
         "Ignored status for unknown message",
       );
@@ -931,11 +947,28 @@ interface WebhookStatus {
   };
   errors?: Array<{
     code?: number;
+    error_subcode?: number;
+    type?: string;
+    fbtrace_id?: string;
     title?: string;
     message?: string;
     details?: string;
     error_data?: { details?: string };
   }>;
+}
+
+function maskWhatsAppRecipient(value?: string): string | undefined {
+  const digits = value?.replace(/\D/g, "");
+  return digits ? `***${digits.slice(-4)}` : undefined;
+}
+
+function sanitizeMetaDiagnostic(value?: string): string | undefined {
+  if (!value?.trim()) return undefined;
+  return value
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\bEA[A-Za-z0-9]{20,}\b/g, "[token redacted]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone redacted]")
+    .slice(0, 500);
 }
 
 interface WebhookContact {

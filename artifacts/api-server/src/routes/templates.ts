@@ -692,7 +692,7 @@ router.post(
       }
     }
 
-    await MessageModel.create({
+    const savedMessage = await MessageModel.create({
       userId,
       contactId: new mongoose.Types.ObjectId(contactId),
       templateId: template._id,
@@ -703,6 +703,17 @@ router.post(
       sentAt: new Date(),
       ...getTemplateMessageMediaFields(components),
     });
+    req.log.info(
+      {
+        tenantUserId,
+        messageRecordId: String(savedMessage._id),
+        whatsappMessageId,
+        templateName: template.name,
+        recipientLast4: phone.replace(/\D/g, "").slice(-4),
+        status: savedMessage.status,
+      },
+      "Template test request accepted; delivery status pending",
+    );
 
     // Keep lastContactedAt fresh
     await ContactModel.updateOne(
@@ -710,12 +721,57 @@ router.post(
       { lastContactedAt: new Date() },
     );
 
-    res.json({ ok: true, messageId: whatsappMessageId });
+    res.json({ ok: true, messageId: whatsappMessageId, messageRecordId: String(savedMessage._id) });
     });
     if (res.headersSent) return;
   } catch (err: unknown) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }
 });
+
+router.get(
+  "/templates/send-test/:messageRecordId/status",
+  authenticate,
+  async (req: AuthRequest, res): Promise<void> => {
+    const tenantUserId = req.user!.userId;
+    const rawMessageRecordId = Array.isArray(req.params.messageRecordId)
+      ? req.params.messageRecordId[0]
+      : req.params.messageRecordId;
+    if (!rawMessageRecordId || !mongoose.isValidObjectId(rawMessageRecordId)) {
+      res.status(400).json({ error: "Invalid message record ID" });
+      return;
+    }
+
+    try {
+      await runWithTenant(tenantUserId, async () => {
+        const message = await MessageModel.findOne({
+          _id: new mongoose.Types.ObjectId(rawMessageRecordId),
+          userId: new mongoose.Types.ObjectId(tenantUserId),
+          direction: "OUTBOUND",
+        })
+          .select("_id status whatsappMessageId metaErrorCode metaErrorTitle metaErrorDetails metaFbTraceId failureReason updatedAt createdAt")
+          .lean();
+        if (!message) {
+          res.status(404).json({ error: "Template send record not found" });
+          return;
+        }
+
+        res.json({
+          messageRecordId: String(message._id),
+          messageId: message.whatsappMessageId ?? null,
+          status: message.status,
+          metaErrorCode: message.metaErrorCode ?? null,
+          metaErrorTitle: message.metaErrorTitle ?? message.failureReason ?? null,
+          metaErrorDetails: message.metaErrorDetails ?? null,
+          fbtraceId: message.metaFbTraceId ?? null,
+          updatedAt: message.updatedAt ?? message.createdAt,
+        });
+      });
+    } catch (err: unknown) {
+      req.log.error({ err }, "Unable to read template send delivery status");
+      res.status(500).json({ error: "Unable to read template send delivery status" });
+    }
+  },
+);
 
 export default router;

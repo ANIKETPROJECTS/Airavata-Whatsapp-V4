@@ -41,6 +41,7 @@ The mobile workflow serves the Expo app preview; it does not build or publish a 
 - In development, the frontend (Vite) and API server run as separate services. In production, the API server serves the built frontend from `artifacts/airavata/dist/public/`.
 - The `lib/db` package contains a Drizzle/Postgres scaffold from the workspace template but the app uses MongoDB/Mongoose exclusively.
 - Webhook verification uses `WEBHOOK_VERIFY_TOKEN` (with `WHATSAPP_VERIFY_TOKEN` as a fallback).
+- WhatsApp template-send failures must be visible in both the browser console and structured API logs. Include Meta error details and `fbtrace_id` when available, mask recipient numbers, and never log credentials.
 
 ## User preferences
 

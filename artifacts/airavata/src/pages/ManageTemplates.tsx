@@ -59,6 +59,109 @@ const CAROUSEL_MEDIA_RULES = {
   },
 } as const;
 
+interface TemplateSendAcceptedResponse {
+  ok: boolean;
+  messageId: string | null;
+  messageRecordId?: string;
+}
+
+interface TemplateSendStatusResponse {
+  messageRecordId: string;
+  messageId: string | null;
+  status: string;
+  metaErrorCode: number | null;
+  metaErrorTitle: string | null;
+  metaErrorDetails: string | null;
+  fbtraceId: string | null;
+  updatedAt: string;
+}
+
+function maskRecipient(phone: string) {
+  const digits = phone.replace(/\D/g, '');
+  return digits ? `***${digits.slice(-4)}` : '[unknown]';
+}
+
+function sanitizeTemplateDiagnostic(value?: string | null) {
+  if (!value?.trim()) return undefined;
+  return value
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\bEA[A-Za-z0-9]{20,}\b/g, '[token redacted]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email redacted]')
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, '[phone redacted]')
+    .slice(0, 500);
+}
+
+const wait = (milliseconds: number) =>
+  new Promise(resolve => window.setTimeout(resolve, milliseconds));
+
+async function monitorTemplateDelivery(
+  messageRecordId: string,
+  context: { templateName: string; recipientLast4: string },
+) {
+  let consecutiveErrors = 0;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    await wait(5_000);
+    try {
+      const status = await api.get<TemplateSendStatusResponse>(
+        `/templates/send-test/${messageRecordId}/status`,
+      );
+      consecutiveErrors = 0;
+
+      if (status.status === 'FAILED') {
+        const metaErrorTitle = sanitizeTemplateDiagnostic(status.metaErrorTitle);
+        const metaErrorDetails = sanitizeTemplateDiagnostic(status.metaErrorDetails);
+        console.error('[WhatsApp delivery failure]', {
+          source: 'template-test',
+          ...context,
+          messageRecordId: status.messageRecordId,
+          whatsappMessageId: status.messageId,
+          status: status.status,
+          ...(status.metaErrorCode != null ? { metaErrorCode: status.metaErrorCode } : {}),
+          ...(metaErrorTitle ? { metaErrorTitle } : {}),
+          ...(metaErrorDetails ? { metaErrorDetails } : {}),
+          ...(status.fbtraceId ? { fbtraceId: status.fbtraceId } : {}),
+          occurredAt: status.updatedAt,
+        });
+        const reason = [
+          status.metaErrorCode != null ? `Meta ${status.metaErrorCode}` : 'Meta delivery failed',
+          metaErrorTitle,
+        ].filter(Boolean).join(': ');
+        toast.error(reason);
+        return;
+      }
+
+      if (status.status === 'DELIVERED' || status.status === 'READ') {
+        console.info('[WhatsApp template delivered]', {
+          source: 'template-test',
+          ...context,
+          messageRecordId: status.messageRecordId,
+          whatsappMessageId: status.messageId,
+          status: status.status,
+          occurredAt: status.updatedAt,
+        });
+        return;
+      }
+    } catch (err) {
+      consecutiveErrors++;
+      if (consecutiveErrors >= 3) {
+        console.warn('[WhatsApp delivery status monitoring stopped]', {
+          source: 'template-test',
+          ...context,
+          messageRecordId,
+          error: sanitizeTemplateDiagnostic(err instanceof Error ? err.message : String(err)),
+        });
+        return;
+      }
+    }
+  }
+
+  console.warn('[WhatsApp delivery status still pending]', {
+    source: 'template-test',
+    ...context,
+    messageRecordId,
+  });
+}
+
 function SendTestDialog({
   template,
   onClose,
@@ -114,18 +217,44 @@ function SendTestDialog({
             formData.append('variables', JSON.stringify(variables));
             if (documentFile) formData.append('file', documentFile);
             if (carousel) carouselFiles.forEach(file => formData.append('carouselFiles', file!));
-            return api.upload<{ ok: boolean; messageId: string | null }>('/templates/send-test', formData);
+            return api.upload<TemplateSendAcceptedResponse>('/templates/send-test', formData);
           })()
-        : await api.post<{ ok: boolean; messageId: string | null }>(
+        : await api.post<TemplateSendAcceptedResponse>(
             '/templates/send-test',
             { templateId: template.id, to: to.trim(), variables },
           );
       if (res.ok) {
-        toast.success('Template message sent!');
+        const deliveryContext = {
+          templateName: template.name,
+          recipientLast4: maskRecipient(to),
+        };
+        console.info('[WhatsApp template request accepted; delivery pending]', {
+          source: 'template-test',
+          ...deliveryContext,
+          messageRecordId: res.messageRecordId ?? null,
+          whatsappMessageId: res.messageId,
+        });
+        if (res.messageRecordId) {
+          void monitorTemplateDelivery(res.messageRecordId, deliveryContext);
+        } else {
+          console.warn('[WhatsApp delivery status cannot be monitored]', {
+            source: 'template-test',
+            ...deliveryContext,
+            reason: 'The API response did not include a message record ID.',
+          });
+        }
+        toast.success('Meta accepted the request; delivery status is pending.');
         onClose();
       }
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Send failed');
+      const message = err instanceof Error ? err.message : 'Send failed';
+      console.error('[WhatsApp template send request failed]', {
+        source: 'template-test',
+        templateName: template.name,
+        recipientLast4: maskRecipient(to),
+        error: sanitizeTemplateDiagnostic(message),
+      });
+      toast.error(message);
     } finally {
       setSending(false);
     }
