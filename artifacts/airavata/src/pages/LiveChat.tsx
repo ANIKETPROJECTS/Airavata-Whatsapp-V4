@@ -1268,7 +1268,7 @@ export default function LiveChat() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  // Open the conversation requested by the dashboard link, otherwise select the first one.
+  // Open a shortcut target once, then clear the query so normal tabs can take over.
   useEffect(() => {
     if (requestedConversationId) {
       const requestedConversation = conversations.find(c => c.id === requestedConversationId);
@@ -1281,6 +1281,7 @@ export default function LiveChat() {
           ? 'Closed'
           : 'Open';
       setActiveTab(tab);
+      setLocation('/live-chat', { replace: true });
     } else if (!activeConvId && conversations.length > 0) {
       setActiveConvId(conversations[0]!.id);
       setActiveConversation(conversations[0]!);
@@ -1288,7 +1289,7 @@ export default function LiveChat() {
       const refreshed = conversations.find(c => c.id === activeConvId);
       if (refreshed) setActiveConversation(refreshed);
     }
-  }, [conversations, activeConvId, requestedConversationId]);
+  }, [conversations, activeConvId, requestedConversationId, setLocation]);
 
   // ── Messages for active conversation (poll every 5s) ─────────────────────
 
