@@ -510,7 +510,7 @@ export default function Dashboard() {
             <MetricCard
               label="Sent"
               value={isLoading ? '—' : fmt(stats?.totalSent ?? 0)}
-              detail={statsData?.source?.sent === 'META' ? `Meta total · ${metaLookbackLabel}` : 'MongoDB message records'}
+              detail={statsData?.source?.sent === 'META' ? `Meta total · ${metaLookbackLabel}` : 'Send attempts'}
               icon={Send}
               iconSrc={sentCardIcon}
               large
@@ -519,7 +519,7 @@ export default function Dashboard() {
             <MetricCard
               label="Delivered"
               value={isLoading ? '—' : fmt(stats?.totalDelivered ?? 0)}
-              detail={`${deliveryRate} delivery rate · ${statsData?.source?.delivered === 'META' ? 'Meta total' : 'MongoDB status'}`}
+              detail={`${deliveryRate} delivery rate · ${statsData?.source?.delivered === 'META' ? 'Meta total' : 'Delivery status updates'}`}
               icon={CheckCircle2}
               iconSrc={messageCardIcon}
               large
@@ -528,13 +528,13 @@ export default function Dashboard() {
             <MetricCard
               label="Received"
               value={isLoading ? '—' : fmt(stats?.totalReceived ?? 0)}
-               detail={statsData?.source?.received === 'META' ? `Meta total · ${metaLookbackLabel}` : 'MongoDB inbound records'}
+              detail={statsData?.source?.received === 'META' ? `Meta total · ${metaLookbackLabel}` : 'Incoming messages'}
               icon={MessageSquareReply}
               large
               tone="teal"
             />
-            <MetricCard label="Read" value={isLoading ? '—' : fmt(stats?.totalRead ?? 0)} detail={`${readRate} of delivered messages · webhook status`} icon={MessageCircle} iconSrc={viewCardIcon} large tone="violet" />
-            <MetricCard label="Failed" value={isLoading ? '—' : fmt(stats?.totalFailed ?? 0)} detail={`${failureRate} failure rate · webhook status`} icon={XCircle} iconSrc={reportCardIcon} large tone="red" />
+            <MetricCard label="Read" value={isLoading ? '—' : fmt(stats?.totalRead ?? 0)} detail={`${readRate} of delivered messages`} icon={MessageCircle} iconSrc={viewCardIcon} large tone="violet" />
+            <MetricCard label="Failed" value={isLoading ? '—' : fmt(stats?.totalFailed ?? 0)} detail={`${failureRate} failure rate`} icon={XCircle} iconSrc={reportCardIcon} large tone="red" />
           </div>
         </section>
 
