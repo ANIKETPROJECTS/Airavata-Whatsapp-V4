@@ -83,36 +83,18 @@ function serializeContactGroups(value: unknown, legacyGroup?: unknown): ContactG
 
 async function getLiveChatStateContactIds(userId: string, chatState: string) {
   const userObjectId = new mongoose.Types.ObjectId(userId);
-  const [contactStates, latestRows, unreadRows] = await Promise.all([
+  const [contactStates, latestRows] = await Promise.all([
     ContactModel.find({ userId }).select("_id chatState").lean(),
     MessageModel.aggregate([
       { $match: { userId: userObjectId } },
-      { $group: { _id: "$contactId" } },
-    ]),
-    MessageModel.aggregate([
-      { $match: { userId: userObjectId, direction: "INBOUND" } },
-      {
-        $lookup: {
-          from: "contacts",
-          localField: "contactId",
-          foreignField: "_id",
-          as: "contact",
-        },
-      },
-      { $unwind: "$contact" },
-      {
-        $match: {
-          $expr: {
-            $gt: ["$createdAt", { $ifNull: ["$contact.lastReadAt", new Date(0)] }],
-          },
-        },
-      },
-      { $group: { _id: "$contactId" } },
+      { $sort: { createdAt: -1, _id: -1 } },
+      { $group: { _id: "$contactId", lastDirection: { $first: "$direction" } } },
     ]),
   ]);
 
-  const latestIds = new Set(latestRows.map(row => String(row._id)));
-  const unreadIds = new Set(unreadRows.map(row => String(row._id)));
+  const latestDirectionByContact = new Map(
+    latestRows.map(row => [String(row._id), String(row.lastDirection ?? "")]),
+  );
   const closedIds = new Set(
     contactStates
       .filter(contact => contact.chatState === "CLOSED")
@@ -122,13 +104,17 @@ async function getLiveChatStateContactIds(userId: string, chatState: string) {
   return contactStates
     .map(contact => String(contact._id))
     .filter(id => {
-      if (chatState === "NEEDS_REPLY" || chatState === "REQ") return unreadIds.has(id);
       if (chatState === "CLOSED") return closedIds.has(id);
+      if (chatState === "NEEDS_REPLY" || chatState === "REQ") {
+        return latestDirectionByContact.get(id) === "INBOUND" && !closedIds.has(id);
+      }
       if (chatState === "OPEN" || chatState === "ACTIVE") {
-        return latestIds.has(id) && !unreadIds.has(id) && !closedIds.has(id);
+        return latestDirectionByContact.has(id) &&
+          latestDirectionByContact.get(id) !== "INBOUND" &&
+          !closedIds.has(id);
       }
       if (chatState === "NO_CHAT" || chatState === "DOR") {
-        return !latestIds.has(id) && !closedIds.has(id);
+        return !latestDirectionByContact.has(id) && !closedIds.has(id);
       }
       return true;
     });
@@ -238,8 +224,14 @@ router.get("/contacts", async (req: AuthRequest, res) => {
             contactId: { $in: contactIds },
           },
         },
-        { $sort: { createdAt: -1 } },
-        { $group: { _id: "$contactId", lastMessageAt: { $first: "$createdAt" } } },
+        { $sort: { createdAt: -1, _id: -1 } },
+        {
+          $group: {
+            _id: "$contactId",
+            lastMessageAt: { $first: "$createdAt" },
+            lastMessageDirection: { $first: "$direction" },
+          },
+        },
       ]),
       MessageModel.aggregate([
         {
@@ -314,7 +306,9 @@ router.get("/contacts", async (req: AuthRequest, res) => {
           { $sort: { enrolledAt: -1, _id: -1 } },
         ])
       : [];
-    const latestByContact = new Set(latestRows.map(row => String(row._id)));
+    const latestDirectionByContact = new Map(
+      latestRows.map(row => [String(row._id), String(row.lastMessageDirection ?? "")]),
+    );
     const unreadByContact = new Map(
       unreadRows.map(row => [String(row._id), Number(row.unread ?? 0)]),
     );
@@ -350,7 +344,11 @@ router.get("/contacts", async (req: AuthRequest, res) => {
           attributes: (c as unknown as { attributes?: Record<string, unknown> }).attributes ?? {},
           status: c.status,
           chatState: (c as Record<string, unknown>).chatState ?? "DOR",
-          hasConversation: latestByContact.has(String(c._id)),
+          hasConversation: latestDirectionByContact.has(String(c._id)),
+          lastMessageDirection: latestDirectionByContact.get(String(c._id)) ?? null,
+          needsReply:
+            latestDirectionByContact.get(String(c._id)) === "INBOUND" &&
+            (c as Record<string, unknown>).chatState !== "CLOSED",
           unreadMessages: unreadByContact.get(String(c._id)) ?? 0,
           lastContactedAt: c.lastContactedAt ?? null,
           createdAt: c.createdAt,

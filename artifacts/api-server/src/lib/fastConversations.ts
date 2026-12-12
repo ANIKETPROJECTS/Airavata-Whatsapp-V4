@@ -29,6 +29,11 @@ export async function fastConversations(userId: mongoose.Types.ObjectId, query: 
     }
   }
   const match: Record<string, unknown> = { userId, lastMessageAt: { $exists: true, ...dateFilter } };
+  if (typeof query.contactId === "string" && query.contactId) {
+    match._id = mongoose.isValidObjectId(query.contactId)
+      ? new mongoose.Types.ObjectId(query.contactId)
+      : null;
+  }
   const filtered: Record<string, unknown>[] = [];
   if (typeof query.tab === "string" && query.tab) filtered.push({ tabState: query.tab.toUpperCase() });
   if (typeof query.search === "string" && query.search.trim()) {

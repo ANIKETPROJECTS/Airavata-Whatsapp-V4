@@ -14,7 +14,7 @@ import {
   UserRound, Phone, Mail, Tag, UsersRound, Save, ChevronDown, Plus, Megaphone,
   Check, Clock3, CircleAlert, Trash2,
 } from 'lucide-react';
-import { useLocation } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
 import { toast } from 'sonner';
 import Picker from '@emoji-mart/react';
 import data from '@emoji-mart/data';
@@ -1106,7 +1106,9 @@ function ContactProfilePanel({
 
 export default function LiveChat() {
   const qc = useQueryClient();
-  const [location] = useLocation();
+  const [, setLocation] = useLocation();
+  const searchParams = useSearch();
+  const requestedConversationId = new URLSearchParams(searchParams).get('conversationId');
   const [activeTab, setActiveTab] = useState<ConversationTab>('Sent');
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
@@ -1195,9 +1197,12 @@ export default function LiveChat() {
     : '';
   const [extraConversationPages, setExtraConversationPages] = useState<ConversationPage[]>([]);
   const [loadingConversationPage, setLoadingConversationPage] = useState(false);
-  useEffect(() => { setExtraConversationPages([]); }, [activeTab, debouncedSearch, dateFrom, dateTo]);
+  useEffect(() => {
+    setExtraConversationPages([]);
+  }, [activeTab, debouncedSearch, dateFrom, dateTo]);
   const conversationParams = new URLSearchParams({
-    limit: '50', tab: activeTab.toUpperCase(),
+    limit: '50',
+    tab: activeTab.toUpperCase(),
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(dateFrom ? { from: dateFrom } : {}), ...(dateTo ? { to: dateTo } : {}),
   });
@@ -1205,6 +1210,11 @@ export default function LiveChat() {
     queryKey: ['conversations', activeTab, debouncedSearch, dateFrom, dateTo],
     queryFn: () => api.get(`/conversations?${conversationParams}`),
     refetchInterval: 30_000,
+  });
+  const requestedConversationQuery = useQuery<ConversationPage>({
+    queryKey: ['conversation-direct', requestedConversationId],
+    queryFn: () => api.get(`/conversations?limit=1&contactId=${encodeURIComponent(requestedConversationId!)}`),
+    enabled: Boolean(requestedConversationId),
   });
   const conversationPages = firstConversationPage.data ? [firstConversationPage.data, ...extraConversationPages] : [];
   const nextConversationCursor = conversationPages.at(-1)?.nextCursor;
@@ -1231,7 +1241,10 @@ export default function LiveChat() {
   };
   // Keep the fresh first-page version when a contact also occurs in an older page.
   const seenConversations = new Set<string>();
-  const conversations = conversationPages.flatMap(page => page.conversations).filter(c => {
+  const conversations = [
+    ...(requestedConversationQuery.data?.conversations ?? []),
+    ...conversationPages.flatMap(page => page.conversations),
+  ].filter(c => {
     if (seenConversations.has(c.id)) return false;
     seenConversations.add(c.id);
     return true;
@@ -1240,7 +1253,6 @@ export default function LiveChat() {
     (activeConversation?.id === activeConvId ? activeConversation : null);
   const tabCounts = conversationPages[0]?.tabCounts ?? { Sent: 0, Open: 0, Closed: 0 };
   const conversationTotal = conversationPages[0]?.total ?? 0;
-  const requestedConversationId = new URLSearchParams(location.split('?')[1] ?? '').get('conversationId');
   const deleteConversationsMutation = useMutation({
     mutationFn: (contactIds: string[]) =>
       api.post('/conversations/bulk-delete', { contactIds }) as Promise<{ deleted: number }>,
@@ -1258,9 +1270,17 @@ export default function LiveChat() {
 
   // Open the conversation requested by the dashboard link, otherwise select the first one.
   useEffect(() => {
-    if (requestedConversationId && conversations.some(c => c.id === requestedConversationId)) {
-      setActiveConvId(requestedConversationId);
-      setActiveConversation(conversations.find(c => c.id === requestedConversationId) ?? null);
+    if (requestedConversationId) {
+      const requestedConversation = conversations.find(c => c.id === requestedConversationId);
+      if (!requestedConversation) return;
+      setActiveConvId(requestedConversation.id);
+      setActiveConversation(requestedConversation);
+      const tab = requestedConversation.tabState === 'SENT'
+        ? 'Sent'
+        : requestedConversation.tabState === 'CLOSED'
+          ? 'Closed'
+          : 'Open';
+      setActiveTab(tab);
     } else if (!activeConvId && conversations.length > 0) {
       setActiveConvId(conversations[0]!.id);
       setActiveConversation(conversations[0]!);
@@ -1884,6 +1904,9 @@ export default function LiveChat() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (requestedConversationId && conv.id !== requestedConversationId) {
+                      setLocation('/live-chat');
+                    }
                     setActiveConvId(conv.id);
                     setActiveConversation(conv);
                   }}

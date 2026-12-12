@@ -2,9 +2,10 @@ import { useEffect, useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Search, Upload, Loader2, Users, X, ChevronDown, UserRound, Phone, Mail,
-  Tag, UsersRound, Save, Plus, Trash2,
+  Tag, UsersRound, Save, Plus, Trash2, MessageSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useLocation } from 'wouter';
 import { api } from '../lib/api';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { ContactGroupsManager, ContactTagsManager } from './ContactManagers';
@@ -32,6 +33,8 @@ interface Contact {
   status: 'active' | 'blocked' | 'unsubscribed';
   chatState?: 'DOR' | 'REQ' | 'CLOSED' | 'ACTIVE';
   hasConversation?: boolean;
+  lastMessageDirection?: 'INBOUND' | 'OUTBOUND' | null;
+  needsReply?: boolean;
   unreadMessages?: number;
   tags: TagObj[];
   group: GroupObj | null;
@@ -339,7 +342,7 @@ function ContactProfileSidebar({
             <div>
               <p className="text-[10px] uppercase tracking-wide text-gray-400">Chat status</p>
               <div className="mt-1">
-                <ChatStateBadge state={contact.chatState} hasConversation={contact.hasConversation} unreadMessages={contact.unreadMessages} />
+                <ChatStateBadge state={contact.chatState} hasConversation={contact.hasConversation} needsReply={contact.needsReply} />
               </div>
             </div>
           </div>
@@ -818,16 +821,16 @@ function ImportModal({ onClose, onImported }: { onClose: () => void; onImported:
 function ChatStateBadge({
   state,
   hasConversation = false,
-  unreadMessages = 0,
+  needsReply,
 }: {
   state?: string;
   hasConversation?: boolean;
-  unreadMessages?: number;
+  needsReply?: boolean;
 }) {
-  const s = unreadMessages > 0 || state === 'REQ'
-    ? 'NEEDS_REPLY'
-    : state === 'CLOSED'
-      ? 'CLOSED'
+  const s = state === 'CLOSED'
+    ? 'CLOSED'
+    : needsReply === true
+      ? 'NEEDS_REPLY'
       : hasConversation || state === 'ACTIVE'
         ? 'OPEN'
         : 'NO_CHAT';
@@ -854,6 +857,7 @@ function ChatStateBadge({
 export default function Contacts() {
   const { confirm, confirmDialog } = useConfirmDialog();
   const qc = useQueryClient();
+  const [, navigate] = useLocation();
   const [activeSection, setActiveSection] = useState<'contacts' | 'groups' | 'tags'>('contacts');
   const [search, setSearch]       = useState('');
   const [groupFilter, setGroupFilter] = useState('');
@@ -1301,7 +1305,7 @@ export default function Contacts() {
                     <ChatStateBadge
                       state={contact.chatState}
                       hasConversation={contact.hasConversation}
-                      unreadMessages={contact.unreadMessages}
+                      needsReply={contact.needsReply}
                     />
                   </td>
                   <td className="px-4 py-3">
@@ -1350,6 +1354,16 @@ export default function Contacts() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/live-chat?conversationId=${encodeURIComponent(contact.id)}`)}
+                        disabled={!contact.hasConversation}
+                        className="rounded-lg border border-gray-200 p-2 hover:border-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-40"
+                        title={contact.hasConversation ? 'Open live chat' : 'No conversation yet'}
+                        aria-label={`Open chat with ${contactDisplayName(contact)}`}
+                      >
+                        <MessageSquare className="h-4 w-4" />
+                      </button>
                       <button
                         onClick={() => setViewContact(contact)}
                         className="rounded-lg border border-gray-200 p-2 hover:border-primary hover:bg-primary/5"

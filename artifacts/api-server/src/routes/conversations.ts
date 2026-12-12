@@ -34,6 +34,12 @@ export async function legacyConversations(req: AuthRequest, res: Response, maxim
     const beforeAtRaw = typeof req.query.beforeAt === "string" ? req.query.beforeAt : "";
     const beforeId = typeof req.query.beforeId === "string" ? req.query.beforeId : "";
     const requestedTab = typeof req.query.tab === "string" ? req.query.tab.toUpperCase() : "";
+    const requestedContactId = typeof req.query.contactId === "string" ? req.query.contactId : "";
+    const requestedContactObjectId = requestedContactId
+      ? mongoose.isValidObjectId(requestedContactId)
+        ? new mongoose.Types.ObjectId(requestedContactId)
+        : null
+      : undefined;
     const search = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
     const fromRaw = typeof req.query.from === "string" ? req.query.from : "";
     const toRaw = typeof req.query.to === "string" ? req.query.to : "";
@@ -42,7 +48,12 @@ export async function legacyConversations(req: AuthRequest, res: Response, maxim
     // Unread messages are calculated separately from Contact.lastReadAt so
     // opening a conversation can mark it read without mutating every Message.
     const convs = await MessageModel.aggregate([
-      { $match: { userId } },
+      {
+        $match: {
+          userId,
+          ...(requestedContactId ? { contactId: requestedContactObjectId } : {}),
+        },
+      },
       { $sort: { createdAt: -1 } },
       {
         $group: {
@@ -69,7 +80,12 @@ export async function legacyConversations(req: AuthRequest, res: Response, maxim
 
     // Derive the Live Chat tabs from inbound replies and successful template sends.
     const activityRows = await MessageModel.aggregate([
-      { $match: buildConversationActivityMatch(userId) },
+      {
+        $match: {
+          ...buildConversationActivityMatch(userId),
+          ...(requestedContactId ? { contactId: requestedContactObjectId } : {}),
+        },
+      },
       {
         $group: {
           _id: "$contactId",
