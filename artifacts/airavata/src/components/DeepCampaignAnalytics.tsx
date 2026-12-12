@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Loader2, MessageCircle, RefreshCw, Users } from 'lucide-react';
 import { useLocation } from 'wouter';
@@ -36,11 +36,65 @@ interface AnalyticsResponse {
   campaigns: CampaignAnalytics[];
 }
 
+function TablePagination({
+  page,
+  pageSize,
+  totalItems,
+  itemLabel,
+  onPageChange,
+}: {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  itemLabel: string;
+  onPageChange: (page: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (totalItems <= pageSize) return null;
+
+  const firstItem = (page - 1) * pageSize + 1;
+  const lastItem = Math.min(page * pageSize, totalItems);
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3">
+      <span className="text-xs text-gray-500">
+        Showing {firstItem}–{lastItem} of {totalItems} {itemLabel}
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label={`Previous ${itemLabel} page`}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+          disabled={page <= 1}
+          className="rounded-md border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span className="min-w-20 text-center text-xs text-gray-500">
+          Page {page} of {totalPages}
+        </span>
+        <button
+          type="button"
+          aria-label={`Next ${itemLabel} page`}
+          onClick={() => onPageChange(Math.min(totalPages, page + 1))}
+          disabled={page >= totalPages}
+          className="rounded-md border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function DeepCampaignAnalytics() {
   const [, navigate] = useLocation();
   const [range, setRange] = useState<RangeDays>(30);
   const [campaignId, setCampaignId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [campaignPage, setCampaignPage] = useState(1);
+  const [responderPage, setResponderPage] = useState(1);
+  const campaignPageSize = 10;
+  const responderPageSize = 20;
   const analyticsQuery = useQuery<AnalyticsResponse>({
     queryKey: ['campaign-deep-analytics', range],
     queryFn: () => api.get(`/campaigns/deep-analytics?range=${range}`),
@@ -49,6 +103,11 @@ export default function DeepCampaignAnalytics() {
     refetchOnMount: 'always',
   });
   const campaigns = analyticsQuery.data?.campaigns ?? [];
+  const campaignTotalPages = Math.max(1, Math.ceil(campaigns.length / campaignPageSize));
+  const campaignPageItems = campaigns.slice(
+    (campaignPage - 1) * campaignPageSize,
+    campaignPage * campaignPageSize,
+  );
   const selectedCampaign = useMemo(
     () => campaigns.find((campaign) => campaign.id === campaignId) ?? campaigns[0] ?? null,
     [campaigns, campaignId],
@@ -56,6 +115,22 @@ export default function DeepCampaignAnalytics() {
   const responders = selectedCampaign?.responders ?? [];
   const selectable = responders.filter((responder) => responder.retargetable);
   const picked = selectedIds.filter((id) => selectable.some((responder) => responder.contactId === id));
+  const responderTotalPages = Math.max(1, Math.ceil(responders.length / responderPageSize));
+  const responderPageItems = responders.slice(
+    (responderPage - 1) * responderPageSize,
+    responderPage * responderPageSize,
+  );
+  const selectableOnPage = responderPageItems.filter((responder) => responder.retargetable);
+  const pickedOnPageCount = selectableOnPage.filter((responder) => picked.includes(responder.contactId)).length;
+
+  useEffect(() => {
+    setCampaignPage((current) => Math.min(current, campaignTotalPages));
+  }, [campaignTotalPages]);
+
+  useEffect(() => {
+    setResponderPage((current) => Math.min(current, responderTotalPages));
+  }, [responderTotalPages]);
+
   const toggleResponder = (id: string) => {
     setSelectedIds((current) => current.includes(id)
       ? current.filter((contactId) => contactId !== id)
@@ -98,7 +173,13 @@ export default function DeepCampaignAnalytics() {
         </div>
         <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
           Date range
-          <select value={range} onChange={(event) => { setRange(Number(event.target.value) as RangeDays); setSelectedIds([]); }} className="rounded-lg border bg-white px-3 py-2">
+          <select value={range} onChange={(event) => {
+            setRange(Number(event.target.value) as RangeDays);
+            setCampaignPage(1);
+            setResponderPage(1);
+            setCampaignId('');
+            setSelectedIds([]);
+          }} className="rounded-lg border bg-white px-3 py-2">
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
           </select>
@@ -129,8 +210,8 @@ export default function DeepCampaignAnalytics() {
                 <tr><th className="px-5 py-3">Campaign</th><th className="px-4 py-3">Sent</th><th className="px-4 py-3">Delivered</th><th className="px-4 py-3">Read</th><th className="px-4 py-3">Unique replies</th><th className="px-4 py-3">Reply rate</th><th className="px-4 py-3">Meta cost</th></tr>
               </thead>
               <tbody className="divide-y">
-                {campaigns.map((campaign) => (
-                  <tr key={campaign.id} onClick={() => { setCampaignId(campaign.id); setSelectedIds([]); }} className={`cursor-pointer hover:bg-gray-50 ${selectedCampaign?.id === campaign.id ? 'bg-blue-50/50' : ''}`}>
+                {campaignPageItems.map((campaign) => (
+                  <tr key={campaign.id} onClick={() => { setCampaignId(campaign.id); setResponderPage(1); setSelectedIds([]); }} className={`cursor-pointer hover:bg-gray-50 ${selectedCampaign?.id === campaign.id ? 'bg-blue-50/50' : ''}`}>
                     <td className="px-5 py-3 font-medium text-gray-900">{campaign.name}</td>
                     <td className="px-4 py-3 text-gray-700">{campaign.sent.toLocaleString()}</td>
                     <td className="px-4 py-3 text-gray-700">{campaign.delivered.toLocaleString()}</td>
@@ -142,6 +223,13 @@ export default function DeepCampaignAnalytics() {
                 ))}
               </tbody>
             </table>
+            <TablePagination
+              page={campaignPage}
+              pageSize={campaignPageSize}
+              totalItems={campaigns.length}
+              itemLabel="campaigns"
+              onPageChange={setCampaignPage}
+            />
           </div>
         )}
       </section>
@@ -170,9 +258,14 @@ export default function DeepCampaignAnalytics() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[600px] text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-5 py-3"><input aria-label="Select all retargetable contacts" type="checkbox" checked={selectable.length > 0 && picked.length === selectable.length} onChange={(event) => setSelectedIds(event.target.checked ? selectable.map((item) => item.contactId) : [])} /></th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Replied</th></tr></thead>
+              <thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="px-5 py-3"><input aria-label="Select all retargetable contacts on this page" type="checkbox" checked={selectableOnPage.length > 0 && pickedOnPageCount === selectableOnPage.length} onChange={(event) => {
+                const pageIds = new Set(selectableOnPage.map((item) => item.contactId));
+                setSelectedIds((current) => event.target.checked
+                  ? [...new Set([...current, ...pageIds])]
+                  : current.filter((id) => !pageIds.has(id)));
+              }} /></th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Replied</th></tr></thead>
               <tbody className="divide-y">
-                {responders.map((responder) => (
+                {responderPageItems.map((responder) => (
                   <tr key={responder.contactId}>
                     <td className="px-5 py-3"><input aria-label={`Select ${responder.name || responder.phone}`} type="checkbox" disabled={!responder.retargetable} checked={picked.includes(responder.contactId)} onChange={() => toggleResponder(responder.contactId)} /></td>
                     <td className="px-4 py-3 font-medium text-gray-900">{responder.name || '—'}</td>
@@ -183,6 +276,13 @@ export default function DeepCampaignAnalytics() {
                 {!responders.length && <tr><td colSpan={4} className="p-6 text-center text-gray-500">No replies attributed to this campaign.</td></tr>}
               </tbody>
             </table>
+            <TablePagination
+              page={responderPage}
+              pageSize={responderPageSize}
+              totalItems={responders.length}
+              itemLabel="responders"
+              onPageChange={setResponderPage}
+            />
           </div>
         </section>
       )}
