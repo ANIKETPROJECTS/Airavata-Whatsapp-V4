@@ -4,7 +4,7 @@
  * Supports emoji picker and media attachments (image, document, video, audio).
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -1124,7 +1124,22 @@ export default function LiveChat() {
   const [cannedSearch, setCannedSearch] = useState('');
   const [selectedConversationIds, setSelectedConversationIds] = useState<Set<string>>(new Set());
   const [attachment, setAttachment] = useState<AttachmentFile | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const activeConvIdRef = useRef(activeConvId);
+  activeConvIdRef.current = activeConvId;
+  const initialPositionedConversationRef = useRef<string | null>(null);
+  const previousRenderedMessagesRef = useRef<{ conversationId: string | null; count: number; latestId: string | null }>({
+    conversationId: null,
+    count: 0,
+    latestId: null,
+  });
+  const shouldStickToBottomRef = useRef(true);
+  const loadingOlderMessagesRef = useRef(false);
+  const pendingOlderScrollRestoreRef = useRef<{
+    conversationId: string;
+    scrollHeight: number;
+    scrollTop: number;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiPickerRef = useRef<HTMLDivElement>(null);
   const cannedMessagesRef = useRef<HTMLDivElement>(null);
@@ -1301,10 +1316,11 @@ export default function LiveChat() {
     }
   }, [activeConvId, messages]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setOlderMessages([]);
     setOlderCursor(null);
     setHasOlderMessages(false);
+    pendingOlderScrollRestoreRef.current = null;
   }, [activeConvId]);
 
   useEffect(() => {
@@ -1313,7 +1329,12 @@ export default function LiveChat() {
   }, [activeConvId, msgsData?.nextCursor?.beforeAt, msgsData?.nextCursor?.beforeId]);
 
   const loadOlderMessages = async () => {
-    if (!activeConvId || !olderCursor || loadingOlderMessages) return;
+    if (!activeConvId || !olderCursor || loadingOlderMessagesRef.current) return;
+    const conversationId = activeConvId;
+    const scrollContainer = messagesContainerRef.current;
+    const previousScrollHeight = scrollContainer?.scrollHeight ?? 0;
+    const previousScrollTop = scrollContainer?.scrollTop ?? 0;
+    loadingOlderMessagesRef.current = true;
     setLoadingOlderMessages(true);
     try {
       const params = new URLSearchParams({
@@ -1321,21 +1342,79 @@ export default function LiveChat() {
         beforeAt: olderCursor.beforeAt,
         beforeId: olderCursor.beforeId,
       });
-      const page = await api.get<MessagePage>(`/conversations/${activeConvId}/messages?${params}`);
+      const page = await api.get<MessagePage>(`/conversations/${conversationId}/messages?${params}`);
+      if (activeConvIdRef.current !== conversationId) return;
+      pendingOlderScrollRestoreRef.current = {
+        conversationId,
+        scrollHeight: previousScrollHeight,
+        scrollTop: previousScrollTop,
+      };
       setOlderMessages(current => [...page.messages, ...current]);
       setOlderCursor(page.nextCursor);
       setHasOlderMessages(Boolean(page.nextCursor));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to load older messages');
+      if (activeConvIdRef.current === conversationId) {
+        toast.error(error instanceof Error ? error.message : 'Unable to load older messages');
+      }
     } finally {
+      loadingOlderMessagesRef.current = false;
       setLoadingOlderMessages(false);
     }
   };
 
-  // Scroll to bottom on new messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  // Keep the viewport anchored when older pages are prepended.
+  useLayoutEffect(() => {
+    const pendingRestore = pendingOlderScrollRestoreRef.current;
+    const container = messagesContainerRef.current;
+    if (!pendingRestore || !container) return;
+    if (pendingRestore.conversationId !== activeConvId) {
+      pendingOlderScrollRestoreRef.current = null;
+      return;
+    }
+    container.scrollTop =
+      pendingRestore.scrollTop + (container.scrollHeight - pendingRestore.scrollHeight);
+    pendingOlderScrollRestoreRef.current = null;
+  }, [activeConvId, olderMessages]);
+
+  // Jump to the newest message before the first paint; only follow new messages
+  // when the user is already at the bottom of the chat.
+  useLayoutEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container || !activeConvId || msgsLoading) return;
+
+    const previous = previousRenderedMessagesRef.current;
+    const latestId = messages[messages.length - 1]?.id ?? null;
+    const isNewConversation = initialPositionedConversationRef.current !== activeConvId;
+
+    if (isNewConversation) {
+      initialPositionedConversationRef.current = activeConvId;
+      shouldStickToBottomRef.current = true;
+      container.scrollTop = container.scrollHeight;
+    } else {
+      const newestMessageChanged =
+        previous.conversationId === activeConvId &&
+        (previous.count !== messages.length || previous.latestId !== latestId);
+      if (newestMessageChanged && shouldStickToBottomRef.current) {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      }
+    }
+
+    previousRenderedMessagesRef.current = {
+      conversationId: activeConvId,
+      count: messages.length,
+      latestId,
+    };
+  }, [activeConvId, latestMessageId, messages.length, msgsLoading]);
+
+  const handleMessagesScroll = () => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+    shouldStickToBottomRef.current = distanceFromBottom < 96;
+    if (container.scrollTop <= 80 && hasOlderMessages) {
+      void loadOlderMessages();
+    }
+  };
 
   // Opening a chat marks the inbound messages currently visible in it as read.
   // The latest-message dependency also keeps an actively viewed chat read when
@@ -1891,7 +1970,11 @@ export default function LiveChat() {
           </div>
 
           {/* Messages Area */}
-          <div className="flex-1 overflow-y-auto p-6 lg:p-8 bg-[var(--whatsapp-chat-bg)]">
+          <div
+            ref={messagesContainerRef}
+            onScroll={handleMessagesScroll}
+            className="flex-1 overflow-y-auto p-6 lg:p-8 bg-[var(--whatsapp-chat-bg)]"
+          >
             {msgsLoading ? (
               <div className="flex justify-center items-center h-full">
                 <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
@@ -1902,17 +1985,9 @@ export default function LiveChat() {
               </div>
             ) : (
               <div className="space-y-5 max-w-4xl mx-auto">
-                {hasOlderMessages && (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => void loadOlderMessages()}
-                      disabled={loadingOlderMessages}
-                      className="inline-flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
-                    >
-                      {loadingOlderMessages && <Loader2 className="h-4 w-4 animate-spin" />}
-                      Load older messages
-                    </button>
+                {hasOlderMessages && loadingOlderMessages && (
+                  <div className="flex justify-center py-1" aria-label="Loading older messages">
+                    <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
                   </div>
                 )}
                 {displayMessages.map((msg, index) => {
@@ -1973,7 +2048,6 @@ export default function LiveChat() {
                     </div>
                   );
                 })}
-                <div ref={messagesEndRef} />
               </div>
             )}
           </div>

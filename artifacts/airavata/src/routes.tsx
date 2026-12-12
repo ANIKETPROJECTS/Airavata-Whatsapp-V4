@@ -23,6 +23,7 @@ export const routes = [
   { path: '/live-chat', component: LiveChat },
   { path: '/contacts', component: Contacts },
   { path: '/create-campaign', component: CreateCampaign },
+  { path: '/campaigns-report/:campaignId', component: CampaignsReport },
   { path: '/campaigns-report', component: CampaignsReport },
   { path: '/add-template', component: AddTemplate },
   { path: '/manage-templates', component: ManageTemplates },

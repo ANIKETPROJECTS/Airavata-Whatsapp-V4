@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Users, CheckCircle2, MessageSquare, Download, Eye, Loader2, X, Copy, Trash2 } from 'lucide-react';
+import { ArrowLeft, BarChart3, Users, CheckCircle2, MessageSquare, Download, Eye, Loader2, Copy, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import MetaInsightsPanel from '@/components/MetaInsightsPanel';
@@ -12,6 +12,7 @@ import DeepCampaignAnalytics from '@/components/DeepCampaignAnalytics';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/context/AuthContext';
 import type { DailyMessagingUsage } from '@workspace/api-client-react';
+import { useLocation, useRoute } from 'wouter';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -133,8 +134,10 @@ const formatUsageReset = (value: string, timezone: string) => {
 export default function CampaignsReport() {
   const { user } = useAuth();
   const isMetaDirect = user?.billingMode === 'meta_direct';
+  const [isCampaignDetailRoute, campaignRouteParams] = useRoute<{ campaignId: string }>('/campaigns-report/:campaignId');
+  const campaignIdFromRoute = isCampaignDetailRoute ? campaignRouteParams.campaignId : null;
+  const [, navigate] = useLocation();
   const [activeTab, setActiveTab] = useState('overview');
-  const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
   const [isDownloadingRemainingNumbers, setIsDownloadingRemainingNumbers] = useState(false);
   const [isDownloadingCampaignMessages, setIsDownloadingCampaignMessages] = useState(false);
   const [campaignDetailPage, setCampaignDetailPage] = useState(1);
@@ -161,35 +164,45 @@ export default function CampaignsReport() {
   });
 
   const { data: campaignDetailData, isLoading: campaignDetailLoading } = useQuery<CampaignDetailResponse>({
-    queryKey: ['campaign-detail', selectedCampaign?.id, campaignDetailPage, campaignDetailStatus],
+    queryKey: ['campaign-detail', campaignIdFromRoute, campaignDetailPage, campaignDetailStatus],
     queryFn: () => api.get(
-      `/campaigns/${selectedCampaign!.id}?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
+      `/campaigns/${campaignIdFromRoute}?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
     ),
-    enabled: Boolean(selectedCampaign),
-    refetchInterval: selectedCampaign && campaignDetailPage === 1 ? 10_000 : false,
+    enabled: Boolean(campaignIdFromRoute),
+    refetchInterval: campaignIdFromRoute && campaignDetailPage === 1 ? 10_000 : false,
   });
 
   const { data: pagePayloadsData, isFetching: pagePayloadsLoading } = useQuery<{ payloads: CampaignPagePayload[] }>({
-    queryKey: ['campaign-detail-payloads', selectedCampaign?.id, campaignDetailPage, campaignDetailStatus],
+    queryKey: ['campaign-detail-payloads', campaignIdFromRoute, campaignDetailPage, campaignDetailStatus],
     queryFn: () => api.get(
-      `/campaigns/${selectedCampaign!.id}/payloads?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
+      `/campaigns/${campaignIdFromRoute}/payloads?page=${campaignDetailPage}&status=${encodeURIComponent(campaignDetailStatus)}`,
     ),
-    enabled: Boolean(selectedCampaign && showPagePayloads),
+    enabled: Boolean(campaignIdFromRoute && showPagePayloads),
     retry: false,
   });
+
+  const campaigns = data?.campaigns ?? [];
+  const selectedCampaign =
+    campaigns.find(campaign => campaign.id === campaignIdFromRoute) ??
+    campaignDetailData?.campaign ??
+    null;
+
+  useEffect(() => {
+    if (isCampaignDetailRoute) setActiveTab('overview');
+  }, [isCampaignDetailRoute]);
 
   useEffect(() => {
     setCampaignDetailPage(1);
     setCampaignDetailStatus('ALL');
     setShowPagePayloads(false);
-  }, [selectedCampaign?.id]);
+  }, [campaignIdFromRoute]);
 
   const deleteCampaignMutation = useMutation({
     mutationFn: (campaignId: string) => api.delete(`/campaigns/${campaignId}`),
     onSuccess: () => {
       toast.success('Failed campaign deleted.');
-      const deletedId = selectedCampaign?.id;
-      setSelectedCampaign(null);
+      const deletedId = campaignIdFromRoute;
+      if (isCampaignDetailRoute) navigate('/campaigns-report');
       queryClient.invalidateQueries({ queryKey: ['campaigns'] });
       queryClient.invalidateQueries({ queryKey: ['campaigns-stats'] });
       if (deletedId) {
@@ -199,7 +212,6 @@ export default function CampaignsReport() {
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const campaigns = data?.campaigns ?? [];
   const pagePayloads = pagePayloadsData?.payloads ?? [];
   const recordedRequestPayloads = pagePayloads.map(payload => payload.request).filter(Boolean);
   const recordedRawResponses = pagePayloads.map(payload => ({
@@ -323,7 +335,6 @@ export default function CampaignsReport() {
       `Delete the failed campaign "${campaign.name}"? This removes its report and send records but keeps your contacts.`,
     );
     if (confirmed) {
-      setSelectedCampaign(null);
       deleteCampaignMutation.mutate(campaign.id);
     }
   };
@@ -332,7 +343,8 @@ export default function CampaignsReport() {
     setCampaignDetailPage(1);
     setCampaignDetailStatus('ALL');
     setShowPagePayloads(false);
-    setSelectedCampaign(campaign);
+    setActiveTab('overview');
+    navigate(`/campaigns-report/${encodeURIComponent(campaign.id)}`);
   };
 
   const fmt = (n?: number) => (n ?? 0).toLocaleString();
@@ -453,7 +465,7 @@ export default function CampaignsReport() {
 
   return (
     <div className="campaigns-report-page w-full min-w-0 p-6 max-w-7xl mx-auto space-y-6">
-      <div className="campaigns-report-title flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      {!isCampaignDetailRoute && <div className="campaigns-report-title flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Campaigns Report</h1>
           <p className="text-sm text-gray-500">Meta totals above are account-level; campaign results below are Airavata records.</p>
@@ -464,14 +476,18 @@ export default function CampaignsReport() {
         >
           <Download className="w-4 h-4" /> Export
         </button>}
-      </div>
+      </div>}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="campaigns-report-tabs space-y-6">
-        <TabsList className="campaigns-report-tab-list h-auto rounded-none border-b border-[#e0e6dc] bg-transparent p-0 text-gray-700">
-          <TabsTrigger value="overview" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Overview</TabsTrigger>
-          <TabsTrigger value="deep-analytics" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Deep Analytics</TabsTrigger>
-        </TabsList>
+        {!isCampaignDetailRoute && (
+          <TabsList className="campaigns-report-tab-list h-auto rounded-none border-b border-[#e0e6dc] bg-transparent p-0 text-gray-700">
+            <TabsTrigger value="overview" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Overview</TabsTrigger>
+            <TabsTrigger value="deep-analytics" className="rounded-none border-b-2 border-transparent px-4 py-2.5 data-[state=active]:border-[#3acd32] data-[state=active]:bg-transparent data-[state=active]:text-black data-[state=active]:shadow-none">Deep Analytics</TabsTrigger>
+          </TabsList>
+        )}
         <TabsContent value="overview" className="campaigns-report-overview mt-0 space-y-6">
+      {!isCampaignDetailRoute && (
+        <>
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-xl border flex items-center gap-4">
@@ -693,19 +709,45 @@ export default function CampaignsReport() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Campaign Detail View */}
-      {selectedCampaign && (
-        <div
-          className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 p-3 sm:p-6 animate-in fade-in"
-          onClick={() => setSelectedCampaign(null)}
-        >
-          <div
-            className="mx-auto min-h-full w-full max-w-7xl overflow-hidden rounded-xl bg-white shadow-2xl animate-in zoom-in-95"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white/95 px-5 py-4 backdrop-blur sm:px-7">
+      {isCampaignDetailRoute && !selectedCampaign && (
+        <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border bg-white p-8 text-center">
+          {campaignDetailLoading ? (
+            <>
+              <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+              <p className="text-sm text-gray-500">Loading campaign details…</p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-gray-600">This campaign could not be found.</p>
+              <button
+                type="button"
+                onClick={() => navigate('/campaigns-report')}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Back to campaigns
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {isCampaignDetailRoute && selectedCampaign && (
+        <div className="space-y-6">
+            <div className="flex items-center justify-between gap-4 border-b border-gray-200 bg-white px-1 py-4">
               <div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/campaigns-report')}
+                  className="mb-2 inline-flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900"
+                  aria-label="Back to campaigns report"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Campaigns Report
+                </button>
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Campaign details</p>
                 <h2 className="mt-1 text-xl font-bold text-gray-900">{selectedCampaign.name}</h2>
               </div>
@@ -730,18 +772,10 @@ export default function CampaignsReport() {
                     {deleteCampaignMutation.isPending ? 'Deleting…' : 'Delete'}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setSelectedCampaign(null)}
-                  aria-label="Close campaign details"
-                  className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-900"
-                >
-                  <X className="h-5 w-5" />
-                </button>
               </div>
             </div>
 
-            <div className="space-y-6 p-5 sm:p-7">
+            <div className="space-y-6">
               <section>
                 <div className="mb-3 flex items-center justify-between">
                   <div>
@@ -1059,14 +1093,15 @@ export default function CampaignsReport() {
                 </>
               )}
             </div>
-          </div>
         </div>
       )}
         </TabsContent>
-        <TabsContent value="deep-analytics" className="campaigns-report-deep mt-0 space-y-6">
-          <MetaInsightsPanel />
-          <DeepCampaignAnalytics />
-        </TabsContent>
+        {!isCampaignDetailRoute && (
+          <TabsContent value="deep-analytics" className="campaigns-report-deep mt-0 space-y-6">
+            <MetaInsightsPanel />
+            <DeepCampaignAnalytics />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
