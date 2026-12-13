@@ -82,7 +82,10 @@ connectToDatabase()
       };
       void migrateAllExistingUsers()
         .catch(err => logger.error({ err }, "Legacy additive migration failed"))
-        .then(() => runPerformanceMaintenance(true));
+        // Keep previously parity-verified conversation summaries on the fast
+        // path during normal restarts. New or incomplete tenants still backfill
+        // and pass parity before the fast path is enabled.
+        .then(() => runPerformanceMaintenance());
       const performanceTimer = setInterval(() => void runPerformanceMaintenance(), 300_000);
       performanceTimer.unref();
       startCampaignWorker();
