@@ -41,7 +41,12 @@ export function watchConversationSummaries(db: mongo.Db) {
     // A server without change-stream support still has the model hooks, but
     // cannot promise cross-instance parity: fail safely until revalidated.
     void db.collection("_migrations").updateOne(
-      { name: CONVERSATION_MIGRATION }, { $set: { done: false } }, { upsert: true },
+      { name: CONVERSATION_MIGRATION },
+      {
+        $set: { done: false, verificationInvalidatedAt: new Date() },
+        $unset: { parity: 1, verificationStartedAt: 1 },
+      },
+      { upsert: true },
     );
     logger.warn({ err }, "Conversation watcher unavailable; legacy path retained");
   });

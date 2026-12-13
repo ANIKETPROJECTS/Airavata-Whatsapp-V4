@@ -107,7 +107,7 @@ export async function getPhoneNumbers(req: AuthRequest, res: Response): Promise<
 
     const resp = await fetch(
       `${GRAPH_BASE}/${encodeURIComponent(wabaId)}/phone_numbers?fields=${encodeURIComponent(PHONE_NUMBER_FIELDS)}`,
-      { headers: { Authorization: `Bearer ${accessToken}` } }
+      { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8_000) }
     );
     const data = (await resp.json()) as MetaPhoneNumbersResponse;
     if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId)) return;
@@ -137,7 +137,7 @@ export async function getCurrentPhoneNumber(req: AuthRequest, res: Response): Pr
     const path = encodeURIComponent(phoneNumberId);
     const resp = await fetch(
       `${GRAPH_BASE}/${path}?fields=${encodeURIComponent(PHONE_NUMBER_FIELDS)}`,
-      { headers: { Authorization: `Bearer ${accessToken}` } },
+      { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8_000) },
     );
     const data = (await resp.json()) as MetaPhoneNumbersResponse & MetaPhoneNumber;
     if (await sendMetaPhoneError(req, res, resp, data, accessToken, wabaId, phoneNumberId)) return;

@@ -42,6 +42,8 @@ const messageSchema = new Schema(
 // makes concurrent AutoGamma retries atomic without changing legacy messages.
 messageSchema.index({ externalMessageId: 1 }, { unique: true, sparse: true });
 messageSchema.index({ userId: 1, contactId: 1, createdAt: -1 });
+messageSchema.index({ userId: 1, createdAt: -1, _id: -1 });
+messageSchema.index({ userId: 1, direction: 1, updatedAt: 1, _id: 1 });
 
 messageSchema.post("save", async function (doc) {
   await refreshMessageContacts(this.collection.conn!.db!, [{ userId: doc.userId, contactId: doc.contactId }]);

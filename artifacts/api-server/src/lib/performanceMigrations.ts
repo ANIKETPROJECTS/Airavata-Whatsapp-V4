@@ -5,6 +5,8 @@ import { logger } from "./logger";
 import { compareConversationPaths } from "./conversationParity";
 import { watchConversationSummaries } from "./conversationSummaryWatch";
 
+const CAMPAIGN_STATS_MIGRATION = "campaign_stats_reconciled_v1";
+
 // Additive only: never syncIndexes(), drop, replace, or delete existing data.
 async function reconcileCampaignStats(db: mongoose.mongo.Db, userId: mongoose.Types.ObjectId) {
   const campaigns = await db.collection("campaigns")
@@ -71,7 +73,9 @@ export async function runPerformanceMigrations(options: { verifyCompleted?: bool
       watchConversationSummaries(db);
       for (const [name, key] of [
         ["messages", { userId: 1, direction: 1, createdAt: -1 }],
-        ["contacts", { userId: 1, lastMessageAt: -1 }],
+        ["messages", { userId: 1, createdAt: -1, _id: -1 }],
+        ["messages", { userId: 1, direction: 1, updatedAt: 1, _id: 1 }],
+        ["contacts", { userId: 1, lastMessageAt: -1, _id: -1 }],
         ["contacts", { userId: 1, createdAt: -1 }],
         ["campaignrecipients", { userId: 1, campaignId: 1, status: 1 }],
         ["campaignsends", { userId: 1, campaignId: 1, status: 1 }],
@@ -87,12 +91,41 @@ export async function runPerformanceMigrations(options: { verifyCompleted?: bool
           await collection.createIndex(key, { background: true });
         }
       }
-      await reconcileCampaignStats(db, user._id as mongoose.Types.ObjectId);
+      const campaignStatsMarker = await db.collection("_migrations").findOne({
+        name: CAMPAIGN_STATS_MIGRATION,
+        done: true,
+      });
+      if (!campaignStatsMarker) {
+        await reconcileCampaignStats(db, user._id as mongoose.Types.ObjectId);
+        await db.collection("_migrations").updateOne(
+          { name: CAMPAIGN_STATS_MIGRATION },
+          { $set: { done: true, completedAt: new Date() }, $setOnInsert: { name: CAMPAIGN_STATS_MIGRATION } },
+          { upsert: true },
+        );
+      }
       const existingMarker = await db.collection("_migrations").findOne({
         name: CONVERSATION_MIGRATION,
       });
       const markerWasComplete = existingMarker?.done === true;
       if (markerWasComplete && !verifyCompleted) continue;
+      const interruptedStartupVerification = markerWasComplete !== true &&
+        existingMarker?.verificationStartedAt != null &&
+        existingMarker?.parity?.matches === true &&
+        existingMarker?.verificationInvalidatedAt == null;
+      if (interruptedStartupVerification) {
+        await db.collection("_migrations").updateOne(
+          { name: CONVERSATION_MIGRATION },
+          {
+            $set: { done: true, verificationRestoredAt: new Date() },
+            $unset: { verificationStartedAt: 1 },
+          },
+        );
+        logger.info({ userId: String(user._id) }, "Previously verified conversation summaries restored");
+        continue;
+      }
+      const backfillAlreadyDone = markerWasComplete ||
+        existingMarker?.backfillDone === true ||
+        existingMarker?.verificationStartedAt != null;
       if (markerWasComplete) {
         // Keep the legacy path active until this startup's fresh snapshot check
         // confirms the derived summaries still match.
@@ -100,7 +133,7 @@ export async function runPerformanceMigrations(options: { verifyCompleted?: bool
           { name: CONVERSATION_MIGRATION },
           { $set: { done: false, verificationStartedAt: new Date() } },
         );
-      } else {
+      } else if (!backfillAlreadyDone) {
         let after: mongoose.Types.ObjectId | undefined;
         while (true) {
           const contacts = await db.collection("contacts").find({
@@ -111,6 +144,19 @@ export async function runPerformanceMigrations(options: { verifyCompleted?: bool
           after = contacts.at(-1)!._id;
           await pause(100);
         }
+        await db.collection("_migrations").updateOne(
+          { name: CONVERSATION_MIGRATION },
+          { $set: { backfillDone: true, backfillCompletedAt: new Date() }, $setOnInsert: { name: CONVERSATION_MIGRATION } },
+          { upsert: true },
+        );
+      } else if (existingMarker?.backfillDone !== true) {
+        // Previous versions invalidated a verified marker before parity checks.
+        // Its verificationStartedAt proves the summaries were already built.
+        await db.collection("_migrations").updateOne(
+          { name: CONVERSATION_MIGRATION },
+          { $set: { backfillDone: true }, $setOnInsert: { name: CONVERSATION_MIGRATION } },
+          { upsert: true },
+        );
       }
       let comparison = await compareConversationPaths(String(user._id), true);
       // Catch messages that arrived through another instance while a contact

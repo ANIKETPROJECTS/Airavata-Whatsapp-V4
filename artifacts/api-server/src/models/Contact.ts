@@ -42,6 +42,7 @@ const contactSchema = new Schema(
 );
 
 contactSchema.index({ userId: 1, phone: 1 }, { unique: true });
+contactSchema.index({ userId: 1, lastMessageAt: -1, _id: -1 });
 
 export type Contact = InferSchemaType<typeof contactSchema>;
 

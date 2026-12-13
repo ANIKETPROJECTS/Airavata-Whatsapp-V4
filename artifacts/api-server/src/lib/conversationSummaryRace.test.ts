@@ -122,3 +122,40 @@ test("a message arriving during backfill keeps the live last message and unread 
   assert.equal(contact.lastMessageAt.getTime(), newAt.getTime());
   assert.equal(contact.unreadCount, 1);
 });
+
+test("backfill removes stale conversation fields when a contact has no messages", async () => {
+  const userId = "user-id" as unknown as Types.ObjectId;
+  const contactId = "contact-id" as unknown as Types.ObjectId;
+  const contact: Record<string, unknown> = {
+    _id: contactId,
+    userId,
+    lastMessageAt: new Date("2026-12-11T10:00:00.000Z"),
+    lastMessageBody: "deleted message",
+    lastMessageText: "deleted message",
+    unreadCount: 1,
+  };
+  const db = {
+    collection(name: string) {
+      if (name === "messages") {
+        return { aggregate: () => ({ toArray: async () => [] }) };
+      }
+      return {
+        bulkWrite: async (operations: Array<{ updateOne: { update: { $unset?: Record<string, unknown> } } }>) => {
+          for (const operation of operations) {
+            for (const field of Object.keys(operation.updateOne.update.$unset ?? {})) {
+              delete contact[field];
+            }
+          }
+          return { matchedCount: operations.length };
+        },
+      };
+    },
+  };
+
+  await summarizeContacts(db as never, [contact as never]);
+
+  assert.equal("lastMessageAt" in contact, false);
+  assert.equal("lastMessageBody" in contact, false);
+  assert.equal("lastMessageText" in contact, false);
+  assert.equal("unreadCount" in contact, false);
+});
