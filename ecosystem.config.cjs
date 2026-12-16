@@ -1,3 +1,11 @@
+const path = require("node:path");
+
+try {
+  process.loadEnvFile(path.join(__dirname, ".env"));
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
+
 function requiredEnv(name) {
   const value = process.env[name];
   if (!value || !value.trim()) {
@@ -16,7 +24,7 @@ module.exports = {
       autorestart: true,
       watch: false,
       max_memory_restart: "512M",
-      node_args: "--enable-source-maps",
+      node_args: "--enable-source-maps --env-file=.env",
       env: {
         NODE_ENV: "production",
         PORT: process.env.PORT || "3014",

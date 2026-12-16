@@ -5,3 +5,8 @@
 .local
 /artifacts/airavata-mobile/static-build/
 /generated-artifacts/
+
+# Never include local environment credentials in deployment bundles.
+.env
+.env.*
+!.env.example
