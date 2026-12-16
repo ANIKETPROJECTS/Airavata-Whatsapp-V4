@@ -1,7 +1,9 @@
 const path = require("node:path");
 
+const ENV_FILE = path.join(__dirname, ".env");
+
 try {
-  process.loadEnvFile(path.join(__dirname, ".env"));
+  process.loadEnvFile(ENV_FILE);
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
@@ -19,12 +21,13 @@ module.exports = {
     {
       name: "airavata-whatsapp-api",
       script: "./artifacts/api-server/dist/index.mjs",
-      cwd: "/var/www/Airavata-Whatsapp-V1",
+      cwd: __dirname,
+      exec_mode: "fork",
       instances: 1,
       autorestart: true,
       watch: false,
       max_memory_restart: "512M",
-      node_args: "--enable-source-maps --env-file=.env",
+      node_args: ["--enable-source-maps", `--env-file=${ENV_FILE}`],
       env: {
         NODE_ENV: "production",
         PORT: process.env.PORT || "3014",
