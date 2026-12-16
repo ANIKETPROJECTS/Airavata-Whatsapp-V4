@@ -1,3 +1,11 @@
+function requiredEnv(name) {
+  const value = process.env[name];
+  if (!value || !value.trim()) {
+    throw new Error(`Missing required environment variable: ${name}`);
+  }
+  return value;
+}
+
 module.exports = {
   apps: [
     {
@@ -11,32 +19,26 @@ module.exports = {
       node_args: "--enable-source-maps",
       env: {
         NODE_ENV: "production",
-        PORT: "3014",
+        PORT: process.env.PORT || "3014",
 
-        // ── MongoDB ───────────────────────────────────────────────────────────
-        MONGODB_URI: "mongodb+srv://raneaniket23_db_user:oqScJ68o1JPmvNto@airavata-whatsapp-solut.e3dj81w.mongodb.net/?appName=Airavata-Whatsapp-Solution",
+        MONGODB_URI: requiredEnv("MONGODB_URI"),
+        SESSION_SECRET: requiredEnv("SESSION_SECRET"),
+        WHATSAPP_CREDENTIALS_KEY: requiredEnv("WHATSAPP_CREDENTIALS_KEY"),
+        META_ACCESS_TOKEN: requiredEnv("META_ACCESS_TOKEN"),
+        META_PHONE_NUMBER_ID: requiredEnv("META_PHONE_NUMBER_ID"),
+        META_WABA_ID: requiredEnv("META_WABA_ID"),
+        WEBHOOK_VERIFY_TOKEN: requiredEnv("WEBHOOK_VERIFY_TOKEN"),
+        META_APP_ID: requiredEnv("META_APP_ID"),
+        META_APP_SECRET: requiredEnv("META_APP_SECRET"),
+        META_REDIRECT_URI: process.env.META_REDIRECT_URI || "https://app.atwassup.com/",
+        WA_PIN_ENCRYPTION_KEY: requiredEnv("WA_PIN_ENCRYPTION_KEY"),
 
-        // ── Session ───────────────────────────────────────────────────────────
-        SESSION_SECRET: "07O2oC0/xUfVvayY/JZuxiSxV78OiXyJUq6Jwi01lGW5qBSDuDPNYriUwnh5lV5qd4Pu21/C5CeHTjS3vxdt/Q==",
-        WHATSAPP_CREDENTIALS_KEY: "3c0b539c32c87de0ac022b3659329f1c4a7a5cec7582ce913baa2cd41187fb3f",
-
-        // ── Meta / WhatsApp ───────────────────────────────────────────────────
-        META_ACCESS_TOKEN: "EAAS0h8ZCJ7eIBR9DUEyTZChhRc43DyaRwCiZBzNa440O8K2OdfkpxuKnGZAKqXqdYwqfw1q7EUAW9ZBK2zpjYxXiMqsCgQZCodIa8SZAm0HsIcNLZCLAPZCYF9t3CjVQLu9u5HnBJbmLpDGrQkHTiCWPFRIZBr7ObfPepaPxsDLNrngjwAZBhFeUzVBdYvY3ZALM4aP1FwZDZD",
-        META_PHONE_NUMBER_ID: "1273577662499310",
-        META_WABA_ID: "1546864506819232",
-        WEBHOOK_VERIFY_TOKEN: "airavata_wh_2026",
-        META_APP_ID: "1324395306544610",
-        META_APP_SECRET: "1f4cbf1f33e3590b9bdc0cf8ae8ace99",
-        META_REDIRECT_URI: "https://app.atwassup.com/",
-        WA_PIN_ENCRYPTION_KEY: "fb1bdb35507a9b304f1f3a87b981952b60dcb73ef2ddd9a37386d8ee8ad08a7f",
-
-        // ── AutoGamma integration ──────────────────────────────────────────────
         AIRAVATA_INTEGRATION_URL:
+          process.env.AIRAVATA_INTEGRATION_URL ||
           "https://newcrm.autogamma.in/api/integrations/airavata/whatsapp-inquiries",
-        // Keep the shared secret in the VPS environment, not in this tracked file.
         AIRAVATA_INTEGRATION_SECRET: process.env.AIRAVATA_INTEGRATION_SECRET,
-        MASTER_ADMIN_EMAIL: "Airavata@gmail.com",
-        MASTER_ADMIN_PASSWORD: "Admin@123"
+        MASTER_ADMIN_EMAIL: requiredEnv("MASTER_ADMIN_EMAIL"),
+        MASTER_ADMIN_PASSWORD: requiredEnv("MASTER_ADMIN_PASSWORD"),
       },
     },
   ],
