@@ -66,12 +66,16 @@ function InlineError({ children }: { children: string }) {
 
 export default function ManualWhatsAppOnboarding({
   clients,
+  loading = false,
   onSaved,
   onClose,
+  onCreateClient,
 }: {
   clients: ManualWhatsAppClient[];
+  loading?: boolean;
   onSaved: () => void | Promise<void>;
   onClose: () => void;
+  onCreateClient?: () => void;
 }) {
   const [clientId, setClientId] = useState('');
   const [credentials, setCredentials] = useState<Credentials>(emptyCredentials);
@@ -86,6 +90,7 @@ export default function ManualWhatsAppOnboarding({
   const selectedClient = clients.find(client => client.id === clientId);
   const manualConnected = Boolean(selectedClient?.connection.connected &&
     selectedClient.connection.onboardingType?.toLowerCase().startsWith('manual'));
+  const otherConnectionExists = Boolean(selectedClient?.connection.connected && !manualConnected);
 
   const clearCredentials = () => {
     setCredentials(emptyCredentials);
@@ -241,13 +246,30 @@ export default function ManualWhatsAppOnboarding({
       </div> : <>
         <div>
           <label htmlFor="manual-client" className={labelClass}>Existing client <span className="text-rose-600">*</span></label>
-          <select id="manual-client" value={clientId} onChange={event => { setClientId(event.target.value); setError(''); setHealth(null); setTestResult(null); }} disabled={busy !== null} data-testid="select-manual-client" className={inputClass}>
-            <option value="">Select a client workspace</option>
-            {clients.map(client => <option key={client.id} value={client.id}>{client.businessName} · {client.email}{client.active ? '' : ' · Inactive'}</option>)}
+          <select id="manual-client" value={clientId} onChange={event => { setClientId(event.target.value); setError(''); setHealth(null); setTestResult(null); }} disabled={busy !== null || loading} data-testid="select-manual-client" className={inputClass}>
+            <option value="">{loading ? 'Loading client workspaces…' : 'Select a client workspace'}</option>
+            {clients.map(client => {
+              const connectionLabel = client.connection.connected
+                ? (client.connection.onboardingType?.toLowerCase().startsWith('manual')
+                  ? 'Manual connection'
+                  : 'Already connected · disconnect first')
+                : client.active ? 'Available' : 'Inactive';
+              return <option key={client.id} value={client.id}>{client.businessName} · {client.email} · {connectionLabel}</option>;
+            })}
           </select>
-          {!clients.length && <p data-testid="text-no-manual-clients" className="mt-2 text-xs text-slate-500">No client workspaces are available to connect.</p>}
+          {!loading && !clients.length && <div data-testid="text-no-manual-clients" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            <p className="font-semibold">No client accounts are available in this preview.</p>
+            <p className="mt-1 text-xs leading-5 text-amber-900/80">Create a client in User Management, or open Master Admin on your live server. The preview may show a different client list.</p>
+            {onCreateClient && <button type="button" onClick={onCreateClient} data-testid="button-open-user-management" className="mt-2 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-amber-100">Open User Management</button>}
+          </div>}
           {selectedClient && <div data-testid="text-selected-manual-client" className="mt-2 flex items-center justify-between gap-3 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600"><span>{selectedClient.businessName} <span className="text-slate-400">/</span> {selectedClient.email}</span><span className={`rounded-full px-2 py-1 font-semibold ${selectedClient.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>{selectedClient.active ? 'Active' : 'Inactive'}</span></div>}
         </div>
+
+        {otherConnectionExists && <div data-testid="status-existing-connection" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">This client already has a WhatsApp connection.</p>
+          <p className="mt-1 text-xs leading-5 text-amber-900/80">To replace it with manual credentials, close this panel, disconnect the current connection from the Connections list, then reopen manual setup.</p>
+          <button type="button" onClick={onClose} data-testid="button-return-to-connections" className="mt-3 rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-amber-100">Return to Connections</button>
+        </div>}
 
         {manualConnected ? <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50/70 p-4" data-testid="section-manual-connection-actions">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -269,7 +291,7 @@ export default function ManualWhatsAppOnboarding({
           </form>
         </div> : null}
 
-        {!manualConnected && <div className="space-y-4" data-testid="section-manual-credentials">
+        {!manualConnected && !otherConnectionExists && <div className="space-y-4" data-testid="section-manual-credentials">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-2"><ShieldCheck className="h-4 w-4 text-emerald-700" /><h3 className="text-sm font-semibold text-slate-900">Meta account credentials</h3><span className="ml-auto text-[10px] font-medium uppercase tracking-wider text-slate-400">All fields required</span></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className={labelClass}>WhatsApp Business Account ID<input value={credentials.wabaId} onChange={event => updateCredential('wabaId', event.target.value)} autoComplete="off" placeholder="For example, 1029384756" disabled={busy !== null} data-testid="input-manual-waba-id" className={inputClass} /></label>
@@ -286,7 +308,7 @@ export default function ManualWhatsAppOnboarding({
         </div>}
         {busy === 'test' && <div data-testid="status-manual-testing" className="flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Checking credentials with Meta…</div>}
 
-        {!manualConnected && <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+        {!manualConnected && !otherConnectionExists && <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="flex items-center gap-1.5 text-[11px] text-slate-400"><LockKeyhole className="h-3 w-3" />Sensitive values are not retained after save.</p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">
             <button type="button" onClick={() => void submitWithCredentials('test')} disabled={busy !== null || !clientId || !Object.values(credentials).every(value => value.trim())} data-testid="button-test-manual-credentials" className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">

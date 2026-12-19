@@ -525,9 +525,11 @@ export default function MasterAdmin() {
            {activePage === 'notifications' && <MasterNotificationsPanel notifications={masterNotifications} users={users} loading={loading} onRefresh={() => void load()} onEdit={openEdit} />}
             {activePage === 'connections' && (manualOnboardingOpen
               ? <ManualWhatsAppOnboarding
-                  clients={users.filter(user => !user.protectedAccount && (!user.connection.connected || user.connection.onboardingType === 'manual'))}
+                   clients={users.filter(user => !user.protectedAccount)}
+                   loading={loading}
                   onSaved={load}
                   onClose={() => setManualOnboardingOpen(false)}
+                   onCreateClient={() => { setManualOnboardingOpen(false); goTo('users'); }}
                 />
               : <section className="flex flex-col gap-3 rounded-xl border border-emerald-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
                   <div><h2 className="font-semibold text-slate-900">Onboard a client with their own Meta app</h2><p className="mt-1 text-sm text-slate-500">Create the client account in User Management first, then securely attach its WhatsApp credentials here.</p></div>
