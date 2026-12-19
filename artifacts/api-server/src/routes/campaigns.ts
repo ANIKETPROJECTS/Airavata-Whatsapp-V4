@@ -1875,6 +1875,10 @@ router.get(
 export async function messageStatsSummary(req: AuthRequest, res: import("express").Response) {
     try {
       const userId = new mongoose.Types.ObjectId(req.user!.userId);
+      type MetaStatsCacheEntry =
+        | { state: "ready"; value: Awaited<ReturnType<typeof getMetaMessagingAnalytics>> }
+        | { state: "not-connected" }
+        | { state: "unavailable" };
       const hasMessageId = {
         $and: [
           { $ne: ["$whatsappMessageId", null] },
@@ -1954,13 +1958,20 @@ export async function messageStatsSummary(req: AuthRequest, res: import("express
       };
       });
 
-      let stats = mongoStats;
+      let stats: {
+        totalSent: number | null;
+        totalDelivered: number | null;
+        totalRead: number;
+        totalFailed: number;
+        totalReceived: number | null;
+      } = mongoStats;
+      type AnalyticsSource = "META" | "MONGODB" | "PENDING" | "UNAVAILABLE";
       let source: {
-        sent: "META" | "MONGODB";
-        delivered: "META" | "MONGODB";
+        sent: AnalyticsSource;
+        delivered: AnalyticsSource;
         read: "MONGODB";
         failed: "MONGODB";
-        received: "META" | "MONGODB";
+        received: AnalyticsSource;
       } = {
         sent: "MONGODB",
         delivered: "MONGODB",
@@ -1971,15 +1982,30 @@ export async function messageStatsSummary(req: AuthRequest, res: import("express
       let metaWindow: { start: number; end: number; lookbackDays: number } | null = null;
 
       try {
-        // Refresh once per minute without holding the response open.
+        // Refresh in the background, but never label local counts as Meta totals
+        // while the first authoritative response is still loading.
         const metaKey = `meta-message-stats:${userId}`;
-        void cachedValue(metaKey, 60_000, () => getMetaMessagingAnalytics(String(userId))
-          .catch(err => {
+        void cachedValue<MetaStatsCacheEntry>(metaKey, 60_000, async () => {
+          try {
+            return {
+              state: "ready",
+              value: await getMetaMessagingAnalytics(String(userId)),
+            };
+          } catch (err) {
             logger.warn({ err, userId: String(userId) }, "Background Meta analytics refresh failed");
-            return null;
-          }));
-        const metaStats = peekCachedValue<Awaited<ReturnType<typeof getMetaMessagingAnalytics>>>(metaKey);
-        if (metaStats) {
+            const message = err instanceof Error ? err.message : "";
+            if ([
+              "WhatsApp is not connected for this account",
+              "Stored WhatsApp credentials are missing a WABA ID",
+            ].includes(message)) {
+              return { state: "not-connected" };
+            }
+            return { state: "unavailable" };
+          }
+        });
+        const metaResult = peekCachedValue<MetaStatsCacheEntry>(metaKey);
+        if (metaResult?.state === "ready") {
+          const metaStats = metaResult.value;
         stats = {
           ...mongoStats,
           totalSent: metaStats.sent,
@@ -1997,6 +2023,23 @@ export async function messageStatsSummary(req: AuthRequest, res: import("express
           end: metaStats.end,
           lookbackDays: metaStats.lookbackDays,
         };
+        } else if (metaResult?.state === "not-connected") {
+          // No connected WABA exists, so the local message records remain the
+          // appropriate source for this workspace.
+        } else {
+          const sourceState = metaResult?.state === "unavailable" ? "UNAVAILABLE" : "PENDING";
+          stats = {
+            ...mongoStats,
+            totalSent: null,
+            totalDelivered: null,
+            totalReceived: null,
+          };
+          source = {
+            ...source,
+            sent: sourceState,
+            delivered: sourceState,
+            received: sourceState,
+          };
         }
       } catch (err: unknown) {
         // Accounts that have not connected WhatsApp yet still get the local

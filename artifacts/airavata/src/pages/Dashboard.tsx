@@ -25,13 +25,19 @@ interface CampaignStats {
 }
 
 interface MessageStatsResponse {
-  stats: Omit<CampaignStats, 'campaignCount'>;
+  stats: {
+    totalSent: number | null;
+    totalDelivered: number | null;
+    totalRead: number;
+    totalFailed: number;
+    totalReceived: number | null;
+  };
   source?: {
-    sent: 'META' | 'MONGODB';
-    delivered: 'META' | 'MONGODB';
+    sent: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
+    delivered: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
     read: 'MONGODB';
     failed: 'MONGODB';
-    received: 'META' | 'MONGODB';
+    received: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
   };
   metaWindow?: {
     start: number;
@@ -160,6 +166,11 @@ const formatMessagingTier = (tier: string) => {
   return tier;
 };
 const pct = (value: number, total: number) => total > 0 ? `${Math.round((value / total) * 100)}%` : '—';
+const messageMetricDetail = (source: MessageStatsResponse['source'] extends infer T ? T extends { sent: infer S } ? S : never : never, metaDetail: string, localDetail: string) => {
+  if (source === 'PENDING') return 'Loading Meta total…';
+  if (source === 'UNAVAILABLE') return 'Meta analytics unavailable';
+  return source === 'META' ? metaDetail : localDetail;
+};
 const formatConversationTime = (value: string) => value
   ? new Date(value).toLocaleString([], { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
   : '—';
@@ -406,9 +417,15 @@ export default function Dashboard() {
     ? `${Math.round((totalFlowCompleted / totalFlowTriggered) * 100)}%`
     : '0%';
 
-  const deliveryRate = pct(stats?.totalDelivered ?? 0, stats?.totalSent ?? 0);
-  const readRate = pct(stats?.totalRead ?? 0, stats?.totalDelivered ?? 0);
-  const failureRate = pct(stats?.totalFailed ?? 0, stats?.totalSent ?? 0);
+  const deliveryRate = stats?.totalSent != null && stats.totalDelivered != null
+    ? pct(stats.totalDelivered, stats.totalSent)
+    : '—';
+  const readRate = stats?.totalDelivered != null
+    ? pct(stats.totalRead, stats.totalDelivered)
+    : '—';
+  const failureRate = stats?.totalSent != null
+    ? pct(stats.totalFailed, stats.totalSent)
+    : '—';
   const metaLookbackLabel = `last ${statsData?.metaWindow?.lookbackDays ?? 365} days`;
 
   const isLoading = statsLoading || campaignsLoading;
@@ -509,8 +526,8 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
             <MetricCard
               label="Sent"
-              value={isLoading ? '—' : fmt(stats?.totalSent ?? 0)}
-              detail={statsData?.source?.sent === 'META' ? `Meta total · ${metaLookbackLabel}` : 'Send attempts'}
+              value={isLoading || stats?.totalSent == null ? '—' : fmt(stats.totalSent)}
+              detail={messageMetricDetail(statsData?.source?.sent, `Meta total · ${metaLookbackLabel}`, 'Send attempts')}
               icon={Send}
               iconSrc={sentCardIcon}
               large
@@ -518,8 +535,8 @@ export default function Dashboard() {
             />
             <MetricCard
               label="Delivered"
-              value={isLoading ? '—' : fmt(stats?.totalDelivered ?? 0)}
-              detail={`${deliveryRate} delivery rate · ${statsData?.source?.delivered === 'META' ? 'Meta total' : 'Delivery status updates'}`}
+              value={isLoading || stats?.totalDelivered == null ? '—' : fmt(stats.totalDelivered)}
+              detail={`${deliveryRate} delivery rate · ${messageMetricDetail(statsData?.source?.delivered, 'Meta total', 'Delivery status updates')}`}
               icon={CheckCircle2}
               iconSrc={messageCardIcon}
               large
@@ -527,8 +544,8 @@ export default function Dashboard() {
             />
             <MetricCard
               label="Received"
-              value={isLoading ? '—' : fmt(stats?.totalReceived ?? 0)}
-              detail={statsData?.source?.received === 'META' ? `Meta total · ${metaLookbackLabel}` : 'Incoming messages'}
+              value={isLoading || stats?.totalReceived == null ? '—' : fmt(stats.totalReceived)}
+              detail={messageMetricDetail(statsData?.source?.received, `Meta total · ${metaLookbackLabel}`, 'Incoming messages')}
               icon={MessageSquareReply}
               large
               tone="teal"
@@ -748,19 +765,19 @@ export default function Dashboard() {
               <HealthItem
                 label="Delivery rate"
                 value={deliveryRate}
-                progress={stats?.totalSent ? (stats.totalDelivered / stats.totalSent) * 100 : 0}
+                progress={stats?.totalSent != null && stats.totalSent > 0 && stats.totalDelivered != null ? (stats.totalDelivered / stats.totalSent) * 100 : 0}
                 tone="green"
               />
               <HealthItem
                 label="Read rate"
                 value={readRate}
-                progress={stats?.totalDelivered ? (stats.totalRead / stats.totalDelivered) * 100 : 0}
+                progress={stats?.totalDelivered != null && stats.totalDelivered > 0 ? (stats.totalRead / stats.totalDelivered) * 100 : 0}
                 tone="violet"
               />
               <HealthItem
                 label="Failure rate"
                 value={failureRate}
-                progress={stats?.totalSent ? (stats.totalFailed / stats.totalSent) * 100 : 0}
+                progress={stats?.totalSent != null && stats.totalSent > 0 ? (stats.totalFailed / stats.totalSent) * 100 : 0}
                 tone="red"
               />
             </div>
