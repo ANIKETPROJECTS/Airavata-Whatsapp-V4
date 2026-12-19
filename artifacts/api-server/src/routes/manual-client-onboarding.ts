@@ -22,6 +22,7 @@ type ManualConnectionInput = {
   accessToken: string;
   appId: string;
   appSecret: string;
+  webhookVerifyToken?: string;
 };
 
 type MetaPhoneInfo = {
@@ -42,6 +43,14 @@ type MetaErrorBody = {
     error_subcode?: number;
     fbtrace_id?: string;
   };
+};
+
+type MetaDebugTokenResponse = {
+  data?: {
+    is_valid?: boolean;
+    app_id?: string;
+  };
+  error?: MetaErrorBody["error"];
 };
 
 class MetaConnectionError extends Error {
@@ -125,6 +134,8 @@ function readManualInput(body: unknown): ManualConnectionInput | null {
   const accessToken = typeof input.accessToken === "string" ? input.accessToken.trim() : "";
   const appId = typeof input.appId === "string" ? input.appId.trim() : "";
   const appSecret = typeof input.appSecret === "string" ? input.appSecret.trim() : "";
+  const webhookVerifyToken =
+    typeof input.webhookVerifyToken === "string" ? input.webhookVerifyToken.trim() : "";
   if (
     !/^\d{5,30}$/.test(wabaId) ||
     !/^\d{5,30}$/.test(phoneNumberId) ||
@@ -133,11 +144,23 @@ function readManualInput(body: unknown): ManualConnectionInput | null {
     /\s/.test(accessToken) ||
     !/^\d{5,30}$/.test(appId) ||
     appSecret.length < 16 ||
-    appSecret.length > 256
+    appSecret.length > 256 ||
+    (webhookVerifyToken && (
+      webhookVerifyToken.length < 16 ||
+      webhookVerifyToken.length > 256 ||
+      /\s/.test(webhookVerifyToken)
+    ))
   ) {
     return null;
   }
-  return { wabaId, phoneNumberId, accessToken, appId, appSecret };
+  return {
+    wabaId,
+    phoneNumberId,
+    accessToken,
+    appId,
+    appSecret,
+    ...(webhookVerifyToken ? { webhookVerifyToken } : {}),
+  };
 }
 
 async function callMeta<T>(
@@ -183,6 +206,48 @@ async function callMeta<T>(
     );
   }
   return data as T;
+}
+
+async function verifyAccessTokenMatchesApp(input: ManualConnectionInput): Promise<void> {
+  const params = new URLSearchParams({
+    input_token: input.accessToken,
+    access_token: `${input.appId}|${input.appSecret}`,
+  });
+  let response: Response;
+  try {
+    response = await fetch(
+      `${graphBase(DEFAULT_API_VERSION)}/debug_token?${params.toString()}`,
+      { signal: AbortSignal.timeout(15_000) },
+    );
+  } catch {
+    throw new MetaConnectionError("Could not validate the client Meta app credentials.", 502);
+  }
+
+  let result: MetaDebugTokenResponse = {};
+  try {
+    result = await response.json() as MetaDebugTokenResponse;
+  } catch {
+    throw new MetaConnectionError("Meta returned an unreadable app-credential response.", 502);
+  }
+
+  if (!response.ok || result.error) {
+    const message = result.error?.message
+      ?.replaceAll(input.accessToken, "[credential redacted]")
+      .replaceAll(input.appSecret, "[credential redacted]")
+      .slice(0, 300);
+    throw new MetaConnectionError(
+      message || "Meta could not validate the client app and access token.",
+      response.status >= 400 && response.status < 500 ? 400 : 502,
+      result.error?.code,
+      result.error?.fbtrace_id,
+    );
+  }
+  if (result.data?.is_valid !== true || result.data.app_id !== input.appId) {
+    throw new MetaConnectionError(
+      "The system user access token is not valid for this Meta app.",
+      400,
+    );
+  }
 }
 
 async function verifyPhoneBelongsToWaba(
@@ -309,6 +374,7 @@ router.post("/test", async (req, res) => {
     return;
   }
   try {
+    await verifyAccessTokenMatchesApp(input);
     const phone = await verifyPhoneBelongsToWaba(
       input.wabaId,
       input.phoneNumberId,
@@ -369,6 +435,7 @@ router.post("/", async (req, res) => {
       return;
     }
 
+    await verifyAccessTokenMatchesApp(input);
     const phone = await verifyPhoneBelongsToWaba(
       input.wabaId,
       input.phoneNumberId,
@@ -382,7 +449,7 @@ router.post("/", async (req, res) => {
       { method: "POST", body: JSON.stringify({}) },
     );
 
-    const webhookVerifyToken = randomBytes(32).toString("base64url");
+    const webhookVerifyToken = input.webhookVerifyToken ?? randomBytes(32).toString("base64url");
     const webhookUrl = new URL(`/api/webhook/${userId}`, baseUrl).toString();
     await runWithTenant(String(userId), () =>
       WhatsAppCredentialModel.create({

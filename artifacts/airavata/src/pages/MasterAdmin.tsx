@@ -38,6 +38,32 @@ type UserForm = {
   aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string;
 };
 
+type ManualMetaCredentials = {
+  wabaId: string;
+  phoneNumberId: string;
+  accessToken: string;
+  appId: string;
+  appSecret: string;
+  webhookVerifyToken: string;
+};
+
+type ManualMetaSaveResult = {
+  clientId: string;
+  webhookUrl: string;
+  webhookVerifyToken: string;
+  displayPhone?: string | null;
+  status?: string | null;
+};
+
+const blankManualMetaCredentials: ManualMetaCredentials = {
+  wabaId: '',
+  phoneNumberId: '',
+  accessToken: '',
+  appId: '',
+  appSecret: '',
+  webhookVerifyToken: '',
+};
+
 function resolveManagedUserId(value: unknown): string | null {
   let candidate = value;
   if (candidate && typeof candidate === 'object') {
@@ -79,6 +105,111 @@ const billingModeClass = (value?: ManagedUser['billingMode'] | null) => {
   if (value === 'airavata_credits') return 'bg-emerald-100 text-emerald-700';
   return 'bg-slate-100 text-slate-600';
 };
+
+function MasterAdminUserDialog({
+  selected,
+  form,
+  setForm,
+  connectionMode,
+  setConnectionMode,
+  manualMetaCredentials,
+  setManualMetaCredentials,
+  manualMetaSaveResult,
+  savingUser,
+  onSubmit,
+  onClose,
+  onCopy,
+}: {
+  selected: ManagedUser | null;
+  form: UserForm;
+  setForm: (value: UserForm) => void;
+  connectionMode: 'embedded' | 'manual';
+  setConnectionMode: (value: 'embedded' | 'manual') => void;
+  manualMetaCredentials: ManualMetaCredentials;
+  setManualMetaCredentials: (value: ManualMetaCredentials) => void;
+  manualMetaSaveResult: ManualMetaSaveResult | null;
+  savingUser: boolean;
+  onSubmit: (event: FormEvent) => void;
+  onClose: () => void;
+  onCopy: (value: string, label: string) => void;
+}) {
+  const inputClass = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm';
+  const updateCredential = (key: keyof ManualMetaCredentials, value: string) => {
+    setManualMetaCredentials({ ...manualMetaCredentials, [key]: value });
+  };
+
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <form onSubmit={onSubmit} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6">
+      <div className="mb-5 flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold">{selected ? 'Edit user' : 'Add user'}</h2>
+          <p className="mt-1 text-xs text-slate-500">Billing mode controls whether future Meta pricing insights may be shown.</p>
+        </div>
+        <button type="button" onClick={onClose} data-testid="button-close-user-form"><X /></button>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm font-medium">Business name<input required minLength={2} maxLength={100} value={form.businessName} onChange={event => setForm({ ...form, businessName: event.target.value.slice(0, 100) })} className={inputClass} /></label>
+        <label className="text-sm font-medium">Email<input required type="email" maxLength={254} value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} className={inputClass} /></label>
+        <label className="text-sm font-medium">Phone number<input required={!selected} pattern="[0-9]{10}" minLength={10} maxLength={10} inputMode="numeric" type="tel" value={form.phone} onChange={event => setForm({ ...form, phone: normalizePhoneInput(event.target.value) })} className={inputClass} placeholder="9876543210" /></label>
+        <label className="text-sm font-medium">Service start date<input required={!selected} type="date" value={form.serviceStartDate} onChange={event => setForm({ ...form, serviceStartDate: event.target.value })} className={inputClass} /></label>
+        <label className="text-sm font-medium">Paid through date <span className="font-normal text-slate-500">(optional)</span><input type="date" value={form.servicePaidThroughDate} onChange={event => setForm({ ...form, servicePaidThroughDate: event.target.value })} className={inputClass} /><span className="mt-1 block text-xs font-normal text-slate-500">Leave blank until payment is recorded.</span></label>
+        <label className="text-sm font-medium">{selected ? 'New password (optional)' : 'Password'}<input required={!selected} minLength={8} maxLength={128} type="password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} className={inputClass} /></label>
+        <label className="text-sm font-medium">Role<select value={form.role} onChange={event => setForm({ ...form, role: event.target.value as UserForm['role'] })} className={inputClass}><option value="client">Client</option><option value="admin">Admin</option></select></label>
+        <label className="text-sm font-medium">Billing mode<select value={form.billingMode} onChange={event => setForm({ ...form, billingMode: event.target.value as UserForm['billingMode'] })} className={inputClass}><option value="unknown">Unknown</option><option value="airavata_credits">Airavata credits</option><option value="meta_direct">Meta direct / self-billed</option></select></label>
+        <label className="mt-6 flex items-center gap-2 text-sm"><input type="checkbox" checked={form.active} onChange={event => setForm({ ...form, active: event.target.checked })} />Account active</label>
+      </div>
+
+      <section className="mt-6 rounded-xl border border-sky-200 bg-sky-50 p-4" data-testid="section-whatsapp-connection-choice">
+        <h3 className="font-semibold text-slate-900">WhatsApp connection</h3>
+        {selected?.connection.connected ? <div className="mt-2 rounded-lg border border-emerald-200 bg-white p-3 text-sm">
+          <p className="font-semibold text-emerald-800">Already connected with {selected.protectedAccount ? 'Airavata deployment credentials' : selected.connection.onboardingType === 'manual' ? 'the client’s Meta app' : 'Airavata Embedded Signup'}.</p>
+          <p className="mt-1 text-xs leading-5 text-slate-600">To replace a working connection, disconnect it first from Master Admin → Connections. The current connection will remain unchanged while you edit this user.</p>
+        </div> : <>
+          <p className="mt-1 text-xs leading-5 text-slate-600">Keep Embedded Signup for the shared Airavata Meta app, or enter this client’s own Cloud API credentials here.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="WhatsApp connection method">
+            <label className={`flex cursor-pointer gap-2 rounded-lg border bg-white p-3 text-sm ${connectionMode === 'embedded' ? 'border-emerald-500 ring-1 ring-emerald-200' : 'border-slate-200'}`}>
+              <input type="radio" name="connectionMode" value="embedded" checked={connectionMode === 'embedded'} onChange={() => { setConnectionMode('embedded'); setManualMetaCredentials(blankManualMetaCredentials); }} data-testid="radio-embedded-signup" />
+              <span><strong className="block">Airavata Embedded Signup</strong><span className="text-xs text-slate-500">The client connects from their workspace.</span></span>
+            </label>
+            <label className={`flex cursor-pointer gap-2 rounded-lg border bg-white p-3 text-sm ${connectionMode === 'manual' ? 'border-emerald-500 ring-1 ring-emerald-200' : 'border-slate-200'}`}>
+              <input type="radio" name="connectionMode" value="manual" checked={connectionMode === 'manual'} onChange={() => setConnectionMode('manual')} data-testid="radio-client-meta-app" />
+              <span><strong className="block">Client’s own Meta app</strong><span className="text-xs text-slate-500">You enter and verify the credentials.</span></span>
+            </label>
+          </div>
+        </>}
+
+        {!selected?.connection.connected && connectionMode === 'manual' && !manualMetaSaveResult && <div className="mt-4 space-y-3" data-testid="section-client-meta-credentials">
+          <p className="text-xs leading-5 text-slate-600">Enter the client’s IDs, system user token, and app credentials. The server verifies the account before saving. Secret values are encrypted and never displayed again.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-slate-600">WhatsApp Business Account ID<input required value={manualMetaCredentials.wabaId} onChange={event => updateCredential('wabaId', event.target.value)} autoComplete="off" data-testid="input-user-meta-waba-id" className={inputClass} /></label>
+            <label className="text-xs font-semibold text-slate-600">Phone Number ID<input required value={manualMetaCredentials.phoneNumberId} onChange={event => updateCredential('phoneNumberId', event.target.value)} autoComplete="off" data-testid="input-user-meta-phone-id" className={inputClass} /></label>
+            <label className="text-xs font-semibold text-slate-600 sm:col-span-2">System User access token<input required type="password" autoComplete="new-password" value={manualMetaCredentials.accessToken} onChange={event => updateCredential('accessToken', event.target.value)} data-testid="input-user-meta-access-token" className={inputClass} /></label>
+            <label className="text-xs font-semibold text-slate-600">Meta App ID<input required value={manualMetaCredentials.appId} onChange={event => updateCredential('appId', event.target.value)} autoComplete="off" data-testid="input-user-meta-app-id" className={inputClass} /></label>
+            <label className="text-xs font-semibold text-slate-600">Meta App Secret<input required type="password" autoComplete="new-password" value={manualMetaCredentials.appSecret} onChange={event => updateCredential('appSecret', event.target.value)} data-testid="input-user-meta-app-secret" className={inputClass} /></label>
+            <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Existing webhook verification token <span className="font-normal text-slate-400">(optional)</span><input type="password" autoComplete="new-password" value={manualMetaCredentials.webhookVerifyToken} onChange={event => updateCredential('webhookVerifyToken', event.target.value)} data-testid="input-user-meta-webhook-token" className={inputClass} /><span className="mt-1 block font-normal leading-5 text-slate-500">Enter the exact token already configured in Meta. Leave blank to generate one and copy it after saving.</span></label>
+          </div>
+        </div>}
+
+        {manualMetaSaveResult && <div className="mt-4 space-y-3 rounded-lg border border-emerald-200 bg-white p-3" data-testid="status-user-meta-connection-saved">
+          <p className="text-sm font-semibold text-emerald-800">WhatsApp credentials saved and verified.</p>
+          <div><p className="text-xs font-semibold text-slate-600">Client webhook callback URL</p><div className="mt-1 flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-slate-50 p-2 text-xs">{manualMetaSaveResult.webhookUrl}</code><button type="button" onClick={() => void onCopy(manualMetaSaveResult.webhookUrl, 'Callback URL')} data-testid="button-copy-user-webhook-url" className="rounded border px-2 py-1 text-xs font-semibold">Copy URL</button></div></div>
+          <div><p className="text-xs font-semibold text-slate-600">Webhook verification token · shown once</p><div className="mt-1 flex flex-wrap items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-slate-50 p-2 text-xs">{manualMetaSaveResult.webhookVerifyToken}</code><button type="button" onClick={() => void onCopy(manualMetaSaveResult.webhookVerifyToken, 'Webhook verification token')} data-testid="button-copy-user-webhook-token" className="rounded border px-2 py-1 text-xs font-semibold">Copy token</button></div><p className="mt-1 text-xs leading-5 text-slate-500">Use this callback URL and token in the client’s Meta app webhook configuration. The token will not be shown again after this dialog closes.</p></div>
+        </div>}
+      </section>
+
+      <div className="mt-6 rounded-xl border border-violet-200 bg-violet-50 p-4">
+        <label className="flex items-start gap-3 text-sm font-semibold text-slate-800"><input type="checkbox" checked={form.aiSmartBotEnabled} onChange={event => setForm({ ...form, aiSmartBotEnabled: event.target.checked })} className="mt-0.5" />Enable ATwassup Smart Bot for this user</label>
+        <p className="mt-1 text-xs text-slate-600">Keyword chatbot flows take priority. AI handles unmatched text and continues for five minutes after the latest message.</p>
+        <label className="mt-3 block text-sm font-medium text-slate-700">Business information for AI<textarea value={form.aiSmartBotKnowledge} onChange={event => setForm({ ...form, aiSmartBotKnowledge: event.target.value.slice(0, 12000) })} maxLength={12000} rows={6} placeholder="Add resort details, policies, FAQs, prices, location, and other approved facts." className="mt-1 w-full resize-y rounded-lg border bg-white px-3 py-2 text-sm" /><span className="mt-1 block text-xs font-normal text-slate-500">{form.aiSmartBotKnowledge.length}/12,000 characters. The model is instructed to answer only from this information.</span></label>
+      </div>
+      <div className="mt-5">
+        <h3 className="mb-2 font-semibold">Section access</h3>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={event => setForm({ ...form, permissions: event.target.checked ? [...form.permissions, value] : form.permissions.filter(item => item !== value) })} />{label}</label>)}</div>
+      </div>
+      <button disabled={savingUser} data-testid="button-save-user" className="mt-6 w-full rounded-lg bg-emerald-600 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">{savingUser ? 'Saving…' : manualMetaSaveResult ? 'Done' : 'Save user'}</button>
+    </form>
+  </div>;
+}
 
 function AdminToolbar({
   search,
@@ -254,6 +385,10 @@ export default function MasterAdmin() {
   const [manualOnboardingOpen, setManualOnboardingOpen] = useState(false);
   const [form, setForm] = useState<UserForm>(blankForm);
   const [showForm, setShowForm] = useState(false);
+  const [connectionMode, setConnectionMode] = useState<'embedded' | 'manual'>('embedded');
+  const [manualMetaCredentials, setManualMetaCredentials] = useState<ManualMetaCredentials>(blankManualMetaCredentials);
+  const [manualMetaSaveResult, setManualMetaSaveResult] = useState<ManualMetaSaveResult | null>(null);
+  const [savingUser, setSavingUser] = useState(false);
   const [aiKeyUserId, setAiKeyUserId] = useState('');
   const [aiKeyDraft, setAiKeyDraft] = useState('');
   const [loading, setLoading] = useState(false);
@@ -315,14 +450,30 @@ export default function MasterAdmin() {
     if (authenticated && ['credits', 'credit-transactions'].includes(activePage)) void loadTransactions().catch(() => undefined);
   }, [authenticated, activePage, transactionFilter.userId, transactionFilter.type]);
 
-  const openCreate = () => { setSelected(null); setForm(blankForm); setShowForm(true); };
+  const openCreate = () => {
+    setSelected(null);
+    setForm(blankForm);
+    setConnectionMode('embedded');
+    setManualMetaCredentials(blankManualMetaCredentials);
+    setManualMetaSaveResult(null);
+    setShowForm(true);
+  };
   const openEdit = (user: ManagedUser) => {
     setSelected(user);
     setForm({ businessName: user.businessName, email: user.email, phone: normalizePhoneInput(user.phone ?? '').slice(-10), serviceStartDate: user.serviceStartDate ?? '', servicePaidThroughDate: user.servicePaidThroughDate ?? '', password: '', role: user.role, active: user.active, permissions: user.permissions, billingMode: user.billingMode ?? 'unknown', aiSmartBotEnabled: user.aiSmartBotEnabled ?? false, aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? '' });
+    setConnectionMode(user.connection.onboardingType === 'manual' ? 'manual' : 'embedded');
+    setManualMetaCredentials(blankManualMetaCredentials);
+    setManualMetaSaveResult(null);
     setShowForm(true);
   };
   const saveUser = async (event: FormEvent) => {
     event.preventDefault();
+    if (manualMetaSaveResult) {
+      setShowForm(false);
+      setManualMetaSaveResult(null);
+      setManualMetaCredentials(blankManualMetaCredentials);
+      return;
+    }
     if (form.businessName.trim().length < 2 || form.businessName.trim().length > 100) {
       toast.error('Business name must be between 2 and 100 characters');
       return;
@@ -347,19 +498,104 @@ export default function MasterAdmin() {
       toast.error('Save this user’s Luna API key before enabling ATwassup Smart Bot');
       return;
     }
+    const manualSetupRequested = connectionMode === 'manual' && !selected?.connection.connected;
+    if (manualSetupRequested) {
+      const { wabaId, phoneNumberId, accessToken, appId, appSecret, webhookVerifyToken } = manualMetaCredentials;
+      if (
+        !/^\d{5,30}$/.test(wabaId.trim()) ||
+        !/^\d{5,30}$/.test(phoneNumberId.trim()) ||
+        accessToken.trim().length < 30 ||
+        accessToken.trim().length > 4096 ||
+        /\s/.test(accessToken.trim()) ||
+        !/^\d{5,30}$/.test(appId.trim()) ||
+        appSecret.trim().length < 16 ||
+        appSecret.trim().length > 256 ||
+        (webhookVerifyToken.trim() && (
+          webhookVerifyToken.trim().length < 16 ||
+          webhookVerifyToken.trim().length > 256 ||
+          /\s/.test(webhookVerifyToken.trim())
+        ))
+      ) {
+        toast.error('Check the Meta IDs and credentials. The optional webhook token must be 16–256 characters without spaces.');
+        return;
+      }
+    }
+    setSavingUser(true);
+    let savedUser = selected;
+    let createdDuringSave = false;
     try {
       const body = { ...form, ...(form.password ? {} : { password: undefined }) };
-      if (selected) await masterApi.put(`/master-admin/users/${selected.id}`, body);
-      else if (!form.password) { toast.error('Set a password for the new user'); return; }
-      else await masterApi.post('/master-admin/users', body);
+      if (!selected && !form.password) {
+        toast.error('Set a password for the new user');
+        return;
+      }
+      if (manualSetupRequested && selected) {
+        await masterApi.post(
+          `/master-admin/users/${encodeURIComponent(selected.id)}/manual-whatsapp/test`,
+          manualMetaCredentials,
+        );
+      }
+      if (selected) {
+        await masterApi.put(`/master-admin/users/${selected.id}`, body);
+      } else {
+        const created = await masterApi.post<{ user: ManagedUser }>('/master-admin/users', body);
+        savedUser = created.user;
+        createdDuringSave = true;
+        setSelected(created.user);
+        setForm(current => ({ ...current, password: '' }));
+      }
+      if (manualSetupRequested && savedUser) {
+        const connection = await masterApi.post<ManualMetaSaveResult>(
+          `/master-admin/users/${encodeURIComponent(savedUser.id)}/manual-whatsapp`,
+          manualMetaCredentials,
+        );
+        setManualMetaSaveResult(connection);
+        setManualMetaCredentials(blankManualMetaCredentials);
+        setSelected({
+          ...savedUser,
+          connection: {
+            connected: true,
+            onboardingType: 'manual',
+            wabaId: manualMetaCredentials.wabaId.trim(),
+            phoneNumberId: manualMetaCredentials.phoneNumberId.trim(),
+            displayPhone: connection.displayPhone ?? null,
+            status: connection.status ?? 'active',
+          },
+        });
+        toast.success('User saved and connected to their WhatsApp account');
+        localStorage.setItem(USER_PROFILE_CHANGED_KEY, JSON.stringify({
+          userId: savedUser.id,
+          changedAt: Date.now(),
+        }));
+        await load();
+        return;
+      }
       toast.success(selected ? 'User updated' : 'User created');
       localStorage.setItem(USER_PROFILE_CHANGED_KEY, JSON.stringify({
-        userId: selected?.id ?? null,
+        userId: savedUser?.id ?? null,
         changedAt: Date.now(),
       }));
       setShowForm(false);
       await load();
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Unable to save user'); }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save user';
+      if (createdDuringSave && savedUser) {
+        toast.error(`User created, but WhatsApp setup did not finish: ${message}`);
+        await load();
+      } else {
+        toast.error(message);
+      }
+    } finally {
+      setSavingUser(false);
+    }
+  };
+  const copyManualMetaValue = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${label} copied`);
+    } catch {
+      toast.error('Clipboard access is unavailable. Select and copy the value manually.');
+    }
   };
   const saveAiApiKey = async (event: FormEvent) => {
     event.preventDefault();
@@ -613,7 +849,24 @@ export default function MasterAdmin() {
         </main>
       </div>
       {creditUser && <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"><form onSubmit={submitCreditAdjustment} className="bg-white rounded-2xl w-full max-w-md p-6 shadow-2xl"><div className="flex items-start justify-between mb-5"><div><h2 className="text-xl font-bold">Adjust credits</h2><p className="text-sm text-slate-500 mt-1">{creditUser.businessName} · {creditUser.creditBalance.toLocaleString()} current credits</p></div><button type="button" onClick={() => setCreditUser(null)}><X /></button></div><div className="grid grid-cols-2 gap-3 mb-4"><button type="button" onClick={() => setCreditForm({...creditForm, direction: 'add'})} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${creditForm.direction === 'add' ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : ''}`}>Add credits</button><button type="button" onClick={() => setCreditForm({...creditForm, direction: 'deduct'})} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${creditForm.direction === 'deduct' ? 'border-amber-500 bg-amber-50 text-amber-700' : ''}`}>Deduct credits</button></div><label className="block text-sm font-medium">Amount<input required min="1" max="100000" step="1" inputMode="numeric" type="number" value={creditForm.amount} onChange={e => setCreditForm({...creditForm, amount: e.target.value.replace(/\D/g, '').slice(0, 6)})} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="e.g. 100" /></label><label className="block text-sm font-medium mt-4">Reason<input required maxLength={500} value={creditForm.description} onChange={e => setCreditForm({...creditForm, description: e.target.value})} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="e.g. Monthly plan allocation" /></label><p className="mt-3 text-xs text-slate-500">This adjustment will be recorded in the credit transaction history.</p><button className={`mt-5 w-full rounded-lg py-2.5 font-semibold text-white ${creditForm.direction === 'add' ? 'bg-emerald-600' : 'bg-amber-600'}`}>{creditForm.direction === 'add' ? 'Add credits' : 'Deduct credits'}</button></form></div>}
-          {showForm && <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"><form onSubmit={saveUser} className="bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6"><div className="flex justify-between items-center mb-5"><div><h2 className="text-xl font-bold">{selected ? 'Edit user' : 'Add user'}</h2><p className="text-xs text-slate-500 mt-1">Billing mode controls whether future Meta pricing insights may be shown.</p></div><button type="button" onClick={() => setShowForm(false)}><X /></button></div><div className="grid sm:grid-cols-2 gap-4"><label className="text-sm font-medium">Business name<input required minLength={2} maxLength={100} value={form.businessName} onChange={e => setForm({...form, businessName: e.target.value.slice(0, 100)})} className="mt-1 w-full border rounded-lg px-3 py-2" /></label><label className="text-sm font-medium">Email<input required type="email" maxLength={254} value={form.email} onChange={e => setForm({...form, email: e.target.value})} className="mt-1 w-full border rounded-lg px-3 py-2" /></label><label className="text-sm font-medium">Phone number<input required={!selected} pattern="[0-9]{10}" minLength={10} maxLength={10} inputMode="numeric" type="tel" value={form.phone} onChange={e => setForm({...form, phone: normalizePhoneInput(e.target.value)})} className="mt-1 w-full border rounded-lg px-3 py-2" placeholder="9876543210" /></label><label className="text-sm font-medium">Service start date<input required={!selected} type="date" value={form.serviceStartDate} onChange={e => setForm({...form, serviceStartDate: e.target.value})} className="mt-1 w-full border rounded-lg px-3 py-2" /></label><label className="text-sm font-medium">Paid through date <span className="font-normal text-slate-500">(optional)</span><input type="date" value={form.servicePaidThroughDate} onChange={e => setForm({...form, servicePaidThroughDate: e.target.value})} className="mt-1 w-full border rounded-lg px-3 py-2" /><span className="mt-1 block text-xs font-normal text-slate-500">Leave blank until payment is recorded.</span></label><label className="text-sm font-medium">{selected ? 'New password (optional)' : 'Password'}<input required={!selected} minLength={8} maxLength={128} type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} className="mt-1 w-full border rounded-lg px-3 py-2" /></label><label className="text-sm font-medium">Role<select value={form.role} onChange={e => setForm({...form, role: e.target.value as UserForm['role']})} className="mt-1 w-full border rounded-lg px-3 py-2"><option value="client">Client</option><option value="admin">Admin</option></select></label><label className="text-sm font-medium">Billing mode<select value={form.billingMode} onChange={e => setForm({...form, billingMode: e.target.value as UserForm['billingMode']})} className="mt-1 w-full border rounded-lg px-3 py-2"><option value="unknown">Unknown</option><option value="airavata_credits">Airavata credits</option><option value="meta_direct">Meta direct / self-billed</option></select></label><label className="flex items-center gap-2 text-sm mt-6"><input type="checkbox" checked={form.active} onChange={e => setForm({...form, active: e.target.checked})} /> Account active</label></div><div className="mt-6 rounded-xl border border-violet-200 bg-violet-50 p-4"><label className="flex items-start gap-3 text-sm font-semibold text-slate-800"><input type="checkbox" checked={form.aiSmartBotEnabled} onChange={e => setForm({...form, aiSmartBotEnabled: e.target.checked})} className="mt-0.5" />Enable ATwassup Smart Bot for this user</label><p className="mt-1 text-xs text-slate-600">Keyword chatbot flows take priority. AI handles unmatched text and continues for five minutes after the latest message.</p><label className="mt-3 block text-sm font-medium text-slate-700">Business information for AI<textarea value={form.aiSmartBotKnowledge} onChange={e => setForm({...form, aiSmartBotKnowledge: e.target.value.slice(0, 12000)})} maxLength={12000} rows={6} placeholder="Add resort details, policies, FAQs, prices, location, and other approved facts." className="mt-1 w-full resize-y rounded-lg border bg-white px-3 py-2 text-sm" /><span className="mt-1 block text-xs font-normal text-slate-500">{form.aiSmartBotKnowledge.length}/12,000 characters. The model is instructed to answer only from this information.</span></label></div><div className="mt-5"><h3 className="font-semibold mb-2">Section access</h3><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{PERMISSIONS.map(([value, label]) => <label key={value} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={e => setForm({...form, permissions: e.target.checked ? [...form.permissions, value] : form.permissions.filter(item => item !== value)})} />{label}</label>)}</div></div><button className="mt-6 w-full rounded-lg bg-emerald-600 text-white py-2.5 font-semibold">Save user</button></form></div>}
+          {showForm && <MasterAdminUserDialog
+            selected={selected}
+            form={form}
+            setForm={setForm}
+            connectionMode={connectionMode}
+            setConnectionMode={setConnectionMode}
+            manualMetaCredentials={manualMetaCredentials}
+            setManualMetaCredentials={setManualMetaCredentials}
+            manualMetaSaveResult={manualMetaSaveResult}
+            savingUser={savingUser}
+            onSubmit={saveUser}
+            onClose={() => {
+              setShowForm(false);
+              setManualMetaCredentials(blankManualMetaCredentials);
+              setManualMetaSaveResult(null);
+            }}
+            onCopy={copyManualMetaValue}
+          />}
     </div>
   );
 }
