@@ -57,11 +57,35 @@ function validId(id: string): mongoose.Types.ObjectId | null {
   return mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null;
 }
 
+function webhookCallbackUrl(userId: string, onboardingType: string, connected: boolean): string | null {
+  if (!connected) return null;
+  const value = process.env.BASE_URL?.trim();
+  if (!value) return null;
+  try {
+    const base = new URL(value);
+    const isLocalHttp =
+      base.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(base.hostname);
+    if ((base.protocol !== "https:" && !isLocalHttp) || base.username || base.password) {
+      return null;
+    }
+    const path = onboardingType === "manual"
+      ? `/api/webhook/${encodeURIComponent(userId)}`
+      : "/api/webhook";
+    return new URL(path, base.origin).toString();
+  } catch {
+    return null;
+  }
+}
+
 function publicUser(user: any, connection?: any) {
   const protectedAccount = isProtectedMasterAdminUser(user);
   const ecosystemIds = protectedAccount ? getEcosystemWhatsAppCredentialIds() : null;
+  const userId = String(user._id);
+  const connected = protectedAccount || Boolean(connection) || Boolean(user.metaWabaConnected);
+  const onboardingType = protectedAccount ? "ecosystem" : connection?.onboardingType ?? "embedded";
   return {
-    id: String(user._id),
+    id: userId,
     businessName: user.businessName,
     email: user.email,
     phone: user.phone ?? null,
@@ -89,6 +113,7 @@ function publicUser(user: any, connection?: any) {
           source: "ecosystem",
           wabaId: ecosystemIds?.wabaId,
           phoneNumberId: ecosystemIds?.phoneNumberId,
+          webhookUrl: webhookCallbackUrl(userId, "ecosystem", true),
         }
       : connection
       ? {
@@ -96,11 +121,17 @@ function publicUser(user: any, connection?: any) {
           wabaId: connection.wabaId,
           phoneNumberId: connection.phoneNumberId,
           displayPhone: connection.displayPhone ?? null,
-          onboardingType: connection.onboardingType ?? "embedded",
+          onboardingType,
           status: connection.status ?? "active",
           updatedAt: connection.updatedAt,
+          webhookUrl: webhookCallbackUrl(userId, onboardingType, true),
         }
-      : { connected: Boolean(user.metaWabaConnected), wabaId: user.metaWabaId ?? null, phoneNumberId: user.metaPhoneNumberId ?? null },
+      : {
+          connected: Boolean(user.metaWabaConnected),
+          wabaId: user.metaWabaId ?? null,
+          phoneNumberId: user.metaPhoneNumberId ?? null,
+          webhookUrl: webhookCallbackUrl(userId, onboardingType, connected),
+        },
   };
 }
 
