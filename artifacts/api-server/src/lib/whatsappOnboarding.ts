@@ -66,7 +66,7 @@ async function finalize(userId: string, request: GraphRequest): Promise<Finalize
     if (!mongoose.isValidObjectId(userId)) return { ok: false, state: "action_required", message: "Invalid tenant account." };
     const user = await UserModel.findById(userId).select("_id metaWabaId metaPhoneNumberId waOnboarding isProtectedMasterAdmin").lean();
     if (!user || user.isProtectedMasterAdmin || !user.metaWabaId || !user.metaPhoneNumberId) return { ok: false, state: "action_required", message: "WhatsApp signup did not provide a business account and phone number." };
-    const credential = await runWithTenant(userId, () => WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(userId) }).select("wabaId phoneNumberId accessTokenEncrypted").lean());
+    const credential = await runWithTenant(userId, () => WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(userId) }).select("wabaId phoneNumberId +accessTokenEncrypted").lean());
     if (!credential || credential.wabaId !== user.metaWabaId || credential.phoneNumberId !== user.metaPhoneNumberId) throw new Error("Tenant WhatsApp credentials are missing or do not match signup.");
     const token = decryptToken(credential.accessTokenEncrypted);
     const phonePath = `${encodeURIComponent(credential.phoneNumberId)}?fields=${encodeURIComponent(FIELDS)}`;
@@ -143,7 +143,7 @@ export async function getLiveWaStatus(userId: string, request: GraphRequest = gr
   const user = await UserModel.findById(userId).select("waOnboarding waStatus waQuality waTier waPlatformType metaPhoneNumberId").lean();
   const fallback: WaLiveStatus = { connected: user?.waStatus === "CONNECTED" && user?.waPlatformType === "CLOUD_API", state: user?.waOnboarding?.state ?? "signup_complete", status: user?.waStatus ?? null, quality: user?.waQuality ?? null, tier: user?.waTier ?? null, platformType: user?.waPlatformType ?? null, message: user?.waOnboarding?.lastError?.message ?? undefined, errorCode: user?.waOnboarding?.lastError?.code ?? undefined, phoneNumberId: user?.metaPhoneNumberId ?? null };
   try {
-    const credential = await runWithTenant(userId, () => WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(userId) }).select("phoneNumberId accessTokenEncrypted").lean());
+    const credential = await runWithTenant(userId, () => WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(userId) }).select("phoneNumberId +accessTokenEncrypted").lean());
     if (!credential) return fallback;
     const token = decryptToken(credential.accessTokenEncrypted);
     const live = await request<MetaPhone>( "GET", `${encodeURIComponent(credential.phoneNumberId)}?fields=${encodeURIComponent(FIELDS)}`, token);

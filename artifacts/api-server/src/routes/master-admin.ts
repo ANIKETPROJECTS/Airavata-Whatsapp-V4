@@ -20,6 +20,7 @@ import {
   getEcosystemWhatsAppCredentialIds,
   isProtectedMasterAdminUser,
 } from "../lib/protectedMasterAdmin";
+import manualWhatsAppRouter from "./manual-client-onboarding";
 
 const router = Router();
 const MASTER_EMAIL = process.env.MASTER_ADMIN_EMAIL?.toLowerCase().trim();
@@ -90,7 +91,15 @@ function publicUser(user: any, connection?: any) {
           phoneNumberId: ecosystemIds?.phoneNumberId,
         }
       : connection
-      ? { connected: true, wabaId: connection.wabaId, phoneNumberId: connection.phoneNumberId, updatedAt: connection.updatedAt }
+      ? {
+          connected: true,
+          wabaId: connection.wabaId,
+          phoneNumberId: connection.phoneNumberId,
+          displayPhone: connection.displayPhone ?? null,
+          onboardingType: connection.onboardingType ?? "embedded",
+          status: connection.status ?? "active",
+          updatedAt: connection.updatedAt,
+        }
       : { connected: Boolean(user.metaWabaConnected), wabaId: user.metaWabaId ?? null, phoneNumberId: user.metaPhoneNumberId ?? null },
   };
 }
@@ -111,6 +120,7 @@ router.post("/master-admin/login", async (req, res) => {
 });
 
 router.use("/master-admin", authenticate, requireMasterAdmin);
+router.use("/master-admin/users/:id/manual-whatsapp", manualWhatsAppRouter);
 
 router.get("/master-admin/me", (_req, res) => {
   res.json({ admin: { email: MASTER_EMAIL ?? "", name: "Master Admin" } });

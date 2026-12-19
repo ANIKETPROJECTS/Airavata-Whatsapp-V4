@@ -6,6 +6,7 @@
  */
 
 import { Router } from "express";
+import { timingSafeEqual } from "node:crypto";
 import { MessageModel } from "../models/Message";
 import { ContactModel } from "../models/Contact";
 import { UserModel } from "../models/User";
@@ -33,6 +34,8 @@ import { extractInboundMedia } from "../lib/inboundMedia";
 import { lookupWhatsAppPayment } from "../lib/whatsapp";
 import { finalizeOnboarding } from "../lib/whatsappOnboarding";
 import { verifyMetaWebhookSignature } from "../lib/metaWebhookSignature";
+import { decryptToken } from "../lib/credentialCrypto";
+import { WhatsAppCredentialModel } from "../models/WhatsAppCredential";
 import { reconcileMetaPaymentLookup } from "../lib/whatsappPayments";
 import {
   getEcosystemWhatsAppCredentialIds,
@@ -104,8 +107,55 @@ router.get("/webhook", (req, res) => {
     logger.info("Webhook verified by Meta");
     res.status(200).send(challenge);
   } else {
-    logger.warn({ mode, token }, "Webhook verification failed — token mismatch");
+    logger.warn({ mode, tokenPresent: Boolean(token) }, "Webhook verification failed — token mismatch");
     res.status(403).send("Forbidden");
+  }
+});
+
+function secureTokenMatch(provided: string | undefined, expected: string): boolean {
+  if (typeof provided !== "string") return false;
+  const providedBytes = Buffer.from(provided, "utf8");
+  const expectedBytes = Buffer.from(expected, "utf8");
+  return providedBytes.length === expectedBytes.length &&
+    timingSafeEqual(providedBytes, expectedBytes);
+}
+
+router.get("/webhook/:clientId", async (req, res) => {
+  const clientId = Array.isArray(req.params.clientId) ? req.params.clientId[0] : req.params.clientId;
+  if (!mongoose.isValidObjectId(clientId)) {
+    res.status(404).send("Not found");
+    return;
+  }
+  try {
+    const credential = await runWithTenant(clientId, () =>
+      WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(clientId) })
+        .select("+webhookVerifyTokenEncrypted")
+        .lean(),
+    );
+    if (
+      !credential ||
+      credential.onboardingType !== "manual" ||
+      !credential.webhookVerifyTokenEncrypted
+    ) {
+      res.status(404).send("Not found");
+      return;
+    }
+
+    const mode = req.query["hub.mode"] as string | undefined;
+    const token = req.query["hub.verify_token"] as string | undefined;
+    const challenge = req.query["hub.challenge"] as string | undefined;
+    const expectedToken = decryptToken(credential.webhookVerifyTokenEncrypted);
+    if (mode === "subscribe" && secureTokenMatch(token, expectedToken) && challenge) {
+      res.status(200).send(challenge);
+      return;
+    }
+    logger.warn(
+      { clientId, mode, tokenPresent: Boolean(token) },
+      "Manual client webhook verification failed",
+    );
+    res.status(403).send("Forbidden");
+  } catch {
+    res.status(503).send("Webhook verification is temporarily unavailable");
   }
 });
 
@@ -126,65 +176,132 @@ router.post("/webhook", async (req, res) => {
   // Acknowledge only authenticated callbacks; Meta retries if this exceeds 5s.
   res.status(200).send("EVENT_RECEIVED");
 
+  void processAuthenticatedWebhook(req.body as WebhookBody).catch((err) =>
+    logger.error({ err }, "Unhandled webhook error"),
+  );
+});
+
+router.post("/webhook/:clientId", async (req, res) => {
+  const clientId = Array.isArray(req.params.clientId) ? req.params.clientId[0] : req.params.clientId;
+  if (!mongoose.isValidObjectId(clientId)) {
+    res.status(404).send("Not found");
+    return;
+  }
+  const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody;
+  if (!rawBody) {
+    res.status(400).send("Webhook body is unavailable");
+    return;
+  }
+
   try {
-    const body = req.body as WebhookBody;
-    logger.info({
-      object: body?.object,
-      entryCount: body?.entry?.length ?? 0,
-      changeCount: body?.entry?.reduce((sum, entry) => sum + (entry.changes?.length ?? 0), 0) ?? 0,
-    }, "Webhook request received");
-    if (body?.object !== "whatsapp_business_account") return;
-
-    for (const entry of body.entry ?? []) {
-      for (const change of entry.changes ?? []) {
-        const value = change.value;
-        if (!value) continue;
-        if (["account_update", "phone_number_quality_update", "phone_number_name_update"].includes(change.field)) {
-          const user = await UserModel.findOne({ metaWabaId: entry.id })
-            .select("_id waOnboarding waQuality waStatus")
-            .lean();
-          if (user) {
-            const set: Record<string, unknown> = {};
-            if (change.field === "phone_number_quality_update") set.waQuality = value.quality_rating ?? value.current_quality ?? value.new_quality;
-            if (change.field === "phone_number_name_update" && value.name_status) set.waNameStatus = value.name_status;
-            if (change.field === "account_update") set.waAccountStatus = value.event ?? value.account_status ?? "updated";
-            if (Object.keys(set).length) await UserModel.updateOne({ _id: user._id }, { $set: set });
-            if (user.waOnboarding?.state !== "connected") void finalizeOnboarding(String(user._id));
-          }
-          continue;
-        }
-        if (change.field !== "messages") continue;
-
-        // Debug: log what we received
-        logger.info(
-          { messageCount: value.messages?.length ?? 0, statusCount: value.statuses?.length ?? 0 },
-          "Webhook change received"
-        );
-
-        // Handle incoming messages
-        for (const msg of value.messages ?? []) {
-          logger.info({ msgId: msg.id, from: msg.from, type: msg.type }, "Processing incoming message");
-          await handleIncomingMessage(
-            msg,
-            value.contacts ?? [],
-            value.metadata?.phone_number_id,
-          ).catch((err) =>
-            logger.error({ err: String(err), msgId: msg.id }, "Error handling incoming message"),
-          );
-        }
-
-        // Handle status updates (delivered, read, failed)
-        for (const status of value.statuses ?? []) {
-          await handleStatusUpdate(status, value.metadata?.phone_number_id).catch((err: unknown) =>
-            logger.error({ err, status }, "Error handling status update"),
-          );
-        }
-      }
+    const [user, credential] = await Promise.all([
+      UserModel.findById(clientId)
+        .select("_id metaWabaId metaPhoneNumberId metaWabaConnected")
+        .lean(),
+      runWithTenant(clientId, () =>
+        WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(clientId) })
+          .select("+appSecretEncrypted")
+          .lean(),
+      ),
+    ]);
+    if (
+      !user ||
+      !credential ||
+      credential.onboardingType !== "manual" ||
+      !credential.appSecretEncrypted ||
+      !user.metaWabaConnected ||
+      user.metaWabaId !== credential.wabaId ||
+      user.metaPhoneNumberId !== credential.phoneNumberId
+    ) {
+      res.status(404).send("Not found");
+      return;
     }
-  } catch (err) {
-    logger.error({ err }, "Unhandled webhook error");
+    const appSecret = decryptToken(credential.appSecretEncrypted);
+    if (!verifyMetaWebhookSignature(rawBody, req.header("x-hub-signature-256"), appSecret)) {
+      res.status(401).send("Invalid webhook signature");
+      return;
+    }
+
+    res.status(200).send("EVENT_RECEIVED");
+    void processAuthenticatedWebhook(req.body as WebhookBody, {
+      userId: clientId,
+      wabaId: credential.wabaId,
+      phoneNumberId: credential.phoneNumberId,
+    }).catch((err) =>
+      logger.error({ clientId, err }, "Manual client webhook processing failed"),
+    );
+  } catch {
+    res.status(503).send("Webhook processing is temporarily unavailable");
   }
 });
+
+async function processAuthenticatedWebhook(
+  body: WebhookBody,
+  manualClient?: { userId: string; wabaId: string; phoneNumberId: string },
+): Promise<void> {
+  logger.info({
+    object: body?.object,
+    entryCount: body?.entry?.length ?? 0,
+    changeCount: body?.entry?.reduce((sum, entry) => sum + (entry.changes?.length ?? 0), 0) ?? 0,
+  }, "Webhook request received");
+  if (body?.object !== "whatsapp_business_account") return;
+
+  for (const entry of body.entry ?? []) {
+    if (manualClient && entry.id !== manualClient.wabaId) {
+      logger.warn({ clientId: manualClient.userId }, "Manual webhook WABA did not match its client");
+      continue;
+    }
+    for (const change of entry.changes ?? []) {
+      const value = change.value;
+      if (!value) continue;
+      if (["account_update", "phone_number_quality_update", "phone_number_name_update"].includes(change.field)) {
+        const user = await UserModel.findOne({ metaWabaId: entry.id })
+          .select("_id waOnboarding waQuality waStatus")
+          .lean();
+        if (user) {
+          const set: Record<string, unknown> = {};
+          if (change.field === "phone_number_quality_update") set.waQuality = value.quality_rating ?? value.current_quality ?? value.new_quality;
+          if (change.field === "phone_number_name_update" && value.name_status) set.waNameStatus = value.name_status;
+          if (change.field === "account_update") set.waAccountStatus = value.event ?? value.account_status ?? "updated";
+          if (Object.keys(set).length) await UserModel.updateOne({ _id: user._id }, { $set: set });
+          if (user.waOnboarding?.state !== "connected") void finalizeOnboarding(String(user._id));
+        }
+        continue;
+      }
+      if (change.field !== "messages") continue;
+
+      logger.info(
+        { messageCount: value.messages?.length ?? 0, statusCount: value.statuses?.length ?? 0 },
+        "Webhook change received",
+      );
+
+      const phoneNumberId = value.metadata?.phone_number_id;
+      if (manualClient && phoneNumberId !== manualClient.phoneNumberId) {
+        logger.warn({ clientId: manualClient.userId }, "Manual webhook phone number did not match its client");
+        continue;
+      }
+      for (const msg of value.messages ?? []) {
+        logger.info({ msgId: msg.id, from: msg.from, type: msg.type }, "Processing incoming message");
+        const processMessage = () =>
+          handleIncomingMessage(msg, value.contacts ?? [], phoneNumberId, manualClient?.userId);
+        await (manualClient
+          ? runWithTenant(manualClient.userId, processMessage)
+          : processMessage()).catch((err) =>
+          logger.error({ err: String(err), msgId: msg.id }, "Error handling incoming message"),
+        );
+      }
+      for (const status of value.statuses ?? []) {
+        const processStatus = () =>
+          handleStatusUpdate(status, phoneNumberId, manualClient?.userId);
+        await (manualClient
+          ? runWithTenant(manualClient.userId, processStatus)
+          : processStatus()).catch((err: unknown) =>
+          logger.error({ err, status }, "Error handling status update"),
+        );
+      }
+    }
+  }
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

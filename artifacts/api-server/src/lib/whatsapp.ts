@@ -27,6 +27,24 @@ const ANALYTICS_GRAPH_BASE = "https://graph.facebook.com/v23.0";
 const META_ANALYTICS_LOOKBACK_DAYS = 365;
 const META_ANALYTICS_SAFE_LOOKBACK_DAYS = 270;
 
+type UserWhatsAppCredentials = {
+  phoneNumberId: string;
+  accessToken: string;
+  wabaId?: string;
+  apiVersion: string;
+  appId?: string;
+  tenantUserId?: string;
+  onboardingType?: string;
+};
+
+function graphBaseForApiVersion(apiVersion?: string): string {
+  if (!apiVersion) return GRAPH_BASE;
+  if (!/^v\d+\.\d+$/.test(apiVersion)) {
+    throw new Error("Stored Meta API version is invalid");
+  }
+  return `https://graph.facebook.com/${apiVersion}`;
+}
+
 export class MetaApiError extends Error {
   status: number;
   response: unknown;
@@ -209,8 +227,10 @@ export async function ensureWhatsAppWebhookSubscription(
   wabaId: string,
   accessToken: string,
   tenantUserId?: string,
+  apiVersion?: string,
+  allowTokenDebugLookup = true,
 ): Promise<void> {
-  const response = await fetch(`${GRAPH_BASE}/${encodeURIComponent(wabaId)}/subscribed_apps`, {
+  const response = await fetch(`${graphBaseForApiVersion(apiVersion)}/${encodeURIComponent(wabaId)}/subscribed_apps`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -235,7 +255,7 @@ export async function ensureWhatsAppWebhookSubscription(
     } catch {
       // Keep the raw response in the error for diagnostics.
     }
-    if (metaError.code === 190) {
+    if (metaError.code === 190 && allowTokenDebugLookup) {
       void logMetaTokenAuthFailure({
         accessToken,
         tenantUserId,
@@ -251,6 +271,22 @@ export async function ensureWhatsAppWebhookSubscription(
           message,
         },
       });
+    } else {
+      logger.error(
+        {
+          tenantUserId,
+          wabaId,
+          apiPath: `${encodeURIComponent(wabaId)}/subscribed_apps`,
+          method: "POST",
+          httpStatus: response.status,
+          metaCode: metaError.code,
+          metaSubcode: metaError.error_subcode,
+          metaType: metaError.type,
+          fbtraceId: metaError.fbtrace_id,
+          metaMessage: sanitizeMetaDiagnostic(message),
+        },
+        "Meta webhook subscription failed",
+      );
     }
     throw new Error(`Meta webhook subscription failed (${response.status}): ${message}`);
   }
@@ -274,7 +310,7 @@ export async function ensureTenantWebhookSubscriptions(): Promise<void> {
       const userId = String(user._id);
       const credential = await runWithTenant(userId, () =>
         WhatsAppCredentialModel.findOne({ userId: user._id })
-          .select("wabaId accessTokenEncrypted")
+          .select("wabaId +accessTokenEncrypted apiVersion onboardingType")
           .lean(),
       );
 
@@ -287,6 +323,8 @@ export async function ensureTenantWebhookSubscriptions(): Promise<void> {
         String(credential.wabaId ?? user.metaWabaId),
         accessToken,
         userId,
+        credential.apiVersion,
+        credential.onboardingType !== "manual",
       );
       return userId;
     }),
@@ -334,6 +372,11 @@ async function graphFetchWithCreds<T>(
   accessToken: string,
   options: RequestInit = {},
   graphBase = GRAPH_BASE,
+  authFailureContext: {
+    tenantUserId?: string;
+    wabaId?: string;
+    allowTokenDebugLookup?: boolean;
+  } = {},
 ): Promise<T> {
   const url = `${graphBase}${path}`;
   const res = await fetch(url, {
@@ -363,9 +406,13 @@ async function graphFetchWithCreds<T>(
 
   if (!res.ok) {
     const e = data.error ?? {};
-    if (e.code === 190) {
+    const safeMetaMessage = e.message?.replaceAll(accessToken, "[credential redacted]");
+    if (e.message && safeMetaMessage) e.message = safeMetaMessage;
+    if (e.code === 190 && authFailureContext.allowTokenDebugLookup !== false) {
       void logMetaTokenAuthFailure({
         accessToken,
+        tenantUserId: authFailureContext.tenantUserId,
+        wabaId: authFailureContext.wabaId,
         apiPath: path,
         method: options.method ?? "GET",
         error: {
@@ -374,12 +421,13 @@ async function graphFetchWithCreds<T>(
           subcode: e.error_subcode,
           type: e.type,
           fbtraceId: e.fbtrace_id,
-          message: e.message,
+          message: safeMetaMessage,
         },
       });
     } else {
       logger.error(
         {
+          tenantUserId: authFailureContext.tenantUserId,
           httpStatus: res.status,
           apiPath: path,
           method: options.method ?? "GET",
@@ -387,14 +435,14 @@ async function graphFetchWithCreds<T>(
           metaSubcode: e.error_subcode,
           metaType: e.type,
           fbtraceId: e.fbtrace_id,
-          metaMessage: e.message?.slice(0, 400),
+          metaMessage: safeMetaMessage?.slice(0, 400),
         },
         "Meta Graph API request failed",
       );
     }
     throw new MetaApiError(
       `Meta API HTTP ${res.status} | code=${e.code ?? "-"} subcode=${e.error_subcode ?? "-"} ` +
-      `type=${e.type ?? "-"} fbtrace=${e.fbtrace_id ?? "-"} | ${e.message ?? rawText}`,
+      `type=${e.type ?? "-"} fbtrace=${e.fbtrace_id ?? "-"} | ${safeMetaMessage ?? rawText.replaceAll(accessToken, "[credential redacted]")}`,
       res.status,
       data,
       {
@@ -405,6 +453,25 @@ async function graphFetchWithCreds<T>(
     );
   }
   return data;
+}
+
+function graphFetchWithUserCredentials<T>(
+  path: string,
+  credentials: UserWhatsAppCredentials,
+  options: RequestInit = {},
+  graphBaseOverride?: string,
+): Promise<T> {
+  return graphFetchWithCreds<T>(
+    path,
+    credentials.accessToken,
+    options,
+    graphBaseOverride ?? graphBaseForApiVersion(credentials.apiVersion),
+    {
+      tenantUserId: credentials.tenantUserId,
+      wabaId: credentials.wabaId,
+      allowTokenDebugLookup: credentials.onboardingType !== "manual",
+    },
+  );
 }
 
 export type MetaWhatsAppPaymentConfigurationStatus =
@@ -502,9 +569,9 @@ export async function listWhatsAppPaymentConfigurations(
   const credentials = await getCredentials(userId, { allowEnvFallback: false });
   if (!credentials.wabaId) throw new Error("WhatsApp Business Account ID is unavailable");
 
-  const result = await graphFetchWithCreds<{ data?: unknown }>(
+  const result = await graphFetchWithUserCredentials<{ data?: unknown }>(
     `/${encodeURIComponent(credentials.wabaId)}/payment_configurations`,
-    credentials.accessToken,
+    credentials,
   );
   const uniqueRows = new Map<string, MetaWhatsAppPaymentConfiguration>();
   for (const row of collectPaymentConfigurationRows(result)) {
@@ -523,9 +590,9 @@ export async function getWhatsAppPaymentConfiguration(
 
   let result: { data?: unknown };
   try {
-    result = await graphFetchWithCreds<{ data?: unknown }>(
+    result = await graphFetchWithUserCredentials<{ data?: unknown }>(
       `/${encodeURIComponent(credentials.wabaId)}/payment_configuration/${encodeURIComponent(configurationName)}`,
-      credentials.accessToken,
+      credentials,
     );
   } catch (error) {
     // Meta may use HTTP 400, rather than 404, for a configuration name that
@@ -549,13 +616,13 @@ export async function createWhatsAppRazorpayPaymentConfiguration(input: {
 }): Promise<{ authorizationUrl: string | null; expiresAt: number | null }> {
   const credentials = await getCredentials(input.userId, { allowEnvFallback: false });
   if (!credentials.wabaId) throw new Error("WhatsApp Business Account ID is unavailable");
-  const result = await graphFetchWithCreds<{
+  const result = await graphFetchWithUserCredentials<{
     success?: boolean;
     oauth_url?: string;
     expiration?: number;
   }>(
     `/${encodeURIComponent(credentials.wabaId)}/payment_configuration`,
-    credentials.accessToken,
+    credentials,
     {
       method: "POST",
       body: JSON.stringify({
@@ -585,12 +652,12 @@ export async function generateWhatsAppRazorpayOAuthLink(input: {
 }): Promise<{ authorizationUrl: string; expiresAt: number | null }> {
   const credentials = await getCredentials(input.userId, { allowEnvFallback: false });
   if (!credentials.wabaId) throw new Error("WhatsApp Business Account ID is unavailable");
-  const result = await graphFetchWithCreds<{
+  const result = await graphFetchWithUserCredentials<{
     oauth_url?: string;
     expiration?: number;
   }>(
     `/${encodeURIComponent(credentials.wabaId)}/generate_payment_configuration_oauth_link`,
-    credentials.accessToken,
+    credentials,
     {
       method: "POST",
       body: JSON.stringify({
@@ -616,7 +683,7 @@ export async function generateWhatsAppRazorpayOAuthLink(input: {
 export async function getCredentials(
   userId: string,
   options: { allowEnvFallback?: boolean } = {},
-): Promise<{ phoneNumberId: string; accessToken: string; wabaId?: string }> {
+): Promise<UserWhatsAppCredentials> {
   const allowEnvFallback = options.allowEnvFallback ?? true;
 
   // The protected operator account uses the deployment's ecosystem
@@ -630,7 +697,12 @@ export async function getCredentials(
       { userId, wabaId: credentials.wabaId, phoneNumberId: credentials.phoneNumberId },
       "[getCredentials] Using ecosystem WhatsApp credentials for protected Master Admin account",
     );
-    return credentials;
+    return {
+      ...credentials,
+      apiVersion: "v22.0",
+      tenantUserId: userId,
+      onboardingType: "ecosystem",
+    };
   }
 
   try {
@@ -638,11 +710,21 @@ export async function getCredentials(
     // Express middleware chains resume after an async boundary, so explicitly
     // enter this user's tenant before reading the encrypted credential.
     const cred = await runWithTenant(userId, () =>
-      WhatsAppCredentialModel.findOne({ userId }).lean(),
+      WhatsAppCredentialModel.findOne({ userId })
+        .select("+accessTokenEncrypted")
+        .lean(),
     );
     if (cred) {
       const accessToken = decryptToken(cred.accessTokenEncrypted);
-      return { phoneNumberId: cred.phoneNumberId, accessToken, wabaId: cred.wabaId };
+      return {
+        phoneNumberId: cred.phoneNumberId,
+        accessToken,
+        wabaId: cred.wabaId,
+        apiVersion: cred.apiVersion ?? "v22.0",
+        appId: cred.appId ?? undefined,
+        tenantUserId: userId,
+        onboardingType: cred.onboardingType ?? "embedded",
+      };
     }
   } catch (err) {
     if (!allowEnvFallback) {
@@ -676,7 +758,13 @@ export async function getCredentials(
     "[getCredentials] No whatsappcredentials record found for user — falling back to shared env token. " +
     "This sends under Airavata's own WhatsApp number and bills the wrong account.",
   );
-  return { phoneNumberId, accessToken };
+  return {
+    phoneNumberId,
+    accessToken,
+    apiVersion: "v22.0",
+    tenantUserId: userId,
+    onboardingType: "ecosystem",
+  };
 }
 
 export interface MetaMessagingAnalytics {
@@ -739,7 +827,7 @@ export async function getMetaBillingInsights(
   const wabaPath = encodeURIComponent(credentials.wabaId);
 
   const [messaging, inboundMessaging] = await Promise.all([
-    graphFetchWithCreds<{
+    graphFetchWithUserCredentials<{
       analytics?: {
         data_points?: Array<{ start?: number; end?: number; sent?: number; delivered?: number; received?: number }>;
       };
@@ -747,11 +835,11 @@ export async function getMetaBillingInsights(
       `/${wabaPath}?${new URLSearchParams({
         fields: `analytics.start(${start}).end(${end}).granularity(DAY)`,
       }).toString()}`,
-      credentials.accessToken,
+      credentials,
       {},
       ANALYTICS_GRAPH_BASE,
     ),
-    graphFetchWithCreds<{
+    graphFetchWithUserCredentials<{
       analytics?: {
         data_points?: Array<{ start?: number; end?: number; received?: number }>;
       };
@@ -759,7 +847,7 @@ export async function getMetaBillingInsights(
       `/${wabaPath}?${new URLSearchParams({
         fields: `analytics.start(${start}).end(${end}).granularity(DAY).product_types(100)`,
       }).toString()}`,
-      credentials.accessToken,
+      credentials,
       {},
       ANALYTICS_GRAPH_BASE,
     ),
@@ -781,11 +869,11 @@ export async function getMetaBillingInsights(
     const pricingFields = (metricType: "VOLUME" | "COST") =>
       `pricing_analytics.start(${start}).end(${end}).granularity(DAILY).dimensions(PRICING_CATEGORY,PRICING_TYPE,COUNTRY).metric_types(${metricType})`;
     const requestPricing = async (metricType: "VOLUME" | "COST") =>
-      graphFetchWithCreds<{
+      graphFetchWithUserCredentials<{
         pricing_analytics?: { data?: Array<{ data_points?: PricingPoint[] }> };
       }>(
         `/${wabaPath}?${new URLSearchParams({ fields: pricingFields(metricType) }).toString()}`,
-        credentials.accessToken,
+        credentials,
         {},
         ANALYTICS_GRAPH_BASE,
       );
@@ -973,7 +1061,7 @@ export async function getMetaMessagingAnalytics(
       const params = new URLSearchParams({ fields });
 
       try {
-        const result = await graphFetchWithCreds<{
+        const result = await graphFetchWithUserCredentials<{
           analytics?: {
             data_points?: Array<{
               sent?: number;
@@ -983,7 +1071,7 @@ export async function getMetaMessagingAnalytics(
           };
         }>(
           `/${encodeURIComponent(wabaId)}?${params.toString()}`,
-          credentials.accessToken,
+          credentials,
           {},
           ANALYTICS_GRAPH_BASE,
         );
@@ -1117,12 +1205,12 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
   if (!credentials.wabaId) {
     throw new Error("Stored WhatsApp credentials are missing a WABA ID");
   }
-  const { wabaId, accessToken } = credentials;
+  const { wabaId } = credentials;
 
   // ── Authentication templates use a completely different payload structure ──
   // The BODY component must NOT contain `text`; Meta fills the body automatically.
   if (params.category === "AUTHENTICATION") {
-    return buildAndSubmitAuthTemplate(params, wabaId, accessToken);
+    return buildAndSubmitAuthTemplate(params, credentials);
   }
 
   // ── MARKETING / UTILITY ───────────────────────────────────────────────────
@@ -1250,7 +1338,7 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
     components,
   };
 
-  const endpoint = `${GRAPH_BASE}/${wabaId}/message_templates`;
+  const endpoint = `${graphBaseForApiVersion(credentials.apiVersion)}/${wabaId}/message_templates`;
   console.info(
     "[template] PRE-REQUEST\n" +
     `  URL   : ${endpoint}\n` +
@@ -1258,9 +1346,9 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
     `  Body  : ${JSON.stringify(payload)}`,
   );
 
-  const result = await graphFetchWithCreds<{ id: string; status: string }>(
+  const result = await graphFetchWithUserCredentials<{ id: string; status: string }>(
     `/${wabaId}/message_templates`,
-    accessToken,
+    credentials,
     { method: "POST", body: JSON.stringify(payload) },
   );
 
@@ -1271,9 +1359,10 @@ export async function createMetaTemplate(params: CreateTemplateParams, userId: s
 /** Build and submit an Authentication (OTP) template to Meta. */
 async function buildAndSubmitAuthTemplate(
   params: CreateTemplateParams,
-  wabaId: string,
-  accessToken: string,
+  credentials: UserWhatsAppCredentials,
 ) {
+  const { wabaId } = credentials;
+  if (!wabaId) throw new Error("Stored WhatsApp credentials are missing a WABA ID");
   type AuthComponent =
     | { type: "body"; add_security_recommendation?: boolean }
     | { type: "footer"; code_expiration_minutes: number }
@@ -1340,7 +1429,7 @@ async function buildAndSubmitAuthTemplate(
     components,
   };
 
-  const endpoint = `${GRAPH_BASE}/${wabaId}/message_templates`;
+  const endpoint = `${graphBaseForApiVersion(credentials.apiVersion)}/${wabaId}/message_templates`;
   console.info(
     "[template/auth] PRE-REQUEST\n" +
     `  URL   : ${endpoint}\n` +
@@ -1348,9 +1437,9 @@ async function buildAndSubmitAuthTemplate(
     `  Body  : ${JSON.stringify(payload)}`,
   );
 
-  const result = await graphFetchWithCreds<{ id: string; status: string }>(
+  const result = await graphFetchWithUserCredentials<{ id: string; status: string }>(
     `/${wabaId}/message_templates`,
-    accessToken,
+    credentials,
     { method: "POST", body: JSON.stringify(payload) },
   );
 
@@ -1364,9 +1453,9 @@ export async function getMetaTemplates(userId: string): Promise<MetaTemplateReco
   if (!credentials.wabaId) {
     throw new Error("Stored WhatsApp credentials are missing a WABA ID");
   }
-  const result = await graphFetchWithCreds<{ data: MetaTemplateRecord[] }>(
+  const result = await graphFetchWithUserCredentials<{ data: MetaTemplateRecord[] }>(
     `/${credentials.wabaId}/message_templates?fields=id,name,status,category,language,components`,
-    credentials.accessToken,
+    credentials,
   );
   return result.data ?? [];
 }
@@ -1377,9 +1466,9 @@ export async function deleteMetaTemplate(name: string, userId: string): Promise<
   if (!credentials.wabaId) {
     throw new Error("Stored WhatsApp credentials are missing a WABA ID");
   }
-  await graphFetchWithCreds(
+  await graphFetchWithUserCredentials(
     `/${credentials.wabaId}/message_templates?name=${encodeURIComponent(name)}`,
-    credentials.accessToken,
+    credentials,
     { method: "DELETE" },
   );
 }
@@ -1396,9 +1485,10 @@ export async function uploadMedia(
   filename: string,
   userId: string,
 ): Promise<string> {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId, accessToken, apiVersion } = credentials;
 
   const form = new FormData();
   form.append("messaging_product", "whatsapp");
@@ -1411,7 +1501,7 @@ export async function uploadMedia(
     filename,
   );
 
-  const res = await fetch(`${GRAPH_BASE}/${phoneNumberId}/media`, {
+  const res = await fetch(`${graphBaseForApiVersion(apiVersion)}/${phoneNumberId}/media`, {
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
     body: form,
@@ -1479,8 +1569,9 @@ export async function uploadTemplateHeaderMedia(
   fileName: string,
   userId: string,
 ): Promise<string> {
-  const { accessToken } = await getCredentials(userId, { allowEnvFallback: false });
-  const appId = process.env.META_APP_ID?.trim();
+  const credentials = await getCredentials(userId, { allowEnvFallback: false });
+  const { accessToken, apiVersion } = credentials;
+  const appId = credentials.appId ?? process.env.META_APP_ID?.trim();
   if (!appId) {
     throw new Error("Meta app ID is not configured for template media uploads");
   }
@@ -1491,7 +1582,7 @@ export async function uploadTemplateHeaderMedia(
     file_type: mimeType,
   });
   const startResponse = await fetch(
-    `${GRAPH_BASE}/${encodeURIComponent(appId)}/uploads?${uploadParams.toString()}`,
+    `${graphBaseForApiVersion(apiVersion)}/${encodeURIComponent(appId)}/uploads?${uploadParams.toString()}`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -1519,7 +1610,7 @@ export async function uploadTemplateHeaderMedia(
 
   const bytes = new Uint8Array(fileBuffer.byteLength);
   bytes.set(fileBuffer);
-  const uploadResponse = await fetch(`${GRAPH_BASE}/${startData.id}`, {
+  const uploadResponse = await fetch(`${graphBaseForApiVersion(apiVersion)}/${startData.id}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1567,17 +1658,18 @@ export async function sendMediaMessage(
   userId: string,
   caption?: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   const mediaPayload =
     type === "document"
       ? { id: mediaId, filename: filename ?? "file", ...(caption ? { caption } : {}) }
       : { id: mediaId, ...(caption && (type === "image" || type === "video") ? { caption } : {}) };
 
-  const result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
+  const result = await graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(
     `/${phoneNumberId}/messages`,
-    accessToken,
+    credentials,
     {
       method: "POST",
       body: JSON.stringify({
@@ -1593,12 +1685,13 @@ export async function sendMediaMessage(
 
 /** Send a free-text message within the 24-hour customer-service window. */
 export async function sendTextMessage(to: string, body: string, userId: string) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
-  const result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
+  const { phoneNumberId } = credentials;
+  const result = await graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(
     `/${phoneNumberId}/messages`,
-    accessToken,
+    credentials,
     {
       method: "POST",
       body: JSON.stringify({
@@ -1620,10 +1713,11 @@ export async function sendInteractiveButtons(
   buttons: Array<{ id: string; title: string }>,
   userId: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
-  return graphFetchWithCreds<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, accessToken, {
+  const { phoneNumberId } = credentials;
+  return graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, credentials, {
     method: "POST",
     body: JSON.stringify({
       messaging_product: "whatsapp",
@@ -1654,10 +1748,11 @@ export async function sendInteractiveList(
   sections: Array<{ title: string; rows: Array<{ id: string; title: string; description?: string }> }>,
   userId: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
-  return graphFetchWithCreds<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, accessToken, {
+  const { phoneNumberId } = credentials;
+  return graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, credentials, {
     method: "POST",
     body: JSON.stringify({
       messaging_product: "whatsapp",
@@ -1686,10 +1781,11 @@ export async function sendInteractiveList(
 
 /** Request the user's live location (interactive). */
 export async function sendLocationRequest(to: string, body: string, userId: string) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
-  return graphFetchWithCreds<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, accessToken, {
+  const { phoneNumberId } = credentials;
+  return graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, credentials, {
     method: "POST",
     body: JSON.stringify({
       messaging_product: "whatsapp",
@@ -1712,10 +1808,11 @@ export async function sendLocationMessage(
   name: string | undefined,
   userId: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
-  return graphFetchWithCreds<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, accessToken, {
+  const { phoneNumberId } = credentials;
+  return graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, credentials, {
     method: "POST",
     body: JSON.stringify({
       messaging_product: "whatsapp",
@@ -1735,15 +1832,16 @@ export async function sendMediaByUrl(
   filename: string | undefined,
   userId: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   const mediaPayload =
     type === "document"
       ? { link: url, ...(caption ? { caption } : {}), ...(filename ? { filename } : {}) }
       : { link: url, ...(caption ? { caption } : {}) };
 
-  return graphFetchWithCreds<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, accessToken, {
+  return graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(`/${phoneNumberId}/messages`, credentials, {
     method: "POST",
     body: JSON.stringify({
       messaging_product: "whatsapp",
@@ -1762,9 +1860,10 @@ export async function sendTemplateMessage(
   components: Array<Record<string, unknown>> | undefined,
   userId: string,
 ) {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId, accessToken } = credentials;
   const path = `/${phoneNumberId}/messages`;
   const body = {
     messaging_product: "whatsapp",
@@ -1799,9 +1898,9 @@ export async function sendTemplateMessage(
   );
   let result: { messages: Array<{ id: string }> };
   try {
-    result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
+    result = await graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(
       path,
-      accessToken,
+      credentials,
       {
         method: "POST",
         body: JSON.stringify(body),
@@ -1874,9 +1973,10 @@ export async function sendWhatsAppFlowMessage(
 ) {
   if (!flow.metaFlowId) throw new Error("Flow has not been published to Meta");
 
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   const flowToken = [
     "flow",
     String(flow._id),
@@ -1912,9 +2012,9 @@ export async function sendWhatsAppFlowMessage(
     },
   };
 
-  const result = await graphFetchWithCreds<{ messages: Array<{ id: string }> }>(
+  const result = await graphFetchWithUserCredentials<{ messages: Array<{ id: string }> }>(
     path,
-    accessToken,
+    credentials,
     {
       method: "POST",
       body: JSON.stringify(body),
@@ -1951,9 +2051,10 @@ export async function sendWhatsAppOrderDetails(input: {
   orderInput: WaPayCreateOrderInput;
   amounts: WaPayOrderAmounts;
 }): Promise<{ messageId: string }> {
-  const { phoneNumberId, accessToken } = await getCredentials(input.userId, {
+  const credentials = await getCredentials(input.userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   assertPaymentPhoneNumber(phoneNumberId, input.expectedPhoneNumberId);
 
   const path = `/${encodeURIComponent(phoneNumberId)}/messages`;
@@ -1977,9 +2078,9 @@ export async function sendWhatsAppOrderDetails(input: {
       },
     },
   };
-  const result = await graphFetchWithCreds<{ messages?: Array<{ id?: string }> }>(
+  const result = await graphFetchWithUserCredentials<{ messages?: Array<{ id?: string }> }>(
     path,
-    accessToken,
+    credentials,
     { method: "POST", body: JSON.stringify(body) },
   );
   const messageId = result.messages?.[0]?.id;
@@ -1995,14 +2096,15 @@ export async function lookupWhatsAppPayment(
   configurationName: string,
   referenceId: string,
 ): Promise<Record<string, unknown>> {
-  const { phoneNumberId, accessToken } = await getCredentials(userId, {
+  const credentials = await getCredentials(userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   assertPaymentPhoneNumber(phoneNumberId, expectedPhoneNumberId);
   const path =
     `/${encodeURIComponent(phoneNumberId)}/payments/` +
     `${encodeURIComponent(configurationName)}/${encodeURIComponent(referenceId)}`;
-  return graphFetchWithCreds<Record<string, unknown>>(path, accessToken);
+  return graphFetchWithUserCredentials<Record<string, unknown>>(path, credentials);
 }
 
 export async function refundWhatsAppPayment(input: {
@@ -2013,9 +2115,10 @@ export async function refundWhatsAppPayment(input: {
   amountValue: number;
   speed: "instant" | "normal";
 }): Promise<Record<string, unknown>> {
-  const { phoneNumberId, accessToken } = await getCredentials(input.userId, {
+  const credentials = await getCredentials(input.userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   assertPaymentPhoneNumber(phoneNumberId, input.expectedPhoneNumberId);
   const path = `/${encodeURIComponent(phoneNumberId)}/payments_refund`;
   const body = {
@@ -2029,7 +2132,7 @@ export async function refundWhatsAppPayment(input: {
     },
     speed: input.speed,
   };
-  return graphFetchWithCreds<Record<string, unknown>>(path, accessToken, {
+  return graphFetchWithUserCredentials<Record<string, unknown>>(path, credentials, {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -2043,9 +2146,10 @@ export async function sendWhatsAppOrderStatus(input: {
   status: WaPayOrderStatus;
   description?: string;
 }): Promise<{ messageId: string }> {
-  const { phoneNumberId, accessToken } = await getCredentials(input.userId, {
+  const credentials = await getCredentials(input.userId, {
     allowEnvFallback: false,
   });
+  const { phoneNumberId } = credentials;
   assertPaymentPhoneNumber(phoneNumberId, input.expectedPhoneNumberId);
 
   const path = `/${encodeURIComponent(phoneNumberId)}/messages`;
@@ -2069,9 +2173,9 @@ export async function sendWhatsAppOrderStatus(input: {
       },
     },
   };
-  const result = await graphFetchWithCreds<{ messages?: Array<{ id?: string }> }>(
+  const result = await graphFetchWithUserCredentials<{ messages?: Array<{ id?: string }> }>(
     path,
-    accessToken,
+    credentials,
     { method: "POST", body: JSON.stringify(body) },
   );
   const messageId = result.messages?.[0]?.id;

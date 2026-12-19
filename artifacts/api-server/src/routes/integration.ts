@@ -481,6 +481,17 @@ async function onboardWhatsApp(req: AuthRequest, res: Response): Promise<void> {
       res.status(409).json({ error: "This protected Master Admin account uses ecosystem WhatsApp credentials and does not require Facebook connection" });
       return;
     }
+    const existingWhatsAppCredential = await runWithTenant(ownerUserId, () =>
+      WhatsAppCredentialModel.findOne({ userId: new mongoose.Types.ObjectId(ownerUserId) })
+        .select("onboardingType")
+        .lean(),
+    );
+    if (existingWhatsAppCredential?.onboardingType === "manual") {
+      res.status(409).json({
+        error: "This client is connected through its own Meta app. Use the manual connection controls instead of Embedded Signup.",
+      });
+      return;
+    }
     const { code } = (req.body ?? {}) as {
       code?: string;
       waba_id?: string;
@@ -975,7 +986,7 @@ export async function facebookRecoveryStatus(req: AuthRequest, res: Response) {
         );
       const tenantCredential = await runWithTenant(userIdString, () =>
         WhatsAppCredentialModel.findOne({ userId })
-          .select("accessTokenEncrypted")
+          .select("+accessTokenEncrypted")
           .lean(),
       );
 
@@ -1177,7 +1188,7 @@ router.post(
 
       const credential = await runWithTenant(userIdString, () =>
         WhatsAppCredentialModel.findOne({ userId })
-          .select("wabaId phoneNumberId accessTokenEncrypted")
+          .select("wabaId phoneNumberId +accessTokenEncrypted")
           .lean(),
       );
       if (!credential) {
@@ -1273,7 +1284,7 @@ export async function facebookConnectionStatus(req: AuthRequest, res: Response) 
     );
     const credential = await WhatsAppCredentialModel.findOne({
       userId: req.user!.userId,
-    }).select("wabaId phoneNumberId accessTokenEncrypted").lean();
+    }).select("wabaId phoneNumberId +accessTokenEncrypted").lean();
 
     let credentialReadable = false;
     if (credential) {

@@ -21,7 +21,22 @@ const whatsAppCredentialSchema = new Schema(
      * AES-256-GCM encrypted access token.
      * Stored as a single base64 string: IV (12 bytes) + authTag (16 bytes) + ciphertext.
      */
-    accessTokenEncrypted: { type: String, required: true },
+    accessTokenEncrypted: { type: String, required: true, select: false },
+    onboardingType: {
+      type: String,
+      enum: ["embedded", "manual"],
+      default: "embedded",
+    },
+    displayPhone: { type: String, trim: true },
+    appId: { type: String, trim: true },
+    appSecretEncrypted: { type: String, select: false },
+    webhookVerifyTokenEncrypted: { type: String, select: false },
+    apiVersion: { type: String, trim: true, default: "v22.0" },
+    status: {
+      type: String,
+      enum: ["pending", "active", "error"],
+      default: "active",
+    },
     // Tenant-owned Meta Commerce Catalog settings. These are local settings only;
     // catalog discovery/synchronization is intentionally not implemented here.
     metaCatalogId: { type: String, trim: true },

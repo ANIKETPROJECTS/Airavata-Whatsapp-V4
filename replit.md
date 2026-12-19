@@ -43,6 +43,7 @@ The mobile workflow serves the Expo app preview; it does not build or publish a 
 - Webhook verification uses `WEBHOOK_VERIFY_TOKEN` (with `WHATSAPP_VERIFY_TOKEN` as a fallback).
 - WhatsApp template-send failures must be visible in both the browser console and structured API logs. Include Meta error details and `fbtrace_id` when available, mask recipient numbers, and never log credentials.
 - Keep database and other backend implementation terms out of client-facing UI; describe what the data means to the user instead.
+- Manual client onboarding generates callback URLs from the public HTTPS `BASE_URL` environment value; keep it set on the API server.
 
 ## User preferences
 
