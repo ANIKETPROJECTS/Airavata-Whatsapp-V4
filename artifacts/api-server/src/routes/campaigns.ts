@@ -1882,7 +1882,7 @@ export async function messageStatsSummary(req: AuthRequest, res: import("express
         ],
       };
 
-      const mongoStats = await cachedValue(`message-stats:${userId}`, 300_000, async () => {
+      const mongoStats = await cachedValue(`message-stats:${userId}`, 15_000, async () => {
       const [row] = await MessageModel.aggregate<{
         totalSent: number;
         totalDelivered: number;
@@ -1971,9 +1971,9 @@ export async function messageStatsSummary(req: AuthRequest, res: import("express
       let metaWindow: { start: number; end: number; lookbackDays: number } | null = null;
 
       try {
-        // Refresh once per five minutes without holding the response open.
+        // Refresh once per minute without holding the response open.
         const metaKey = `meta-message-stats:${userId}`;
-        void cachedValue(metaKey, 300_000, () => getMetaMessagingAnalytics(String(userId))
+        void cachedValue(metaKey, 60_000, () => getMetaMessagingAnalytics(String(userId))
           .catch(err => {
             logger.warn({ err, userId: String(userId) }, "Background Meta analytics refresh failed");
             return null;

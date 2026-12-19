@@ -373,7 +373,7 @@ router.get("/contacts", async (req: AuthRequest, res) => {
 // GET /api/contacts/countries — only country codes represented in this workspace
 router.get("/contacts/countries", async (req: AuthRequest, res) => {
   try {
-    const countries = await cachedValue(`contacts-countries:${req.user!.userId}`, 600_000, async () => {
+    const countries = await cachedValue(`contacts-countries:${req.user!.userId}`, 15_000, async () => {
     const contacts = await ContactModel.find({ userId: req.user!.userId }).select("phone").lean();
     const counts = new Map<string, number>();
     for (const contact of contacts) {

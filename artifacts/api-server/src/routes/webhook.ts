@@ -37,6 +37,7 @@ import { verifyMetaWebhookSignature } from "../lib/metaWebhookSignature";
 import { decryptToken } from "../lib/credentialCrypto";
 import { WhatsAppCredentialModel } from "../models/WhatsAppCredential";
 import { reconcileMetaPaymentLookup } from "../lib/whatsappPayments";
+import { invalidateTenantActivityCaches } from "../lib/performanceCache";
 import {
   getEcosystemWhatsAppCredentialIds,
   PROTECTED_MASTER_ADMIN_EMAIL,
@@ -557,6 +558,7 @@ async function handleIncomingMessage(
     ...(flowId ? { flowId } : {}),
     ...(campaignId ? { campaignId } : {}),
   });
+  invalidateTenantActivityCaches(String(userId));
   logger.info(
     {
       userId: String(userId),
@@ -857,6 +859,9 @@ async function handleStatusUpdate(
     { $set: update },
     { returnDocument: "after" },
   );
+  if (msg || campaignSend) {
+    invalidateTenantActivityCaches(tenantUserId);
+  }
 
   if (status.status === "failed" && (msg || campaignSend)) {
     const metaError = status.errors?.[0];

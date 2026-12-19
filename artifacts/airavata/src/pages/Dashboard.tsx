@@ -292,7 +292,7 @@ export default function Dashboard() {
     queryKey: ['dashboard-summary', user?.id],
     queryFn: () => api.get('/dashboard/summary'),
     enabled: Boolean(user),
-    refetchInterval: 60_000,
+    refetchInterval: 15_000,
   });
   const { recoveryStatus, facebookStatus, waSetupStatus, phoneData, phoneDataError, statsData,
     campaignsData, templatesData, conversationsData, contactsData, flowsData, billingData } = summary ?? {};

@@ -28,7 +28,7 @@ async function capture(handler: (req: AuthRequest, res: Response) => Promise<unk
 
 router.get("/dashboard/summary", authenticate, async (req: AuthRequest, res) => {
   try {
-    const summary = await cachedValue(`dashboard:${req.user!.userId}`, 60_000, async () => {
+    const summary = await cachedValue(`dashboard:${req.user!.userId}`, 10_000, async () => {
       const userId = new mongoose.Types.ObjectId(req.user!.userId);
       const [user, statsData, campaigns, templates, flows, contactsTotal, transactions, conversations] = await Promise.all([
         UserModel.findById(userId).select("creditBalance billingMode metaWabaConnected metaPhoneNumberId phone waOnboarding waStatus waQuality waTier").lean(),
@@ -36,7 +36,7 @@ router.get("/dashboard/summary", authenticate, async (req: AuthRequest, res) => 
         CampaignModel.find({ userId }).populate("templateId", "name").sort({ createdAt: -1 }).lean(),
         TemplateModel.find({ userId }).select("name status category language createdAt").sort({ createdAt: -1 }).lean(),
         ChatbotFlowModel.find({ userId }).select("name status analytics updatedAt createdAt").sort({ updatedAt: -1 }).lean(),
-        cachedValue(`contacts-total:${userId}`, 60_000, () => ContactModel.countDocuments({ userId }).exec()),
+        cachedValue(`contacts-total:${userId}`, 15_000, () => ContactModel.countDocuments({ userId }).exec()),
         CreditTransactionModel.find({ userId }).sort({ createdAt: -1 }).limit(50).lean(),
         (async () => await fastConversations(userId, { limit: "50" }) ??
           capture(legacyConversations, { ...req, query: { limit: "50" } } as unknown as AuthRequest))(),

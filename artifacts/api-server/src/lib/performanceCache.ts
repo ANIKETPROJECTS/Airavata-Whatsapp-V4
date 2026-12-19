@@ -15,6 +15,13 @@ export function invalidatePerformanceCache(prefix: string) {
   }
 }
 
+export function invalidateTenantActivityCaches(userId: string) {
+  invalidatePerformanceCache(`dashboard:${userId}`);
+  invalidatePerformanceCache(`message-stats:${userId}`);
+  invalidatePerformanceCache(`contacts-total:${userId}`);
+  invalidatePerformanceCache(`contacts-countries:${userId}`);
+}
+
 export async function cachedValue<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
   const hit = values.get(key);
   if (hit && hit.expiresAt > Date.now()) return hit.value as T;

@@ -906,7 +906,8 @@ export default function Contacts() {
   const { data: countriesData } = useQuery<{ countries: CountryCount[] }>({
     queryKey: ['contact-countries'],
     queryFn: () => api.get('/contacts/countries'),
-    staleTime: 300000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
 
   const deleteMutation = useMutation({
