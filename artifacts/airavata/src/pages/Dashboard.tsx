@@ -33,11 +33,11 @@ interface MessageStatsResponse {
     totalReceived: number | null;
   };
   source?: {
-    sent: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
-    delivered: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
+    sent: MessageMetricSource;
+    delivered: MessageMetricSource;
     read: 'MONGODB';
     failed: 'MONGODB';
-    received: 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
+    received: MessageMetricSource;
   };
   metaWindow?: {
     start: number;
@@ -96,6 +96,8 @@ interface Conversation {
 interface ContactsSummary {
   total: number;
 }
+
+type MessageMetricSource = 'META' | 'MONGODB' | 'PENDING' | 'UNAVAILABLE';
 
 interface CreditTransaction {
   id: string;
@@ -166,7 +168,7 @@ const formatMessagingTier = (tier: string) => {
   return tier;
 };
 const pct = (value: number, total: number) => total > 0 ? `${Math.round((value / total) * 100)}%` : '—';
-const messageMetricDetail = (source: MessageStatsResponse['source'] extends infer T ? T extends { sent: infer S } ? S : never : never, metaDetail: string, localDetail: string) => {
+const messageMetricDetail = (source: MessageMetricSource | undefined, metaDetail: string, localDetail: string) => {
   if (source === 'PENDING') return 'Loading Meta total…';
   if (source === 'UNAVAILABLE') return 'Meta analytics unavailable';
   return source === 'META' ? metaDetail : localDetail;
