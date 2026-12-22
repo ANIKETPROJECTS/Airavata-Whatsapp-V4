@@ -94,13 +94,11 @@ export default function UserProfilesTab() {
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!formOpen || !editingProfile) return;
+    if (!formOpen) return;
     const frame = window.requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       nameInputRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -274,33 +272,43 @@ export default function UserProfilesTab() {
       </header>
 
       {formOpen && (
-        <form
-          ref={formRef}
-          onSubmit={submitForm}
-          className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
-          data-testid="form-user-profile"
+        <div
+          className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/40 p-3 sm:p-6"
+          data-testid="dialog-user-profile-editor"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget && !isSaving) closeForm();
+          }}
         >
-          <div className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-4 py-4 sm:px-5">
-            <div>
-              <h3 className="text-sm font-semibold text-gray-900">
-                {editingProfile ? 'Edit staff profile' : 'Create a staff profile'}
-              </h3>
-              <p className="mt-1 text-xs text-gray-500">
-                {editingProfile ? 'Update their login details and workspace access.' : 'Set up a separate login for a teammate.'}
-              </p>
+          <form
+            onSubmit={submitForm}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="user-profile-editor-title"
+            className="mx-auto my-3 w-full max-w-5xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl sm:my-6"
+            data-testid="form-user-profile"
+            onMouseDown={event => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-4 py-4 sm:px-5">
+              <div>
+                <h3 id="user-profile-editor-title" className="text-sm font-semibold text-gray-900">
+                  {editingProfile ? 'Edit staff profile' : 'Create a staff profile'}
+                </h3>
+                <p className="mt-1 text-xs text-gray-500">
+                  {editingProfile ? 'Update their login details and workspace access.' : 'Set up a separate login for a teammate.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeForm}
+                aria-label="Close profile form"
+                data-testid="button-close-profile-form"
+                className="rounded-md p-1 text-gray-400 transition hover:bg-white hover:text-gray-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={closeForm}
-              aria-label="Close profile form"
-              data-testid="button-close-profile-form"
-              className="rounded-md p-1 text-gray-400 transition hover:bg-white hover:text-gray-700"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
 
-          <div className="space-y-5 p-4 sm:p-5">
+            <div className="space-y-5 p-4 sm:p-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="space-y-1.5">
                 <span className="text-xs font-semibold text-gray-700">Full name</span>
@@ -490,28 +498,29 @@ export default function UserProfilesTab() {
                 })}
               </div>
             </section>
-          </div>
+            </div>
 
-          <div className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50/80 px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
-            <button
-              type="button"
-              onClick={closeForm}
-              data-testid="button-cancel-profile"
-              className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isSaving}
-              data-testid="button-save-profile"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              {isSaving ? 'Saving…' : editingProfile ? 'Save changes' : 'Create profile'}
-            </button>
-          </div>
-        </form>
+            <div className="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50/80 px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
+              <button
+                type="button"
+                onClick={closeForm}
+                data-testid="button-cancel-profile"
+                className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                data-testid="button-save-profile"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                {isSaving ? 'Saving…' : editingProfile ? 'Save changes' : 'Create profile'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       <section className="space-y-3" aria-labelledby="profiles-list-title">
