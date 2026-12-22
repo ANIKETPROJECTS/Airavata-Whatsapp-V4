@@ -45,7 +45,7 @@ interface PermissionSection {
 const PERMISSION_SECTIONS: PermissionSection[] = [
   { key: 'dashboard', label: 'Dashboard', actions: ['read'] },
   { key: 'live-chat', label: 'Live Chat', actions: ['read', 'edit', 'send', 'upload', 'delete'] },
-  { key: 'contacts', label: 'Contacts', actions: ['read', 'create', 'edit', 'delete', 'upload', 'export'] },
+  { key: 'contacts', label: 'Contacts', actions: ['read', 'edit', 'delete', 'upload', 'export'] },
   { key: 'create-campaign', label: 'Create Campaign', actions: ['read', 'create', 'edit', 'delete', 'send', 'upload'] },
   { key: 'campaigns-report', label: 'Campaign Reports', actions: ['read', 'delete', 'export'] },
   { key: 'add-template', label: 'Add Template', actions: ['read', 'create', 'send', 'upload'] },

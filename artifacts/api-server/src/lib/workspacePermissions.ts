@@ -1,7 +1,7 @@
 export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
   { id: "live-chat", label: "Live Chat", actions: ["read", "edit", "send", "upload", "delete"] },
-  { id: "contacts", label: "Contacts", actions: ["read", "create", "edit", "delete", "upload", "export"] },
+  { id: "contacts", label: "Contacts", actions: ["read", "edit", "delete", "upload", "export"] },
   { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
   { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
   { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
@@ -161,7 +161,8 @@ export function requiredWorkspaceAccess(
         ],
       };
     }
-    if (verb === "GET" && query?.has("search")) {
+    const searchValue = query?.get("search")?.trim() ?? "";
+    if (verb === "GET" && /^[\d+\s().-]{7,24}$/.test(searchValue)) {
       return {
         anyOf: [
           { section: "contacts", action: "read" },
@@ -179,14 +180,7 @@ export function requiredWorkspaceAccess(
       ];
     }
     if (verb === "POST" && path === "/contacts") {
-      const payload = body && typeof body === "object" && !Array.isArray(body)
-        ? body as { groupId?: unknown; tags?: unknown }
-        : {};
-      const required: RequiredAccess[] = [{ section: "contacts", action: "create" }];
-      const hasGroup = typeof payload.groupId === "string" && payload.groupId.length > 0;
-      const hasTags = Array.isArray(payload.tags) && payload.tags.length > 0;
-      if (hasGroup || hasTags) required.push({ section: "group", action: "create" });
-      return required;
+      return "owner-only";
     }
     if (verb === "PUT" || verb === "PATCH") {
       const payload = body && typeof body === "object" && !Array.isArray(body)

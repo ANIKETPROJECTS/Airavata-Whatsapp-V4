@@ -84,6 +84,7 @@ test("drops unsupported actions while retaining newly supported live chat deleti
     normalizeWorkspaceAccess({
       "live-chat": ["delete"],
       "manage-templates": ["edit"],
+      contacts: ["create"],
       integration: ["create", "delete"],
       catalogue: ["upload"],
       "wa-pay": ["delete", "export"],
@@ -191,13 +192,7 @@ test("maps only implemented module actions to staff permissions", () => {
     { section: "contacts", action: "edit" },
     { section: "group", action: "edit" },
   ]);
-  assert.deepEqual(requiredWorkspaceAccess("/api/contacts", "POST", { phone: "+919999999999" }), [
-    { section: "contacts", action: "create" },
-  ]);
-  assert.deepEqual(requiredWorkspaceAccess("/api/contacts", "POST", { phone: "+919999999999", tags: ["tag-id"] }), [
-    { section: "contacts", action: "create" },
-    { section: "group", action: "create" },
-  ]);
+  assert.equal(requiredWorkspaceAccess("/api/contacts", "POST", { phone: "+919999999999" }), "owner-only");
   assert.deepEqual(requiredWorkspaceAccess(
     "/api/chatbot/flows/flow-id",
     "PUT",

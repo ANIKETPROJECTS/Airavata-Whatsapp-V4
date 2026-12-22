@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Eye, Loader2, Pencil, Plus, Search, Tag as TagIcon, Trash2, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
-import { canAccessSection, canPerformAction, useAuth } from '../context/AuthContext';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 
 export interface ContactManagerGroup {
@@ -216,7 +216,7 @@ function ManagerTabsHeader({
 
 export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
   const { user } = useAuth();
-  const canReadContacts = canAccessSection(user, 'contacts');
+  const canAssignContacts = canPerformAction(user, 'contacts', 'edit');
   const canCreate = canPerformAction(user, 'group', 'create');
   const canEdit = canPerformAction(user, 'group', 'edit');
   const canDelete = canPerformAction(user, 'group', 'delete');
@@ -237,7 +237,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
   const { data: contactsData, isLoading: contactsLoading } = useQuery<{ contacts: ManagerContact[] }>({
     queryKey: ['contacts', 'group-manager-picker'],
     queryFn: () => api.get('/contacts?limit=100'),
-    enabled: showForm && !editing && canReadContacts,
+    enabled: showForm && !editing && canAssignContacts,
   });
 
   const groups = data?.groups ?? [];
@@ -351,7 +351,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
               <span className="text-xs font-semibold text-gray-600">Description</span>
               <input value={description} onChange={event => setDescription(event.target.value)} className="w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-primary" placeholder="Optional description" />
             </label>
-            {!editing && canReadContacts && (
+            {!editing && canAssignContacts && (
               <div className="space-y-1">
                 <span className="text-xs font-semibold text-gray-600">Add contacts</span>
                 {contactsLoading ? (
@@ -367,8 +367,8 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
                 />}
               </div>
             )}
-            {!editing && !canReadContacts && (
-              <p className="self-center text-xs text-gray-500">You can create an empty group. Contact assignment requires Contacts access.</p>
+            {!editing && !canAssignContacts && (
+              <p className="self-center text-xs text-gray-500">You can create an empty group. Assigning contacts requires Contacts edit access.</p>
             )}
             <div className="flex gap-2 lg:justify-end">
               <button type="button" onClick={resetForm} className="rounded-lg border bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
