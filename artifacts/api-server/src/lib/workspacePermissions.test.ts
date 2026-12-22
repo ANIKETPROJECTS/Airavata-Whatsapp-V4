@@ -108,6 +108,14 @@ test("Create Campaign exposes only actions supported by its workflow", () => {
   );
 });
 
+test("removes the unused staff Profile permission and keeps its placeholder page owner-only", () => {
+  assert.deepEqual(
+    normalizeWorkspaceAccess({ profile: ["edit"] }),
+    { dashboard: ["read"] },
+  );
+  assert.equal(requiredWorkspaceAccess("/api/profile", "PUT"), "owner-only");
+});
+
 test("campaign launches require Create and Send, and CSV batches also require Upload", () => {
   assert.deepEqual(requiredWorkspaceAccess("/api/campaigns/header-media", "POST"), [
     { section: "create-campaign", action: "upload" },

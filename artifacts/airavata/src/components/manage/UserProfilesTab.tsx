@@ -57,7 +57,6 @@ const PERMISSION_SECTIONS: PermissionSection[] = [
   { key: 'catalogue', label: 'Catalogue', actions: ['read', 'create', 'edit', 'delete'] },
   { key: 'wa-pay', label: 'WhatsApp Pay', actions: ['read', 'create', 'edit'] },
   { key: 'manage', label: 'Manage Workspace', actions: ['read', 'create', 'edit', 'delete'] },
-  { key: 'profile', label: 'Profile', actions: ['read', 'edit'] },
   { key: 'credits', label: 'Credits', actions: ['read'] },
   { key: 'notifications', label: 'Notifications', actions: ['read', 'edit'] },
 ];

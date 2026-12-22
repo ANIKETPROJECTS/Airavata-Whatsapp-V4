@@ -13,7 +13,6 @@ export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "catalogue", label: "Catalogue", actions: ["read", "create", "edit", "delete"] },
   { id: "wa-pay", label: "WhatsApp Pay", actions: ["read", "create", "edit"] },
   { id: "manage", label: "Manage Workspace", actions: ["read", "create", "edit", "delete"] },
-  { id: "profile", label: "Profile", actions: ["read", "edit"] },
   { id: "credits", label: "Credits", actions: ["read"] },
   { id: "notifications", label: "Notifications", actions: ["read", "edit"] },
 ] as const;
@@ -116,6 +115,7 @@ export function requiredWorkspaceAccess(
     path.startsWith("/apikeys") ||
     path.startsWith("/master-admin") ||
     path.startsWith("/admin") ||
+    path.startsWith("/profile") ||
     path.startsWith("/billing/add-credits") ||
     path.startsWith("/client-webhooks") ||
     path === "/whatsapp/onboard" ||
@@ -295,7 +295,6 @@ export function requiredWorkspaceAccess(
     if (path.endsWith("/verify") || path.endsWith("/status") || path.includes("/settings")) return [{ section: "wa-pay", action: "edit" }];
     return [{ section: "wa-pay", action: genericAction(verb) }];
   }
-  if (path.startsWith("/profile")) return [{ section: "profile", action: genericAction(verb) }];
   if (path.startsWith("/notifications")) {
     return [{ section: "notifications", action: verb === "GET" ? "read" : "edit" }];
   }
