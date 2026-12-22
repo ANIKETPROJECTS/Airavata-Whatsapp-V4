@@ -38,6 +38,7 @@
 - [Carousel template buttons](carousel-template-buttons.md) — show one shared Buttons section and apply its configuration to every carousel card; don't expose repeated per-card button forms.
 - [Template date semantics](template-date-semantics.md) — show local creation dates and prevent routine Meta status refreshes from rewriting Mongoose `updatedAt`.
 - [Auth query cache isolation](auth-query-cache-isolation.md) — clear user-scoped client cache and remount protected UI whenever the authenticated user changes.
+- [Sub-user permission freshness](subuser-permission-freshness.md) — read staff permissions on each request so revocations reach every API worker immediately.
 - [Tenant migration reconciliation](tenant-migration-unique-docs.md) — one-per-tenant documents must reconcile by logical user ID, not only MongoDB document ID.
 - [Artifact webhook routing](artifact-webhook-routing.md) — route callbacks to the API and resubscribe restored WABAs; stored credentials do not restore Meta subscriptions.
 - [Contact CSV exports](contact-csv-export.md) — include a UTF-8 BOM and standard CSV escaping; preserve phone strings rather than wrapping them in spreadsheet formulas.

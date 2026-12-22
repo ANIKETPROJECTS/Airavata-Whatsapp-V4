@@ -215,6 +215,7 @@ function ContactProfileSidebar({
   onClose,
   onSaved,
   canEdit,
+  canEditGroupTags,
 }: {
   contact: Contact;
   groups: GroupObj[];
@@ -222,6 +223,7 @@ function ContactProfileSidebar({
   onClose: () => void;
   onSaved: () => void;
   canEdit: boolean;
+  canEditGroupTags: boolean;
 }) {
   const [draftName, setDraftName] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
@@ -267,8 +269,7 @@ function ContactProfileSidebar({
           .map(attribute => [attribute.key.trim(), attribute.value.trim()] as const)
           .filter(([key, value]) => key && value),
       ),
-      tags: draftTags,
-      groupIds: draftGroupIds,
+      ...(canEditGroupTags ? { tags: draftTags, groupIds: draftGroupIds } : {}),
     }),
     onSuccess: () => {
       onSaved();
@@ -534,6 +535,11 @@ function ContactProfileSidebar({
             </button>
             {showTags && (
               <div className="px-5 pb-4">
+                {!canEditGroupTags ? (
+                  <p className="text-xs text-gray-500">
+                    {contact.tags.map(tag => tag.name).join(', ') || 'No tags assigned'}
+                  </p>
+                ) : <>
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {draftTags.length === 0 ? <span className="text-xs text-gray-400">No tags added</span> : draftTags.map(tagId => {
                     const tag = tags.find(item => item.id === tagId);
@@ -561,6 +567,7 @@ function ContactProfileSidebar({
                     ))}
                   </div>
                 ) : <p className="text-xs text-gray-400">Create tags from Contacts to organize clients.</p>}
+                </>}
               </div>
             )}
           </div>
@@ -575,7 +582,11 @@ function ContactProfileSidebar({
             </button>
             {showGroups && (
               <div className="px-5 pb-4">
-                {groups.length > 0 ? (
+                {!canEditGroupTags ? (
+                  <p className="text-xs text-gray-500">
+                    {contactGroups(contact).map(group => group.name).join(', ') || 'No groups assigned'}
+                  </p>
+                ) : groups.length > 0 ? (
                   <div className="max-h-36 space-y-1.5 overflow-y-auto">
                     {groups.map(group => (
                       <label key={group.id} className="flex cursor-pointer items-center gap-2 text-xs text-gray-600">
@@ -862,11 +873,23 @@ export default function Contacts() {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const { user } = useAuth();
+  const canViewContacts = canAccessSection(user, 'contacts');
+  const canViewGroups = canAccessSection(user, 'group');
   const canEdit = canPerformAction(user, 'contacts', 'edit');
+  const canEditGroupTags = canPerformAction(user, 'group', 'edit');
   const canDelete = canPerformAction(user, 'contacts', 'delete');
   const canUpload = canPerformAction(user, 'contacts', 'upload');
   const canExport = canPerformAction(user, 'contacts', 'export');
-  const [activeSection, setActiveSection] = useState<'contacts' | 'groups' | 'tags'>('contacts');
+  const [activeSection, setActiveSection] = useState<'contacts' | 'groups' | 'tags'>(
+    canViewContacts ? 'contacts' : 'groups',
+  );
+  useEffect(() => {
+    if (!canViewContacts && canViewGroups && activeSection === 'contacts') {
+      setActiveSection('groups');
+    } else if (canViewContacts && !canViewGroups && activeSection !== 'contacts') {
+      setActiveSection('contacts');
+    }
+  }, [activeSection, canViewContacts, canViewGroups]);
   const [search, setSearch]       = useState('');
   const [groupFilter, setGroupFilter] = useState('');
   const [tagFilter, setTagFilter] = useState('');
@@ -901,21 +924,25 @@ export default function Contacts() {
     queryFn: () => api.get(`/contacts?${params}`),
     placeholderData: prev => prev,
     refetchOnWindowFocus: false,
+    enabled: canViewContacts && activeSection === 'contacts',
   });
 
   const { data: groupsData } = useQuery<{ groups: GroupObj[] }>({
     queryKey: ['groups'],
     queryFn: () => api.get('/groups'),
+    enabled: canViewGroups,
   });
   const { data: tagsData } = useQuery<{ tags: TagObj[] }>({
     queryKey: ['tags'],
     queryFn: () => api.get('/tags'),
+    enabled: canViewGroups,
   });
   const { data: countriesData } = useQuery<{ countries: CountryCount[] }>({
     queryKey: ['contact-countries'],
     queryFn: () => api.get('/contacts/countries'),
     staleTime: 15_000,
     refetchInterval: 30_000,
+    enabled: canViewContacts && activeSection === 'contacts',
   });
 
   const deleteMutation = useMutation({
@@ -1045,6 +1072,7 @@ export default function Contacts() {
           tags={tags}
           onClose={() => setViewContact(null)}
           canEdit={canEdit}
+          canEditGroupTags={canEditGroupTags}
           onSaved={() => {
             invalidate();
             qc.invalidateQueries({ queryKey: ['groups'] });

@@ -37,6 +37,7 @@ import {
   type WaPayOrderStatusInput,
 } from '@workspace/api-client-react';
 import { toast } from 'sonner';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 
 type DraftItem = {
   name: string;
@@ -123,6 +124,9 @@ const orderStatuses: Array<{ value: WaPayOrderStatusInput['status']; label: stri
 ];
 
 export default function WAPay() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'wa-pay', 'create');
+  const canEdit = canPerformAction(user, 'wa-pay', 'edit');
   const queryClient = useQueryClient();
   const dashboardQuery = useGetWaPayDashboard({
     query: { queryKey: getGetWaPayDashboardQueryKey() },
@@ -447,10 +451,10 @@ export default function WAPay() {
           <button type="button" onClick={() => dashboardQuery.refetch()} disabled={dashboardQuery.isFetching} data-testid="button-refresh-wa-pay" className="wa-button wa-button-quiet">
             <RefreshCw className={`h-4 w-4 ${dashboardQuery.isFetching ? 'animate-spin' : ''}`} /> Refresh
           </button>
-          <button type="button" onClick={() => setShowRequest(value => !value)} disabled={!canRequest} data-testid="button-new-payment-request" className="wa-button wa-button-dark disabled:cursor-not-allowed disabled:opacity-45">
+          {canCreate && <button type="button" onClick={() => setShowRequest(value => !value)} disabled={!canRequest} data-testid="button-new-payment-request" className="wa-button wa-button-dark disabled:cursor-not-allowed disabled:opacity-45">
             {showRequest ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             {showRequest ? 'Close request' : 'Request payment'}
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -488,7 +492,7 @@ export default function WAPay() {
             <span className="flex items-center gap-2 text-xs font-medium text-[#68736a]">
               <CreditCard className="h-4 w-4" /> Meta native checkout · Razorpay
             </span>
-            <button
+            {canCreate && <button
               type="button"
               onClick={connectConfiguration}
               disabled={connectRazorpay.isPending || !dashboard.whatsappConnected}
@@ -497,7 +501,7 @@ export default function WAPay() {
             >
               {connectRazorpay.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUpRight className="h-4 w-4" />}
               {connectRazorpay.isPending ? 'Starting setup…' : connectionCopy.action}
-            </button>
+            </button>}
           </div>
         </div>
         {!dashboard.whatsappConnected && (
@@ -520,7 +524,7 @@ export default function WAPay() {
         </div>
       )}
 
-      {showRequest && (
+      {canCreate && showRequest && (
         <section className="wa-request-panel" aria-label="Create payment request">
           <div className="flex flex-col gap-1 border-b border-[#e1e6dd] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -659,7 +663,7 @@ export default function WAPay() {
             <div className="wa-empty-mark"><Banknote className="h-6 w-6" /></div>
             <h3>No payment orders yet</h3>
             <p>Once a payment request is sent, its delivery, verification and refund history will be recorded here.</p>
-            <button type="button" onClick={() => setShowRequest(true)} disabled={!canRequest} data-testid="button-empty-create-wa-pay" className="wa-button wa-button-dark mt-4 disabled:opacity-45"><Plus className="h-4 w-4" /> Create first request</button>
+            {canCreate && <button type="button" onClick={() => setShowRequest(true)} disabled={!canRequest} data-testid="button-empty-create-wa-pay" className="wa-button wa-button-dark mt-4 disabled:opacity-45"><Plus className="h-4 w-4" /> Create first request</button>}
           </div>
         ) : visibleOrders.length === 0 ? (
           <div className="px-6 py-12 text-center">
@@ -729,21 +733,21 @@ export default function WAPay() {
                       </div>
                       <div className="mt-5 flex flex-col gap-4 border-t border-[#e3e7df] pt-4 xl:flex-row xl:items-end xl:justify-between">
                         <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => verify(order)} disabled={busy || order.sendStatus !== 'sent' || verifiedPaid} data-testid={`button-verify-wa-pay-${order.id}`} className="wa-button wa-button-quiet disabled:cursor-not-allowed disabled:opacity-40" title={verifiedPaid ? 'Already verified' : 'Check payment status directly with Meta'}>
+                          {canEdit && <button type="button" onClick={() => verify(order)} disabled={busy || order.sendStatus !== 'sent' || verifiedPaid} data-testid={`button-verify-wa-pay-${order.id}`} className="wa-button wa-button-quiet disabled:cursor-not-allowed disabled:opacity-40" title={verifiedPaid ? 'Already verified' : 'Check payment status directly with Meta'}>
                             {verifyOrder.isPending && verifyOrder.variables?.id === order.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />} Verify with Meta
-                          </button>
-                          <button type="button" onClick={() => { setRefundTarget(order); setRefundAmount(((order.amountValue - orderRefundTotal) / 100).toFixed(2)); }} disabled={!refundEligible || busy} data-testid={`button-refund-wa-pay-${order.id}`} className="wa-button wa-button-quiet disabled:cursor-not-allowed disabled:opacity-40" title={!configIdReady ? 'The linked Meta payment configuration is not available for refunds yet' : !verifiedPaid ? 'Verify the captured payment before refunding' : 'Submit a full or partial refund'}>
+                          </button>}
+                          {canEdit && <button type="button" onClick={() => { setRefundTarget(order); setRefundAmount(((order.amountValue - orderRefundTotal) / 100).toFixed(2)); }} disabled={!refundEligible || busy} data-testid={`button-refund-wa-pay-${order.id}`} className="wa-button wa-button-quiet disabled:cursor-not-allowed disabled:opacity-40" title={!configIdReady ? 'The linked Meta payment configuration is not available for refunds yet' : !verifiedPaid ? 'Verify the captured payment before refunding' : 'Submit a full or partial refund'}>
                             <RotateCcw className="h-4 w-4" /> Refund
-                          </button>
+                          </button>}
                         </div>
                         <div className="grid gap-2 sm:grid-cols-[180px_minmax(180px,1fr)_auto] xl:min-w-[620px]">
                           <label className="wa-field"><span className="sr-only">New Meta order status</span><select aria-label="New Meta order status" value={statusDrafts[order.id] ?? order.orderStatus} onChange={event => setStatusDrafts(current => ({ ...current, [order.id]: event.target.value as WaPayOrderStatusInput['status'] }))} data-testid={`select-wa-pay-order-status-${order.id}`}>
                             {orderStatuses.map(status => <option key={status.value} value={status.value}>{status.label}</option>)}
                           </select></label>
                           <label className="wa-field"><span className="sr-only">Status message</span><input aria-label="Optional status message" maxLength={120} value={statusNotes[order.id] ?? ''} onChange={event => setStatusNotes(current => ({ ...current, [order.id]: event.target.value }))} placeholder="Optional customer update" data-testid={`input-wa-pay-status-note-${order.id}`} /></label>
-                          <button type="button" onClick={() => submitStatus(order)} disabled={busy || order.sendStatus !== 'sent'} data-testid={`button-send-wa-pay-status-${order.id}`} className="wa-button wa-button-green disabled:cursor-not-allowed disabled:opacity-40">
+                          {canEdit && <button type="button" onClick={() => submitStatus(order)} disabled={busy || order.sendStatus !== 'sent'} data-testid={`button-send-wa-pay-status-${order.id}`} className="wa-button wa-button-green disabled:cursor-not-allowed disabled:opacity-40">
                             {updateStatus.isPending && updateStatus.variables?.id === order.id ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowUpRight className="h-4 w-4" />} Send update
-                          </button>
+                          </button>}
                         </div>
                       </div>
                       {!configIdReady && verifiedPaid && <p className="mt-3 text-xs text-[#8b6a2c]">The linked payment configuration is not available for refunds yet. Refresh the connection status or retry Razorpay setup.</p>}
@@ -762,7 +766,7 @@ export default function WAPay() {
         <p className="shrink-0">Gateway: Razorpay · Currency: INR</p>
       </footer>
 
-      {refundTarget && (
+      {canEdit && refundTarget && (
         <div className="wa-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !refundOrder.isPending) setRefundTarget(null); }}>
           <section className="wa-modal" role="dialog" aria-modal="true" aria-labelledby="refund-title">
             <div className="flex items-start justify-between gap-4">

@@ -55,7 +55,12 @@ function ProtectedRouter() {
   // like /campaigns-report/:campaignId must use the same section grant as
   // /campaigns-report rather than treating the route pattern as a new section.
   const section = requestedRoute?.path.split('/').filter(Boolean)[0];
-  if (section && !canAccessSection(user, section)) {
+  const canEnterSection = Boolean(
+    section &&
+      (canAccessSection(user, section) ||
+        (section === 'contacts' && canAccessSection(user, 'group'))),
+  );
+  if (section && !canEnterSection) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">

@@ -199,6 +199,10 @@ export default function ChatbotFlowLibrary({
   flows,
   isStatusUpdating,
   isSaving,
+  canCreate,
+  canEdit,
+  canPublish,
+  canDelete,
   onCreate,
   onUpdateDetails,
   onOpen,
@@ -210,6 +214,10 @@ export default function ChatbotFlowLibrary({
   flows: ChatbotFlowSummary[];
   isStatusUpdating: boolean;
   isSaving: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+  canPublish: boolean;
+  canDelete: boolean;
   onCreate: (values: ChatbotDetailsInput) => Promise<void> | void;
   onUpdateDetails: (id: string, values: ChatbotDetailsInput) => Promise<void> | void;
   onOpen: (id: string) => void;
@@ -285,7 +293,7 @@ export default function ChatbotFlowLibrary({
           </div>
 
           <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 lg:order-none">
-            <button
+            {canCreate && <button
               type="button"
               onClick={onQuickSetup}
               data-testid="button-quick-faq-setup"
@@ -294,8 +302,8 @@ export default function ChatbotFlowLibrary({
               <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
               <span className="hidden sm:inline">Quick FAQ setup</span>
               <span className="sm:hidden">FAQ</span>
-            </button>
-            <button
+            </button>}
+            {canCreate && <button
               type="button"
               onClick={() => setDrawer({ mode: 'create' })}
               data-testid="button-create-chatbot"
@@ -304,7 +312,7 @@ export default function ChatbotFlowLibrary({
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Create a New Chatbot</span>
               <span className="sm:hidden">Create</span>
-            </button>
+            </button>}
           </div>
         </div>
       </header>
@@ -324,7 +332,7 @@ export default function ChatbotFlowLibrary({
               </p>
             </div>
             {flows.length === 0 ? (
-              <button
+              canCreate && <button
                 type="button"
                 onClick={() => setDrawer({ mode: 'create' })}
                 data-testid="button-create-first-chatbot"
@@ -419,7 +427,7 @@ export default function ChatbotFlowLibrary({
                           </button>
                         </td>
                         <td className="px-2 py-4 text-center">
-                          <button
+                          {canEdit && <button
                             type="button"
                             onClick={() => setDrawer({ mode: 'edit', flow })}
                             aria-label={`Open settings for ${flow.name}`}
@@ -428,7 +436,7 @@ export default function ChatbotFlowLibrary({
                             className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-800 transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                           >
                             <Settings2 className="h-6 w-6" />
-                          </button>
+                          </button>}
                         </td>
                         <td className="px-2 py-4 text-center">
                           <button
@@ -443,7 +451,7 @@ export default function ChatbotFlowLibrary({
                           </button>
                         </td>
                         <td className="px-2 py-4 text-center">
-                          <button
+                          {canPublish && <button
                             type="button"
                             role="switch"
                             aria-checked={published}
@@ -466,10 +474,10 @@ export default function ChatbotFlowLibrary({
                                 }`}
                               />
                             </span>
-                          </button>
+                          </button>}
                         </td>
                         <td className="px-2 py-4 text-center">
-                          <button
+                          {canDelete && <button
                             type="button"
                             onClick={() => void handleDelete(flow)}
                             aria-label={`Delete ${flow.name}`}
@@ -478,7 +486,7 @@ export default function ChatbotFlowLibrary({
                             className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-800 transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
                           >
                             <Trash2 className="h-6 w-6" />
-                          </button>
+                          </button>}
                         </td>
                       </tr>
                     );

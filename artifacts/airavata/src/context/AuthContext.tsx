@@ -31,15 +31,16 @@ export interface AuthUser {
 export function canAccessSection(user: AuthUser | null, section: string): boolean {
   if (!user) return false;
   if (section === 'dashboard') return true;
-  if (section === 'notifications' && !user.isSubUser) return true;
+  const isRestrictedUser = Boolean(user.isSubUser || user.actionPermissions);
+  if (section === 'notifications' && !isRestrictedUser) return true;
   const permissions = user.permissions ?? [];
-  if (user.isSubUser) return permissions.includes(section);
+  if (isRestrictedUser) return permissions.includes(section);
   return permissions.length === 0 || permissions.includes(section);
 }
 
 export function canPerformAction(user: AuthUser | null, section: string, action: string): boolean {
   if (!canAccessSection(user, section)) return false;
-  if (!user?.isSubUser) return true;
+  if (!user?.isSubUser && !user?.actionPermissions) return true;
   return user.actionPermissions?.[section]?.includes(action) ?? false;
 }
 
@@ -104,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleProfileChanged = (event: StorageEvent) => {
       if (event.key === USER_PROFILE_CHANGED_KEY) syncVisibleSession();
     };
-    const interval = window.setInterval(syncVisibleSession, 300_000);
+    const interval = window.setInterval(syncVisibleSession, 30_000);
 
     window.addEventListener('focus', syncVisibleSession);
     window.addEventListener('storage', handleProfileChanged);

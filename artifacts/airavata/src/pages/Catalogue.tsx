@@ -6,6 +6,7 @@ import {
   Pencil, ShoppingBag, ShoppingCart, Tag, Trash2, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 import {
   getGetWhatsAppCatalogContextQueryKey,
   getGetWhatsAppCatalogSettingsQueryKey,
@@ -61,6 +62,10 @@ function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => vo
 }
 
 export default function Catalogue() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'catalogue', 'create');
+  const canEdit = canPerformAction(user, 'catalogue', 'edit');
+  const canDelete = canPerformAction(user, 'catalogue', 'delete');
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -257,12 +262,12 @@ export default function Catalogue() {
             <p className="mt-1.5 max-w-xl text-sm text-[#778178]">Keep the products your team shares in chats accurate and ready to buy.</p>
           </div>
           <div className="flex w-full gap-2 sm:w-auto">
-            <button onClick={openConnect} className="wa-button wa-button-quiet flex-1 sm:flex-none">
+            {canCreate && <button onClick={openConnect} className="wa-button wa-button-quiet flex-1 sm:flex-none">
               {settings?.catalogConnected ? 'Change catalog' : 'Connect catalog'}
-            </button>
-            <button onClick={() => openProduct()} disabled={!settings?.catalogConnected} className="wa-button wa-button-dark flex-1 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none">
+            </button>}
+            {canCreate && <button onClick={() => openProduct()} disabled={!settings?.catalogConnected} className="wa-button wa-button-dark flex-1 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none">
               <Plus className="h-4 w-4" /> Add product
-            </button>
+            </button>}
           </div>
         </header>
 
@@ -304,22 +309,22 @@ export default function Catalogue() {
               <div className="mt-3"><ErrorNotice message={errorMessage(visibilityQuery.error, 'Unable to load storefront settings.')} onRetry={() => visibilityQuery.refetch()} /></div>
             ) : visibilityQuery.data ? (
               <div className="mt-3 divide-y divide-[#edf0e9]">
-                <SettingToggle
+                {canEdit && <SettingToggle
                   icon={<ShoppingBag className="h-4 w-4" />}
                   label="Catalog visible"
                   description="Customers can browse your products"
                   checked={visibilityQuery.data.isCatalogVisible}
                   disabled={visibilityBusy}
                   onChange={(checked) => changeVisibility('isCatalogVisible', checked)}
-                />
-                <SettingToggle
+                />}
+                {canEdit && <SettingToggle
                   icon={<ShoppingCart className="h-4 w-4" />}
                   label="Cart enabled"
                   description="Customers can add items to a cart"
                   checked={visibilityQuery.data.isCartEnabled}
                   disabled={visibilityBusy}
                   onChange={(checked) => changeVisibility('isCartEnabled', checked)}
-                />
+                />}
               </div>
             ) : <p className="mt-3 text-xs text-[#818b81]">Storefront settings are not available.</p> : (
               <p className="mt-3 text-xs leading-relaxed text-[#818b81]">Connect a catalog to manage what customers can browse and purchase.</p>
@@ -357,7 +362,7 @@ export default function Catalogue() {
               <div className="wa-empty-mark"><Package className="h-5 w-5" /></div>
               <h3>Connect your catalog to get started</h3>
               <p>Attach a catalog already available to your Meta business, or create one from an eligible business page.</p>
-              <button onClick={openConnect} className="wa-button wa-button-dark mt-4">Connect catalog</button>
+              {canCreate && <button onClick={openConnect} className="wa-button wa-button-dark mt-4">Connect catalog</button>}
             </div>
           ) : productQuery.isLoading && loadedProducts.length === 0 ? (
             <div className="grid gap-px bg-[#edf0e9] sm:grid-cols-2 lg:grid-cols-3">
@@ -375,8 +380,8 @@ export default function Catalogue() {
                         <div className="flex h-full items-center justify-center text-[#8b998c]"><ImageIcon className="h-8 w-8 stroke-[1.3]" /></div>}
                       <span className={`absolute left-2.5 top-2.5 wa-small-tag ${product.availability === 'out of stock' ? 'wa-tag-bad' : 'wa-tag-good'}`}>{product.availability}</span>
                       <div className="absolute right-2 top-2 flex gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
-                        <button onClick={() => openProduct(product)} aria-label={`Edit ${product.name}`} className="flex h-8 w-8 items-center justify-center border border-[#dfe5db] bg-white/95 text-[#5a6b5d] hover:bg-white"><Pencil className="h-3.5 w-3.5" /></button>
-                        <button onClick={() => removeProduct(product)} aria-label={`Delete ${product.name}`} className="flex h-8 w-8 items-center justify-center border border-[#ead6d1] bg-white/95 text-[#a05445] hover:bg-[#fff8f5]"><Trash2 className="h-3.5 w-3.5" /></button>
+                        {canEdit && <button onClick={() => openProduct(product)} aria-label={`Edit ${product.name}`} className="flex h-8 w-8 items-center justify-center border border-[#dfe5db] bg-white/95 text-[#5a6b5d] hover:bg-white"><Pencil className="h-3.5 w-3.5" /></button>}
+                        {canDelete && <button onClick={() => removeProduct(product)} aria-label={`Delete ${product.name}`} className="flex h-8 w-8 items-center justify-center border border-[#ead6d1] bg-white/95 text-[#a05445] hover:bg-[#fff8f5]"><Trash2 className="h-3.5 w-3.5" /></button>}
                       </div>
                     </div>
                     <div className="flex min-w-0 items-start justify-between gap-3 pt-3">
@@ -407,7 +412,7 @@ export default function Catalogue() {
           )}
         </section>
 
-        {catalogDialog === 'connect' && (
+        {canCreate && catalogDialog === 'connect' && (
           <div className="wa-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setCatalogDialog(null)}>
             <section role="dialog" aria-modal="true" aria-labelledby="connect-title" className="wa-modal max-w-[520px]">
               <div className="flex items-start justify-between gap-4">
@@ -433,7 +438,7 @@ export default function Catalogue() {
           </div>
         )}
 
-        {catalogDialog === 'create' && (
+        {canCreate && catalogDialog === 'create' && (
           <div className="wa-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setCatalogDialog(null)}>
             <form onSubmit={submitCreateCatalog} role="dialog" aria-modal="true" aria-labelledby="create-catalog-title" className="wa-modal max-w-[520px]">
               <div className="flex items-start justify-between gap-4"><div><p className="wa-eyebrow">Meta business setup</p><h2 id="create-catalog-title" className="wa-title mt-1 text-xl font-semibold text-[#344238]">Create a catalog</h2><p className="mt-1.5 text-xs leading-relaxed text-[#7b867c]">Airavata creates the catalog in your Meta business and attaches it to WhatsApp.</p></div><button type="button" onClick={() => setCatalogDialog(null)} aria-label="Close" className="wa-icon-button"><X className="h-4 w-4" /></button></div>
@@ -451,7 +456,7 @@ export default function Catalogue() {
           </div>
         )}
 
-        {productDialog && (
+        {productDialog && (editingProduct ? canEdit : canCreate) && (
           <div className="wa-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setProductDialog(false)}>
             <form onSubmit={submitProduct} role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" className="wa-modal max-h-[92dvh] max-w-[620px] overflow-y-auto">
               <div className="flex items-start justify-between gap-4"><div><p className="wa-eyebrow">{editingProduct ? 'Update catalog item' : 'Catalog item'}</p><h2 id="product-dialog-title" className="wa-title mt-1 text-xl font-semibold text-[#344238]">{editingProduct ? 'Edit product' : 'Add product'}</h2><p className="mt-1.5 text-xs leading-relaxed text-[#7b867c]">Product changes are sent to your connected Meta Commerce catalog.</p></div><button type="button" onClick={() => setProductDialog(false)} aria-label="Close" className="wa-icon-button"><X className="h-4 w-4" /></button></div>

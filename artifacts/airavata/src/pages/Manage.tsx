@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { canAccessSection, canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { useLocation } from 'wouter';
 import UserProfilesTab from '../components/manage/UserProfilesTab';
@@ -294,6 +294,10 @@ function PhoneNumbersTab() {
 const ROLE_LABELS: Record<string, string> = { agent: 'Agent', supervisor: 'Supervisor', admin: 'Admin' };
 
 function AgentsTab() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'manage', 'create');
+  const canEdit = canPerformAction(user, 'manage', 'edit');
+  const canDelete = canPerformAction(user, 'manage', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [search, setSearch] = useState('');
@@ -354,10 +358,10 @@ function AgentsTab() {
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search agents by account username..."
             className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
         </div>
-        <button onClick={() => { setShowForm(true); setEditAgent(null); resetForm(); }}
+        {canCreate && <button onClick={() => { setShowForm(true); setEditAgent(null); resetForm(); }}
           className="flex items-center gap-2 px-4 py-2 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90">
           <Plus className="w-4 h-4" /> Add Agent
-        </button>
+        </button>}
       </div>
 
       {/* Add/Edit form */}
@@ -428,11 +432,13 @@ function AgentsTab() {
                 <div className="flex items-center gap-3">
                   <span className="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600 font-medium">{ROLE_LABELS[a.role] ?? a.role}</span>
                   <span className={`text-xs px-2 py-1 rounded-full font-medium ${a.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{a.status}</span>
-                  <button onClick={() => { setEditAgent(a); setShowForm(false); setForm({ name: a.name, email: a.email, role: a.role, permissions: { liveChat: true, campaigns: false, contacts: true, templates: false, ...a.permissions } }); }}
+                  {canEdit && <button onClick={() => { setEditAgent(a); setShowForm(false); setForm({ name: a.name, email: a.email, role: a.role, permissions: { liveChat: true, campaigns: false, contacts: true, templates: false, ...a.permissions } }); }}
                     className="p-1.5 text-gray-400 hover:text-gray-700"><Pencil className="w-4 h-4" /></button>
-                  <button onClick={async () => { if (await confirm({ title: 'Remove this agent?', description: `Agent "${a.name}" will no longer have access to this workspace.`, confirmLabel: 'Remove agent' })) deleteMutation.mutate(a.id); }}
+                  }
+                  {canDelete && <button onClick={async () => { if (await confirm({ title: 'Remove this agent?', description: `Agent "${a.name}" will no longer have access to this workspace.`, confirmLabel: 'Remove agent' })) deleteMutation.mutate(a.id); }}
                     disabled={deleteMutation.isPending}
                     className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                  }
                 </div>
               </div>
             ))}
@@ -445,6 +451,10 @@ function AgentsTab() {
 
 // ── Canned Messages Tab ───────────────────────────────────────────────────────
 function CannedMessagesTab() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'manage', 'create');
+  const canEdit = canPerformAction(user, 'manage', 'edit');
+  const canDelete = canPerformAction(user, 'manage', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [search, setSearch] = useState('');
@@ -490,10 +500,10 @@ function CannedMessagesTab() {
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search canned message by name"
             className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
         </div>
-        <button onClick={() => { setShowForm(true); setEditItem(null); setForm({ name: '', message: '', type: 'text' }); }}
+        {canCreate && <button onClick={() => { setShowForm(true); setEditItem(null); setForm({ name: '', message: '', type: 'text' }); }}
           className="flex items-center gap-2 px-4 py-2 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90">
           <Plus className="w-4 h-4" /> Create
-        </button>
+        </button>}
       </div>
 
       {(showForm || editItem) && (
@@ -540,10 +550,12 @@ function CannedMessagesTab() {
                   <p className="text-sm text-gray-500 mt-0.5 truncate">{m.message}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button onClick={() => { setEditItem(m); setShowForm(false); setForm({ name: m.name, message: m.message, type: m.type }); }}
+                  {canEdit && <button onClick={() => { setEditItem(m); setShowForm(false); setForm({ name: m.name, message: m.message, type: m.type }); }}
                     className="p-1.5 text-gray-400 hover:text-gray-700"><Pencil className="w-4 h-4" /></button>
-                   <button onClick={async () => { if (await confirm({ title: 'Delete canned message?', description: `The canned message "${m.name}" will be permanently removed.`, confirmLabel: 'Delete message' })) deleteMutation.mutate(m.id); }}
+                  }
+                  {canDelete && <button onClick={async () => { if (await confirm({ title: 'Delete canned message?', description: `The canned message "${m.name}" will be permanently removed.`, confirmLabel: 'Delete message' })) deleteMutation.mutate(m.id); }}
                     className="p-1.5 text-gray-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                  }
                 </div>
               </div>
             ))}
@@ -567,6 +579,8 @@ const DAYS = [
 ];
 
 function LiveChatSettingsTab() {
+  const { user } = useAuth();
+  const canEdit = canPerformAction(user, 'manage', 'edit');
   const qc = useQueryClient();
   const { data, isLoading } = useQuery<{ settings: LiveChatSettings }>({ queryKey: ['livechat-settings'], queryFn: () => api.get('/livechat-settings') });
 
@@ -595,7 +609,8 @@ function LiveChatSettingsTab() {
   if (isLoading) return <div className="flex items-center justify-center py-20 text-gray-400"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…</div>;
 
   return (
-    <div className="p-6 space-y-6">
+    <fieldset disabled={!canEdit} className="m-0 min-w-0 border-0 p-0">
+    <div className={`p-6 space-y-6 ${canEdit ? '' : 'opacity-70'}`}>
       <div className="bg-primary text-white px-5 py-3 rounded-lg -mx-0">
         <h2 className="font-semibold text-base">Live Chat Settings</h2>
       </div>
@@ -665,11 +680,14 @@ function LiveChatSettingsTab() {
         </div>
       </div>
     </div>
+    </fieldset>
   );
 }
 
 // ── Attributes Tab ────────────────────────────────────────────────────────────
 function AttributesTab() {
+  const { user } = useAuth();
+  const canEdit = canPerformAction(user, 'manage', 'edit');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [search, setSearch] = useState('');
@@ -706,14 +724,14 @@ function AttributesTab() {
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by attribute name"
             className="w-full pl-9 pr-3 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
         </div>
-        <button onClick={add} className="flex items-center gap-1.5 px-4 py-2 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 hover:bg-gray-50">
+        {canEdit && <button onClick={add} className="flex items-center gap-1.5 px-4 py-2 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 hover:bg-gray-50">
           <Plus className="w-4 h-4" /> Add attribute
-        </button>
-        <button onClick={() => saveMutation.mutate({ attributes: current.filter(a => a.name.trim()).map(a => ({ name: a.name })) })}
+        </button>}
+        {canEdit && <button onClick={() => saveMutation.mutate({ attributes: current.filter(a => a.name.trim()).map(a => ({ name: a.name })) })}
           disabled={saveMutation.isPending}
           className="px-4 py-2 bg-gray-800 text-white text-sm font-semibold rounded-lg hover:bg-gray-700 disabled:opacity-60 flex items-center gap-2">
           {saveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save Attributes
-        </button>
+        </button>}
       </div>
 
       {isLoading ? <div className="flex items-center justify-center py-16 text-gray-400"><Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading…</div>
@@ -732,14 +750,14 @@ function AttributesTab() {
                 ) : filtered.map(a => (
                   <tr key={a.id} className="hover:bg-gray-50">
                     <td className="px-4 py-2">
-                      <input value={a.name} onChange={e => rename(a.id, e.target.value)}
+                      <input value={a.name} onChange={e => rename(a.id, e.target.value)} disabled={!canEdit}
                         className="w-full px-2 py-1 border rounded focus:outline-none focus:ring-2 focus:ring-primary/20 text-sm bg-transparent hover:bg-white"
                         placeholder="Attribute name" />
                     </td>
                     <td className="px-4 py-2">
-                       <button onClick={async () => { if (await confirm({ title: 'Remove attribute?', description: `Remove "${a.name || 'this attribute'}" from the list?`, confirmLabel: 'Remove attribute' })) remove(a.id); }} className="p-1.5 text-gray-400 hover:text-red-500">
+                      {canEdit && <button onClick={async () => { if (await confirm({ title: 'Remove attribute?', description: `Remove "${a.name || 'this attribute'}" from the list?`, confirmLabel: 'Remove attribute' })) remove(a.id); }} className="p-1.5 text-gray-400 hover:text-red-500">
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}
@@ -759,6 +777,9 @@ const TAG_COLORS = [
 ];
 
 function TagsTab() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'group', 'create');
+  const canDelete = canPerformAction(user, 'group', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [newName, setNewName] = useState('');
@@ -794,13 +815,13 @@ function TagsTab() {
     <div className="p-6 space-y-6">
       <div className="flex justify-between items-center border-b pb-4">
         <h2 className="text-lg font-semibold text-gray-900">Custom Tags</h2>
-        <button onClick={() => setShowForm(v => !v)}
+        {canCreate && <button onClick={() => setShowForm(v => !v)}
           className="text-sm font-medium text-primary hover:underline flex items-center gap-1">
           <Plus className="w-4 h-4" /> Create Tag
-        </button>
+        </button>}
       </div>
 
-      {showForm && (
+      {canCreate && showForm && (
         <form onSubmit={handleAdd} className="bg-gray-50 rounded-lg p-4 space-y-3 border">
           <div className="flex gap-3">
             <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Tag name, e.g. VIP" autoFocus
@@ -835,10 +856,10 @@ function TagsTab() {
               style={{ backgroundColor: tag.color + '18', borderColor: tag.color + '50' }}>
               <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tag.color }} />
               <span className="font-medium" style={{ color: tag.color }}>{tag.name}</span>
-               <button onClick={async () => { if (await confirm({ title: 'Delete tag?', description: `The tag "${tag.name}" will be permanently removed.`, confirmLabel: 'Delete tag' })) deleteMutation.mutate(tag.id); }}
+               {canDelete && <button onClick={async () => { if (await confirm({ title: 'Delete tag?', description: `The tag "${tag.name}" will be permanently removed.`, confirmLabel: 'Delete tag' })) deleteMutation.mutate(tag.id); }}
                 className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-opacity ml-0.5">
                 <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              </button>}
             </div>
           ))}
         </div>
@@ -1025,9 +1046,12 @@ export default function Manage() {
   const { user, logout } = useAuth();
   const canManageServicePricing =
     user?.email.trim().toLowerCase() === SERVICE_PRICING_ACCOUNT_EMAIL;
+  const isRestrictedUser = Boolean(user?.isSubUser || user?.actionPermissions);
   const visibleTabs = TABS.filter(tab =>
     (canManageServicePricing || tab.id !== 'pricing') &&
-    (!user?.isSubUser || (tab.id !== 'api' && tab.id !== 'profiles')),
+    (!isRestrictedUser || (tab.id !== 'api' && tab.id !== 'profiles')) &&
+    (tab.id !== 'tags' || canAccessSection(user, 'group')) &&
+    (tab.id !== 'canned' || canAccessSection(user, 'live-chat')),
   );
   const initialTab: TabId = visibleTabs.some(tab => tab.id === requestedTab)
     ? requestedTab as TabId
@@ -1089,7 +1113,7 @@ export default function Manage() {
         {/* Content */}
         <div className="min-w-0 flex-1 min-h-[400px] overflow-hidden rounded-xl border bg-white shadow-sm">
           {activeTab === 'api'        && <ApiKeysTab />}
-          {activeTab === 'profiles' && !user?.isSubUser && <UserProfilesTab />}
+          {activeTab === 'profiles' && !isRestrictedUser && <UserProfilesTab />}
           {activeTab === 'agents'     && <AgentsTab />}
           {activeTab === 'phone'      && <PhoneNumbersTab />}
           {activeTab === 'canned'     && <CannedMessagesTab />}

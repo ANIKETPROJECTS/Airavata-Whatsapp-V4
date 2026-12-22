@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   normalizeWorkspaceAccess,
   requiredWorkspaceAccess,
+  workspaceAccessAllows,
 } from "./workspacePermissions";
 
 test("normalizes supported actions and includes read access for usable sections", () => {
@@ -20,6 +21,64 @@ test("normalizes supported actions and includes read access for usable sections"
   );
 });
 
+test("section grants always allow reading but never imply an unselected edit", () => {
+  const access = normalizeWorkspaceAccess({ contacts: ["create", "delete", "upload", "export"] });
+  assert.equal(workspaceAccessAllows(access, ["contacts"], [
+    { section: "contacts", action: "read" },
+  ]), true);
+  assert.equal(workspaceAccessAllows(access, ["contacts"], [
+    { section: "contacts", action: "edit" },
+  ]), false);
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts/contact-id", "PUT"), [
+    { section: "contacts", action: "edit" },
+  ]);
+});
+
+test("permission options match real flow, chatbot, integration, and workspace actions", () => {
+  assert.deepEqual(
+    normalizeWorkspaceAccess({
+      "flow-builder": ["export"],
+      chatbot: ["upload", "export"],
+      integration: ["create", "delete"],
+      manage: ["create", "delete"],
+    }),
+    {
+      dashboard: ["read"],
+      "flow-builder": ["read", "export"],
+      chatbot: ["read", "upload", "export"],
+      integration: ["read", "create", "delete"],
+      manage: ["read", "create", "delete"],
+    },
+  );
+});
+
+test("staff permissions are restricted to sections granted by the account owner", () => {
+  const access = normalizeWorkspaceAccess({ contacts: ["edit"] });
+  assert.equal(workspaceAccessAllows(access, ["dashboard"], [
+    { section: "contacts", action: "edit" },
+  ]), false);
+});
+
+test("filtered group contacts can be read by Contacts or Groups readers", () => {
+  const requirement = requiredWorkspaceAccess("/api/contacts?groupId=group-id", "GET");
+  assert.ok(requirement && typeof requirement === "object" && !Array.isArray(requirement));
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ group: ["read"] }),
+    ["group"],
+    requirement,
+  ), true);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ contacts: ["read"] }),
+    ["contacts"],
+    requirement,
+  ), true);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({}),
+    [],
+    requirement,
+  ), false);
+});
+
 test("drops unsupported actions while retaining newly supported live chat deletion", () => {
   assert.deepEqual(
     normalizeWorkspaceAccess({
@@ -32,6 +91,7 @@ test("drops unsupported actions while retaining newly supported live chat deleti
     {
       dashboard: ["read"],
       "live-chat": ["read", "delete"],
+      integration: ["read", "create", "delete"],
     },
   );
 });
@@ -76,6 +136,67 @@ test("maps only implemented module actions to staff permissions", () => {
   assert.equal(requiredWorkspaceAccess("/api/integration/facebook/connect", "POST"), "owner-only");
   assert.deepEqual(requiredWorkspaceAccess("/api/integration/facebook/status", "GET"), [
     { section: "integration", action: "read" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/webhooks", "POST"), [
+    { section: "integration", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/webhooks/hook-id", "DELETE"), [
+    { section: "integration", action: "delete" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/attributes", "PUT"), [
+    { section: "manage", action: "edit" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/agents", "POST"), [
+    { section: "manage", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/agents/agent-id", "DELETE"), [
+    { section: "manage", action: "delete" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/conversations/contact-id/status", "PUT"), [
+    { section: "live-chat", action: "edit" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/groups", "POST", { name: "VIP" }), [
+    { section: "group", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/groups", "POST", {
+    name: "VIP",
+    contactIds: ["contact-id"],
+  }), [
+    { section: "group", action: "create" },
+    { section: "contacts", action: "edit" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts?groupId=group-id", "GET"), {
+    anyOf: [
+      { section: "contacts", action: "read" },
+      { section: "group", action: "read" },
+    ],
+  });
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts?search=919999999999", "GET"), {
+    anyOf: [
+      { section: "contacts", action: "read" },
+      { section: "live-chat", action: "read" },
+    ],
+  });
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts/contact-id/campaigns", "GET"), {
+    anyOf: [
+      { section: "contacts", action: "read" },
+      { section: "campaigns-report", action: "read" },
+      { section: "live-chat", action: "read" },
+    ],
+  });
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts/contact-id", "PUT", { name: "Updated" }), [
+    { section: "contacts", action: "edit" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts/contact-id", "PUT", { tags: [] }), [
+    { section: "contacts", action: "edit" },
+    { section: "group", action: "edit" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts", "POST", { phone: "+919999999999" }), [
+    { section: "contacts", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/contacts", "POST", { phone: "+919999999999", tags: ["tag-id"] }), [
+    { section: "contacts", action: "create" },
+    { section: "group", action: "create" },
   ]);
   assert.deepEqual(requiredWorkspaceAccess(
     "/api/chatbot/flows/flow-id",

@@ -6,6 +6,7 @@ import { cachedValue } from "../lib/performanceCache";
 import {
   normalizeWorkspaceAccess,
   requiredWorkspaceAccess,
+  workspaceAccessAllows,
   type WorkspaceAccess,
 } from "../lib/workspacePermissions";
 
@@ -51,14 +52,17 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
     const tenantUserId = req.user.userId;
     const subUserId = req.user.subUserId;
     Promise.all([
-      cachedValue(`auth:${tenantUserId}`, 60_000, () =>
-        UserModel.findById(tenantUserId).select("active permissions accountType businessName").lean().exec()),
       subUserId
-        ? cachedValue(`sub-user:${tenantUserId}:${subUserId}`, 15_000, () =>
-            UserModel.findOne({ _id: subUserId, parentUserId: tenantUserId, accountType: "sub_user" })
-              .select("active displayName email accessPermissions")
-              .lean()
-              .exec())
+        ? UserModel.findById(tenantUserId).select("active permissions accountType businessName").lean().exec()
+        : cachedValue(`auth:${tenantUserId}`, 60_000, () =>
+            UserModel.findById(tenantUserId).select("active permissions accountType businessName").lean().exec()),
+      // Read staff status and permissions from MongoDB on every request.
+      // Process-local caches cannot propagate revocations across PM2 workers.
+      subUserId
+        ? UserModel.findOne({ _id: subUserId, parentUserId: tenantUserId, accountType: "sub_user" })
+            .select("active displayName email accessPermissions")
+            .lean()
+            .exec()
         : Promise.resolve(null),
     ])
       .then(([user, subUser]) => {
@@ -86,13 +90,7 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
             return;
           }
           if (required) {
-            const ownerSections = user.permissions ?? [];
-            const ownerHasSection = (section: string) =>
-              section === "dashboard" || section === "notifications" ||
-              ownerSections.length === 0 || ownerSections.includes(section);
-            const allowed = required.every(({ section, action }) =>
-              ownerHasSection(section) && access[section]?.includes(action),
-            );
+            const allowed = workspaceAccessAllows(access, user.permissions ?? [], required);
             if (!allowed) {
               res.status(403).json({ error: "Your profile does not have permission to perform this action" });
               return;

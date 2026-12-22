@@ -1,18 +1,18 @@
 export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
-  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload", "delete"] },
+  { id: "live-chat", label: "Live Chat", actions: ["read", "edit", "send", "upload", "delete"] },
   { id: "contacts", label: "Contacts", actions: ["read", "create", "edit", "delete", "upload", "export"] },
   { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
   { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
   { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
   { id: "manage-templates", label: "Manage Templates", actions: ["read", "delete"] },
-  { id: "flow-builder", label: "Flow Builder", actions: ["read", "create", "edit", "delete", "publish", "send"] },
-  { id: "chatbot", label: "Chatbot", actions: ["read", "create", "edit", "delete", "publish"] },
-  { id: "integration", label: "Integration", actions: ["read"] },
+  { id: "flow-builder", label: "Flow Builder", actions: ["read", "create", "edit", "delete", "publish", "send", "export"] },
+  { id: "chatbot", label: "Chatbot", actions: ["read", "create", "edit", "delete", "publish", "upload", "export"] },
+  { id: "integration", label: "Integration", actions: ["read", "create", "delete"] },
   { id: "group", label: "Groups & Tags", actions: ["read", "create", "edit", "delete"] },
   { id: "catalogue", label: "Catalogue", actions: ["read", "create", "edit", "delete"] },
   { id: "wa-pay", label: "WhatsApp Pay", actions: ["read", "create", "edit"] },
-  { id: "manage", label: "Manage Workspace", actions: ["read", "edit"] },
+  { id: "manage", label: "Manage Workspace", actions: ["read", "create", "edit", "delete"] },
   { id: "profile", label: "Profile", actions: ["read", "edit"] },
   { id: "credits", label: "Credits", actions: ["read"] },
   { id: "notifications", label: "Notifications", actions: ["read", "edit"] },
@@ -54,7 +54,24 @@ export function workspaceSectionsForAccess(access: WorkspaceAccess): string[] {
     .map(([section]) => section);
 }
 
-type RequiredAccess = { section: WorkspaceSection; action: WorkspaceAction };
+export type RequiredAccess = { section: WorkspaceSection; action: WorkspaceAction };
+export type RequiredWorkspaceAccess = RequiredAccess[] | { anyOf: RequiredAccess[] } | "owner-only" | null;
+
+export function workspaceAccessAllows(
+  access: WorkspaceAccess,
+  ownerPermissions: string[],
+  required: RequiredAccess[] | { anyOf: RequiredAccess[] },
+): boolean {
+  const ownerHasSection = (section: string) =>
+    section === "dashboard" || section === "notifications" ||
+    ownerPermissions.length === 0 || ownerPermissions.includes(section);
+  const allowsAll = (requirements: RequiredAccess[]) => requirements.every(({ section, action }) =>
+    ownerHasSection(section) && access[section]?.includes(action),
+  );
+  return Array.isArray(required)
+    ? allowsAll(required)
+    : required.anyOf.some((alternative) => allowsAll([alternative]));
+}
 
 function genericAction(method: string): WorkspaceAction {
   switch (method.toUpperCase()) {
@@ -77,14 +94,21 @@ export function requiredWorkspaceAccess(
   pathname: string,
   method: string,
   body?: unknown,
-): RequiredAccess[] | "owner-only" | null {
+): RequiredWorkspaceAccess {
   const path = pathname.split("?")[0]!.replace(/^\/api(?=\/|$)/, "") || "/";
+  const query = pathname.includes("?") ? new URLSearchParams(pathname.slice(pathname.indexOf("?") + 1)) : null;
   const verb = method.toUpperCase();
 
   if (path === "/auth/me" || path === "/auth/logout" || path === "/user-profiles") {
     return path === "/user-profiles" ? "owner-only" : null;
   }
   if (path.startsWith("/user-profiles/")) return "owner-only";
+
+  // Tenant webhooks are an Integration-section feature. Account connections
+  // and credential operations remain owner-only below.
+  if (path.startsWith("/webhooks")) {
+    return [{ section: "integration", action: genericAction(verb) }];
+  }
 
   // Staff must never be able to manage credentials that grant access outside
   // their permission tree, or perform account-level administration.
@@ -94,7 +118,6 @@ export function requiredWorkspaceAccess(
     path.startsWith("/admin") ||
     path.startsWith("/billing/add-credits") ||
     path.startsWith("/client-webhooks") ||
-    path.startsWith("/webhooks") ||
     path === "/whatsapp/onboard" ||
     path.startsWith("/integration/facebook/connect") ||
     path.startsWith("/integration/facebook/recovery") ||
@@ -117,17 +140,77 @@ export function requiredWorkspaceAccess(
   }
   if (path.startsWith("/media/")) return [{ section: "live-chat", action: "read" }];
 
-  if (/^\/contacts\/[^/]+\/campaigns(?:\/|$)/.test(path)) {
-    return [{ section: "campaigns-report", action: "read" }];
+  if (verb === "GET" && /^\/contacts\/[^/]+\/campaigns(?:\/|$)/.test(path)) {
+    return {
+      anyOf: [
+        { section: "contacts", action: "read" },
+        { section: "campaigns-report", action: "read" },
+        { section: "live-chat", action: "read" },
+      ],
+    };
   }
   if (path.startsWith("/contacts")) {
+    if (
+      verb === "GET" &&
+      ((query?.has("groupId") ?? false) || (query?.has("tagId") ?? false))
+    ) {
+      return {
+        anyOf: [
+          { section: "contacts", action: "read" },
+          { section: "group", action: "read" },
+        ],
+      };
+    }
+    if (verb === "GET" && query?.has("search")) {
+      return {
+        anyOf: [
+          { section: "contacts", action: "read" },
+          { section: "live-chat", action: "read" },
+        ],
+      };
+    }
     if (path.endsWith("/import")) return [{ section: "contacts", action: "upload" }];
     if (path.endsWith("/export")) return [{ section: "contacts", action: "export" }];
     if (path.includes("/bulk-delete")) return [{ section: "contacts", action: "delete" }];
-    if (path.includes("/bulk-group") || path.includes("/bulk-tag")) return [{ section: "contacts", action: "edit" }];
+    if (path.includes("/bulk-group") || path.includes("/bulk-tag")) {
+      return [
+        { section: "contacts", action: "edit" },
+        { section: "group", action: "edit" },
+      ];
+    }
+    if (verb === "POST" && path === "/contacts") {
+      const payload = body && typeof body === "object" && !Array.isArray(body)
+        ? body as { groupId?: unknown; tags?: unknown }
+        : {};
+      const required: RequiredAccess[] = [{ section: "contacts", action: "create" }];
+      const hasGroup = typeof payload.groupId === "string" && payload.groupId.length > 0;
+      const hasTags = Array.isArray(payload.tags) && payload.tags.length > 0;
+      if (hasGroup || hasTags) required.push({ section: "group", action: "create" });
+      return required;
+    }
+    if (verb === "PUT" || verb === "PATCH") {
+      const payload = body && typeof body === "object" && !Array.isArray(body)
+        ? body as Record<string, unknown>
+        : {};
+      const required: RequiredAccess[] = [{ section: "contacts", action: "edit" }];
+      if (["tags", "groupId", "groupIds"].some((field) => field in payload)) {
+        required.push({ section: "group", action: "edit" });
+      }
+      return required;
+    }
     return [{ section: "contacts", action: genericAction(verb) }];
   }
-  if (path.startsWith("/groups") || path.startsWith("/tags")) {
+  if (path.startsWith("/groups")) {
+    const required: RequiredAccess[] = [{ section: "group", action: genericAction(verb) }];
+    const contactIds = body && typeof body === "object" && !Array.isArray(body)
+      ? (body as { contactIds?: unknown }).contactIds
+      : undefined;
+    if (verb === "POST" && Array.isArray(contactIds) && contactIds.length > 0) {
+      required.push({ section: "contacts", action: "edit" });
+    }
+    return required;
+  }
+  if (path.startsWith("/tags")) {
     return [{ section: "group", action: genericAction(verb) }];
   }
   if (path.startsWith("/audience-segments")) {
@@ -211,7 +294,7 @@ export function requiredWorkspaceAccess(
     path.startsWith("/attributes") ||
     path.startsWith("/service-pricing")
   ) {
-    if (path.startsWith("/attributes")) return [{ section: "contacts", action: genericAction(verb) }];
+    if (path.startsWith("/attributes")) return [{ section: "manage", action: genericAction(verb) }];
     if (path.startsWith("/canned-messages") && verb === "GET") return [{ section: "live-chat", action: "read" }];
     return [{ section: "manage", action: genericAction(verb) }];
   }

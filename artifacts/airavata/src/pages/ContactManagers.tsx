@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Eye, Loader2, Pencil, Plus, Search, Tag as TagIcon, Trash2, UsersRound, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
+import { canAccessSection, canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 
 export interface ContactManagerGroup {
@@ -195,7 +196,7 @@ function ManagerTabsHeader({
 }: {
   title: string;
   description: string;
-  onCreate: () => void;
+  onCreate?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
@@ -203,17 +204,22 @@ function ManagerTabsHeader({
         <h2 className="text-xl font-bold text-gray-900">{title}</h2>
         <p className="mt-1 text-sm text-gray-500">{description}</p>
       </div>
-      <button
+      {onCreate && <button
         onClick={onCreate}
         className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-primary/90"
       >
         <Plus className="h-4 w-4" /> Create
-      </button>
+      </button>}
     </div>
   );
 }
 
 export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
+  const { user } = useAuth();
+  const canReadContacts = canAccessSection(user, 'contacts');
+  const canCreate = canPerformAction(user, 'group', 'create');
+  const canEdit = canPerformAction(user, 'group', 'edit');
+  const canDelete = canPerformAction(user, 'group', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [showForm, setShowForm] = useState(false);
@@ -231,7 +237,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
   const { data: contactsData, isLoading: contactsLoading } = useQuery<{ contacts: ManagerContact[] }>({
     queryKey: ['contacts', 'group-manager-picker'],
     queryFn: () => api.get('/contacts?limit=100'),
-    enabled: showForm && !editing,
+    enabled: showForm && !editing && canReadContacts,
   });
 
   const groups = data?.groups ?? [];
@@ -325,7 +331,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
       <ManagerTabsHeader
         title="Manage Groups"
         description="Create and manage contact groups from the Contacts section."
-        onCreate={openCreate}
+        onCreate={canCreate ? openCreate : undefined}
       />
 
       {showForm && (
@@ -345,7 +351,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
               <span className="text-xs font-semibold text-gray-600">Description</span>
               <input value={description} onChange={event => setDescription(event.target.value)} className="w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-primary" placeholder="Optional description" />
             </label>
-            {!editing && (
+            {!editing && canReadContacts && (
               <div className="space-y-1">
                 <span className="text-xs font-semibold text-gray-600">Add contacts</span>
                 {contactsLoading ? (
@@ -360,6 +366,9 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
                   })}
                 />}
               </div>
+            )}
+            {!editing && !canReadContacts && (
+              <p className="self-center text-xs text-gray-500">You can create an empty group. Contact assignment requires Contacts access.</p>
             )}
             <div className="flex gap-2 lg:justify-end">
               <button type="button" onClick={resetForm} className="rounded-lg border bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Cancel</button>
@@ -414,15 +423,15 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <button
+                        {canEdit && <button
                           onClick={event => { event.stopPropagation(); openEdit(group); }}
                           className="rounded-lg border border-primary/30 p-2 text-primary hover:bg-primary/5"
                           title="Edit group"
                           aria-label={`Edit ${group.name}`}
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
+                        </button>}
+                        {canDelete && <button
                           onClick={async event => {
                             event.stopPropagation();
                             if (await confirm({ title: 'Delete group?', description: `Contacts will be unassigned from "${group.name}".`, confirmLabel: 'Delete group' })) deleteMutation.mutate(group.id);
@@ -432,7 +441,7 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
                           aria-label={`Delete ${group.name}`}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -447,6 +456,10 @@ export function ContactGroupsManager({ onChanged }: { onChanged: () => void }) {
 }
 
 export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'group', 'create');
+  const canEdit = canPerformAction(user, 'group', 'edit');
+  const canDelete = canPerformAction(user, 'group', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [showForm, setShowForm] = useState(false);
@@ -549,7 +562,7 @@ export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
       <ManagerTabsHeader
         title="Manage Tags"
         description="Create and manage contact tags from the Contacts section."
-        onCreate={openCreate}
+        onCreate={canCreate ? openCreate : undefined}
       />
 
       {showForm && (
@@ -628,15 +641,15 @@ export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
                         >
                           <Eye className="h-4 w-4" />
                         </button>
-                        <button
+                        {canEdit && <button
                           onClick={event => { event.stopPropagation(); openEdit(tag); }}
                           className="rounded-lg border border-primary/30 p-2 text-primary hover:bg-primary/5"
                           title="Edit tag"
                           aria-label={`Edit ${tag.name}`}
                         >
                           <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
+                        </button>}
+                        {canDelete && <button
                           onClick={async event => {
                             event.stopPropagation();
                             if (await confirm({ title: 'Delete tag?', description: `The tag "${tag.name}" will be removed from contacts.`, confirmLabel: 'Delete tag' })) deleteMutation.mutate(tag.id);
@@ -646,7 +659,7 @@ export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
                           aria-label={`Delete ${tag.name}`}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>

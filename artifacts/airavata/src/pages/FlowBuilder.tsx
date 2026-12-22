@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { api } from '../lib/api';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { DevicePreviewSelector, type PreviewDevice } from '../components/DevicePreview';
 import PhonePreview from '../components/flow/PhonePreview';
@@ -448,6 +449,8 @@ interface FlowResponse {
 const SKIP_KEYS = new Set(['flow_token', 'version', 'source']);
 
 function FlowResponsesPage({ flow, onBack }: { flow: Flow; onBack: () => void }) {
+  const { user } = useAuth();
+  const canExport = canPerformAction(user, 'flow-builder', 'export');
   const [contactFilter, setContactFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -548,7 +551,7 @@ function FlowResponsesPage({ flow, onBack }: { flow: Flow; onBack: () => void })
             </p>
           </div>
         </div>
-        <button
+        {canExport && <button
           type="button"
           onClick={downloadCsv}
           disabled={isLoading || filteredResponses.length === 0}
@@ -556,7 +559,7 @@ function FlowResponsesPage({ flow, onBack }: { flow: Flow; onBack: () => void })
           className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Download className="h-4 w-4" /> Download CSV
-        </button>
+        </button>}
       </header>
 
       <section className="shrink-0 border-b bg-white px-4 py-4 sm:px-6">
@@ -703,7 +706,8 @@ function formatResponseDate(value: string, iso = false) {
 // ── Flow List ─────────────────────────────────────────────────────────────────
 
 function FlowList({
-  flows, totalFlowCount, onClearFilters, onEdit, onEditMeta, onDelete, onTogglePublish, onSend, onViewResponses, isStatusUpdating
+  flows, totalFlowCount, onClearFilters, onEdit, onEditMeta, onDelete, onTogglePublish, onSend,
+  onViewResponses, isStatusUpdating, canEdit, canDelete, canPublish, canSend,
 }: {
   flows: Flow[];
   totalFlowCount: number;
@@ -715,6 +719,10 @@ function FlowList({
   onSend: (f: Flow) => void;
   onViewResponses: (f: Flow) => void;
   isStatusUpdating: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canPublish: boolean;
+  canSend: boolean;
 }) {
   if (flows.length === 0) {
     if (totalFlowCount > 0) {
@@ -802,7 +810,7 @@ function FlowList({
                   </div>
                 </td>
                 <td className="px-2 py-4 text-center">
-                  <button
+                  {canEdit && <button
                     type="button"
                     onClick={() => onEditMeta(flow)}
                     aria-label={`Open settings for ${flow.name}`}
@@ -810,7 +818,7 @@ function FlowList({
                     className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-800 transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <img src={settingsActionIcon} alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
-                  </button>
+                  </button>}
                 </td>
                 <td className="px-2 py-4 text-center">
                   <button
@@ -825,7 +833,7 @@ function FlowList({
                   </button>
                 </td>
                 <td className="px-2 py-4 text-center">
-                  <button
+                  {canEdit && <button
                     type="button"
                     onClick={() => onEdit(flow)}
                     aria-label={`Edit screens for ${flow.name}`}
@@ -833,10 +841,10 @@ function FlowList({
                     className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-800 transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
                     <img src={editActionIcon} alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
-                  </button>
+                  </button>}
                 </td>
                 <td className="px-2 py-4 text-center">
-                  <button
+                  {canPublish && <button
                     type="button"
                     role="switch"
                     aria-checked={flow.status === 'PUBLISHED'}
@@ -858,10 +866,10 @@ function FlowList({
                         }`}
                       />
                     </span>
-                  </button>
+                  </button>}
                 </td>
                 <td className="px-2 py-4 text-center">
-                  {flow.status === 'PUBLISHED' ? (
+                  {canSend && flow.status === 'PUBLISHED' ? (
                     <button
                       type="button"
                       onClick={() => onSend(flow)}
@@ -876,7 +884,7 @@ function FlowList({
                   )}
                 </td>
                 <td className="px-2 py-4 text-center">
-                  <button
+                  {canDelete && <button
                     type="button"
                     onClick={() => onDelete(flow.id)}
                     aria-label={`Delete ${flow.name}`}
@@ -884,7 +892,7 @@ function FlowList({
                     className="inline-flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/40"
                   >
                     <img src={deleteActionIcon} alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}
@@ -1236,6 +1244,12 @@ function FlowEditorView({
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function FlowBuilder() {
+  const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'flow-builder', 'create');
+  const canEdit = canPerformAction(user, 'flow-builder', 'edit');
+  const canDelete = canPerformAction(user, 'flow-builder', 'delete');
+  const canPublish = canPerformAction(user, 'flow-builder', 'publish');
+  const canSend = canPerformAction(user, 'flow-builder', 'send');
   const { confirm, confirmDialog } = useConfirmDialog();
   const qc = useQueryClient();
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -1409,13 +1423,13 @@ export default function FlowBuilder() {
             </Select>
           </div>
 
-          <button
+          {canCreate && <button
             type="button"
             onClick={() => setShowCreateModal(true)}
             className="order-2 ml-auto inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border border-primary bg-primary px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90 lg:order-none"
           >
             <Plus className="h-4 w-4" /> Create a New Flow
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1443,6 +1457,10 @@ export default function FlowBuilder() {
             onSend={setSendingFlow}
             onViewResponses={setViewingResponses}
             isStatusUpdating={publishStatusMutation.isPending}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            canPublish={canPublish}
+            canSend={canSend}
           />
         )}
       </div>

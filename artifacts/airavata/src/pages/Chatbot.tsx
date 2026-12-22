@@ -16,7 +16,7 @@ import {
   Terminal, CopyPlus, ChevronDown, GitBranch, ArrowLeft,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import NodeSidebar from '../components/chatbot/NodeSidebar';
 import ConfigPanel from '../components/chatbot/ConfigPanel';
@@ -528,6 +528,11 @@ function TemplatesPanel({ onApply, onClose }: { onApply: (tpl: typeof TEMPLATES[
 type RightPanel = 'config' | 'history' | 'vars' | 'analytics' | 'logs' | 'templates' | null;
 
 function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React.MutableRefObject<((type: string) => void) | null> }) {
+  const { user } = useAuth();
+  const canEdit = canPerformAction(user, 'chatbot', 'edit');
+  const canPublish = canPerformAction(user, 'chatbot', 'publish');
+  const canImport = canEdit && canPerformAction(user, 'chatbot', 'upload');
+  const canExport = canPerformAction(user, 'chatbot', 'export');
   const qc = useQueryClient();
   const { screenToFlowPosition, fitView } = useReactFlow();
 
@@ -574,8 +579,12 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
   }, [flowData?.id]);
 
   const saveMutation = useMutation({
-    mutationFn: (data: { nodes: Node[]; edges: Edge[]; name?: string; status?: string }) =>
-      saveFlow(flowId, data),
+    mutationFn: (data: { nodes: Node[]; edges: Edge[]; name?: string; status?: string }) => {
+      if (data.status ? !canPublish : !canEdit) {
+        throw new Error('Your profile does not have permission to perform this action');
+      }
+      return saveFlow(flowId, data);
+    },
     onMutate: () => setSaveStatus('saving'),
     onSuccess: (flow, variables) => {
       setSaveStatus('saved');
@@ -592,6 +601,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
 
   const addCombinedFaqMutation = useMutation({
     mutationFn: () => {
+      if (!canEdit) throw new Error('Your profile does not have permission to edit this chatbot');
       const combinedBranch = addCombinedFaqBranch(nodes, edges);
       if (!combinedBranch) throw new Error('Combined location and contact questions are already enabled.');
       return saveFlow(flowId, combinedBranch);
@@ -613,10 +623,11 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
   });
 
   const scheduleAutoSave = useCallback((ns: Node[], es: Edge[]) => {
+    if (!canEdit) return;
     setSaveStatus('unsaved');
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => saveMutation.mutate({ nodes: ns, edges: es }), 2000);
-  }, [flowId]);
+  }, [canEdit, flowId]);
 
   const handleNodesChange = useCallback((changes: NodeChange[]) => {
     onNodesChange(changes);
@@ -772,21 +783,22 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
     const handler = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement).tagName)) {
-        if (mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); }
-        if (mod && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); handleRedo(); }
-        if (mod && e.key === 'c') { e.preventDefault(); copySelected(); }
-        if (mod && e.key === 'v') { e.preventDefault(); pasteNodes(); }
-        if (mod && e.key === 'd') { e.preventDefault(); duplicateNode(); }
-        if (mod && e.key === 's') { e.preventDefault(); saveMutation.mutate({ nodes, edges }); }
-        if (e.key === 'Delete' || e.key === 'Backspace') { deleteSelected(); }
+        if (canEdit && mod && e.key === 'z' && !e.shiftKey) { e.preventDefault(); handleUndo(); }
+        if (canEdit && mod && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) { e.preventDefault(); handleRedo(); }
+        if (canEdit && mod && e.key === 'c') { e.preventDefault(); copySelected(); }
+        if (canEdit && mod && e.key === 'v') { e.preventDefault(); pasteNodes(); }
+        if (canEdit && mod && e.key === 'd') { e.preventDefault(); duplicateNode(); }
+        if (canEdit && mod && e.key === 's') { e.preventDefault(); saveMutation.mutate({ nodes, edges }); }
+        if (canEdit && (e.key === 'Delete' || e.key === 'Backspace')) { deleteSelected(); }
         if (e.key === 'Escape') { setSelectedNode(null); setRightPanel(null); }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleUndo, handleRedo, copySelected, pasteNodes, duplicateNode, deleteSelected, nodes, edges]);
+  }, [canEdit, handleUndo, handleRedo, copySelected, pasteNodes, duplicateNode, deleteSelected, nodes, edges]);
 
   const exportJson = () => {
+    if (!canExport) return;
     const data = JSON.stringify({ name: flowName, nodes, edges }, null, 2);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
@@ -794,6 +806,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
   };
 
   const importJson = () => {
+    if (!canImport) return;
     const input = document.createElement('input');
     input.type = 'file'; input.accept = '.json';
     input.onchange = async (e) => {
@@ -857,10 +870,12 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
               onBlur={() => { setEditingName(false); saveMutation.mutate({ nodes, edges, name: flowName }); }}
               onKeyDown={e => { if (e.key === 'Enter') { setEditingName(false); saveMutation.mutate({ nodes, edges, name: flowName }); } }}
             />
-          ) : (
+          ) : canEdit ? (
             <button onClick={() => setEditingName(true)} className="text-sm font-bold text-gray-900 hover:bg-gray-100 px-2 py-1 rounded-lg max-w-44 truncate" title="Click to rename">
               {flowName}
             </button>
+          ) : (
+            <span className="text-sm font-bold text-gray-900 truncate">{flowName}</span>
           )}
         </div>
 
@@ -874,7 +889,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
         <div className="h-5 w-px bg-gray-200 mx-0.5" />
 
         {/* Undo/Redo */}
-        <button onClick={handleUndo} disabled={!history.canUndo} title="Undo (Ctrl+Z)" className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 text-gray-600 transition-colors"><Undo2 className="w-3.5 h-3.5" /></button>
+        {canEdit && <><button onClick={handleUndo} disabled={!history.canUndo} title="Undo (Ctrl+Z)" className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 text-gray-600 transition-colors"><Undo2 className="w-3.5 h-3.5" /></button>
         <button onClick={handleRedo} disabled={!history.canRedo} title="Redo (Ctrl+Y)" className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 text-gray-600 transition-colors"><Redo2 className="w-3.5 h-3.5" /></button>
 
         <div className="h-5 w-px bg-gray-200 mx-0.5" />
@@ -884,12 +899,13 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
         <button onClick={pasteNodes} disabled={!clipboard.length} title="Paste (Ctrl+V)" className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 text-gray-600 transition-colors"><Clipboard className="w-3.5 h-3.5" /></button>
         <button onClick={() => duplicateNode()} disabled={!selectedNode} title="Duplicate (Ctrl+D)" className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-30 text-gray-600 transition-colors"><CopyPlus className="w-3.5 h-3.5" /></button>
         <button onClick={deleteSelected} title="Delete (Del)" className="p-1.5 rounded-lg hover:bg-red-50 hover:text-red-500 text-gray-600 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+        </>}
 
         <div className="h-5 w-px bg-gray-200 mx-0.5" />
 
         {/* Import/Export */}
-        <button onClick={importJson} title="Import JSON" className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"><Upload className="w-3.5 h-3.5" /></button>
-        <button onClick={exportJson} title="Export JSON" className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"><Download className="w-3.5 h-3.5" /></button>
+        {canImport && <button onClick={importJson} title="Import JSON" className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"><Upload className="w-3.5 h-3.5" /></button>}
+        {canExport && <button onClick={exportJson} title="Export JSON" className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors"><Download className="w-3.5 h-3.5" /></button>}
 
         <div className="h-5 w-px bg-gray-200 mx-0.5" />
 
@@ -914,29 +930,29 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
         <div className="flex-1" />
 
         {/* Save + Publish */}
-        <button
+        {canEdit && <button
           onClick={() => saveMutation.mutate({ nodes, edges })}
           disabled={saveMutation.isPending}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-gray-300 rounded-xl hover:bg-gray-50 text-gray-700 disabled:opacity-50 transition-colors"
         >
           <Save className="w-3 h-3" /> Save
-        </button>
+        </button>}
 
-        {isPublished ? (
+        {canPublish && isPublished ? (
           <button
             onClick={() => saveMutation.mutate({ nodes, edges, status: 'DRAFT' })}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-yellow-100 text-yellow-800 hover:bg-yellow-200 transition-colors"
           >
             <Layers className="w-3 h-3" /> Set Draft
           </button>
-        ) : (
+        ) : canPublish ? (
           <button
             onClick={() => saveMutation.mutate({ nodes, edges, status: 'PUBLISHED' })}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-primary text-white hover:bg-primary/90 shadow-sm transition-colors"
           >
             <Play className="w-3 h-3" /> Publish
           </button>
-        )}
+        ) : null}
       </div>
 
       {/* Canvas area */}
@@ -956,6 +972,8 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
           fitView
           fitViewOptions={{ padding: 0.15 }}
           deleteKeyCode={null}
+          nodesDraggable={canEdit}
+          nodesConnectable={canEdit}
           multiSelectionKeyCode="Shift"
           className="bg-gray-50"
           defaultEdgeOptions={{
@@ -976,7 +994,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
             zoomable
           />
 
-          {isQuickFaqFlow && (
+          {canEdit && isQuickFaqFlow && (
             <Panel position="top-right">
               <div className="max-w-64 rounded-xl border border-violet-200 bg-white/95 p-3 shadow-lg backdrop-blur-sm">
                 <p className="text-xs font-bold text-gray-800">Combined questions</p>
@@ -1035,7 +1053,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
         </ReactFlow>
 
         {/* Right panels */}
-        {rightPanel === 'config' && selectedNode && (
+        {canEdit && rightPanel === 'config' && selectedNode && (
           <ConfigPanel
             node={selectedNode as { id: string; type: string; data: Record<string, unknown> }}
             onChange={onNodeDataChange}
@@ -1043,13 +1061,13 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
             onDuplicate={duplicateNode}
           />
         )}
-        {rightPanel === 'history' && (
+        {canEdit && rightPanel === 'history' && (
           <HistoryPanel flowId={flowId} onClose={() => setRightPanel(null)} onRestore={(ns, es) => { setNodes(ns); setEdges(es); setRightPanel(null); toast.success('Version restored'); }} />
         )}
-        {rightPanel === 'vars' && <VarsPanel flowId={flowId} onClose={() => setRightPanel(null)} />}
+        {canEdit && rightPanel === 'vars' && <VarsPanel flowId={flowId} onClose={() => setRightPanel(null)} />}
         {rightPanel === 'analytics' && <AnalyticsPanel flowId={flowId} onClose={() => setRightPanel(null)} />}
         {rightPanel === 'logs' && <LogsPanel flowId={flowId} onClose={() => setRightPanel(null)} />}
-        {rightPanel === 'templates' && <TemplatesPanel onApply={applyTemplate} onClose={() => setRightPanel(null)} />}
+        {canEdit && rightPanel === 'templates' && <TemplatesPanel onApply={applyTemplate} onClose={() => setRightPanel(null)} />}
       </div>
     </div>
   );
@@ -1148,6 +1166,10 @@ function QuickFAQSetupDialog({
 export default function Chatbot() {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const canCreate = canPerformAction(user, 'chatbot', 'create');
+  const canEdit = canPerformAction(user, 'chatbot', 'edit');
+  const canDelete = canPerformAction(user, 'chatbot', 'delete');
+  const canPublish = canPerformAction(user, 'chatbot', 'publish');
   const [, setLocation] = useLocation();
   const { flowId: activityFlowId } = useParams<{ flowId: string }>();
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
@@ -1280,7 +1302,7 @@ export default function Chatbot() {
 
           <div className="chatbot-editor flex min-h-0 flex-1 overflow-hidden">
             <ReactFlowProvider key={activeFlowId}>
-              <NodeSidebar onAddNode={(type) => addNodeRef.current?.(type)} />
+              {canEdit && <NodeSidebar onAddNode={(type) => addNodeRef.current?.(type)} />}
               <FlowCanvas flowId={activeFlowId} addNodeRef={addNodeRef} />
             </ReactFlowProvider>
           </div>
@@ -1290,6 +1312,10 @@ export default function Chatbot() {
           flows={flows}
           isStatusUpdating={statusMutation.isPending}
           isSaving={createMutation.isPending || detailsMutation.isPending}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canPublish={canPublish}
+          canDelete={canDelete}
           onCreate={async details => { await createMutation.mutateAsync(details); }}
           onUpdateDetails={async (id, details) => { await detailsMutation.mutateAsync({ id, details }); }}
           onOpen={setActiveFlowId}

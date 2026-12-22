@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Check, Copy, Link as LinkIcon, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import IntegrationApiKeys from './integrations/IntegrationApiKeys';
 import IntegrationApiDocs from './integrations/IntegrationApiDocs';
@@ -30,6 +31,9 @@ interface CreatedWebhook extends ClientWebhook {
 }
 
 export default function Integration() {
+  const { user } = useAuth();
+  const canCreateWebhook = canPerformAction(user, 'integration', 'create');
+  const canDeleteWebhook = canPerformAction(user, 'integration', 'delete');
   const queryClient = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [showWebhookForm, setShowWebhookForm] = useState(false);
@@ -119,7 +123,7 @@ export default function Integration() {
             Bring customer conversations into your CRM, ERP, website, or automation tool with server-side API access and signed event delivery.
           </p>
           <nav aria-label="Integration setup sections" className="mt-6 flex flex-wrap gap-2">
-            <a href="#developer-access" className="rounded-lg bg-[#3acd32] px-3.5 py-2 text-sm font-semibold text-[#102710] transition hover:bg-[#2fa728]" data-testid="link-integration-api-keys">API access</a>
+            {!user?.isSubUser && <a href="#developer-access" className="rounded-lg bg-[#3acd32] px-3.5 py-2 text-sm font-semibold text-[#102710] transition hover:bg-[#2fa728]" data-testid="link-integration-api-keys">API access</a>}
             <a href="#api-quick-start" className="rounded-lg border border-emerald-900/15 bg-white/70 px-3.5 py-2 text-sm font-medium text-[#285541] transition hover:bg-white" data-testid="link-integration-api-docs">API examples</a>
             <a href="#automation-guides" className="rounded-lg border border-emerald-900/15 bg-white/70 px-3.5 py-2 text-sm font-medium text-[#285541] transition hover:bg-white" data-testid="link-integration-guides">HTTP guides</a>
             <a href="#webhooks" className="rounded-lg border border-emerald-900/15 bg-white/70 px-3.5 py-2 text-sm font-medium text-[#285541] transition hover:bg-white" data-testid="link-integration-webhooks">Webhooks</a>
@@ -132,9 +136,9 @@ export default function Integration() {
         </div>
       </header>
 
-      <section id="developer-access" className="scroll-mt-6">
+      {!user?.isSubUser && <section id="developer-access" className="scroll-mt-6">
         <IntegrationApiKeys />
-      </section>
+      </section>}
       <IntegrationApiDocs />
       <div id="automation-guides" className="scroll-mt-6"><AutomationGuides /></div>
 
@@ -149,13 +153,13 @@ export default function Integration() {
               Receive signed HTTP requests for contact, inbound-message, and delivery-status events.
             </p>
           </div>
-          <button
+          {canCreateWebhook && <button
             onClick={() => setShowWebhookForm(true)}
             className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#3acd32] px-4 py-2.5 text-sm font-semibold text-[#102710] shadow-sm transition hover:bg-[#2fa728] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3acd32] focus-visible:ring-offset-2"
             data-testid="button-add-webhook"
           >
             <Plus className="w-4 h-4" /> Add Webhook
-          </button>
+          </button>}
         </div>
 
         {webhooksQuery.isLoading ? (
@@ -188,7 +192,7 @@ export default function Integration() {
                     </span>
                   </div>
                 </div>
-                <button
+                {canDeleteWebhook && <button
                   onClick={() => handleDelete(webhook)}
                   disabled={deleteWebhook.isPending}
                   className="self-end rounded-lg p-2.5 text-[#849087] transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 sm:self-center"
@@ -196,7 +200,7 @@ export default function Integration() {
                   data-testid={`button-delete-webhook-${webhook.id}`}
                 >
                   <Trash2 className="w-4 h-4" />
-                </button>
+                </button>}
               </div>
             ))}
           </div>
@@ -204,12 +208,12 @@ export default function Integration() {
           <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-[#cddbd0] bg-[#f8faf8] px-5 py-10 text-center" data-testid="empty-webhooks">
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eaf4ee] text-[#267f20]"><LinkIcon className="h-5 w-5" /></span>
             <div><p className="text-sm font-semibold text-[#294635]">No webhooks configured</p><p className="mt-1 text-sm text-[#6b7c70]">Add a webhook URL to receive real-time event notifications.</p></div>
-            <button type="button" onClick={() => setShowWebhookForm(true)} className="mt-1 rounded-lg border border-[#bfd2c3] bg-white px-3.5 py-2 text-sm font-semibold text-[#267f20] transition hover:bg-[#eef6f0]" data-testid="button-add-first-webhook">Add your first webhook</button>
+            {canCreateWebhook && <button type="button" onClick={() => setShowWebhookForm(true)} className="mt-1 rounded-lg border border-[#bfd2c3] bg-white px-3.5 py-2 text-sm font-semibold text-[#267f20] transition hover:bg-[#eef6f0]" data-testid="button-add-first-webhook">Add your first webhook</button>}
           </div>
         )}
       </section>
 
-      {showWebhookForm && (
+      {canCreateWebhook && showWebhookForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#12251b]/45 p-4 backdrop-blur-[2px]" onClick={() => setShowWebhookForm(false)} data-testid="dialog-backdrop-webhook">
           <form
             onSubmit={handleCreate}

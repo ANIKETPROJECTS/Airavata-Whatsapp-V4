@@ -26,7 +26,7 @@ import paperclipIcon from '@assets/attach-paperclip-symbol_(1)_1790885236833.png
 import sendIcon from '@assets/send_(1)_1790885629920.png';
 import profileIcon from '@assets/user_(1)_1790918538827.png';
 import { api } from '@/lib/api';
-import { canPerformAction, useAuth } from '@/context/AuthContext';
+import { canAccessSection, canPerformAction, useAuth } from '@/context/AuthContext';
 import { Calendar as DatePicker } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { DateRange } from 'react-day-picker';
@@ -614,6 +614,11 @@ function ContactProfilePanel({
   conversationStatus: string;
   onClose: () => void;
 }) {
+  const { user } = useAuth();
+  const canEditContact = canPerformAction(user, 'contacts', 'edit');
+  const canEditGroupTags = canEditContact && canPerformAction(user, 'group', 'edit');
+  const canCreateTags = canEditGroupTags && canPerformAction(user, 'group', 'create');
+  const canReadGroupTags = canAccessSection(user, 'group');
   const qc = useQueryClient();
   const [draftName, setDraftName] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
@@ -638,11 +643,13 @@ function ContactProfilePanel({
   const { data: tagsData } = useQuery<{ tags: ProfileTag[] }>({
     queryKey: ['tags'],
     queryFn: () => api.get('/tags'),
+    enabled: canReadGroupTags,
   });
 
   const { data: groupsData } = useQuery<{ groups: ProfileGroup[] }>({
     queryKey: ['groups'],
     queryFn: () => api.get('/groups'),
+    enabled: canReadGroupTags,
   });
 
   const { data: campaignData, isLoading: campaignsLoading } = useQuery<{
@@ -680,8 +687,7 @@ function ContactProfilePanel({
             .map(attribute => [attribute.key.trim(), attribute.value.trim()] as const)
             .filter(([key]) => key),
         ),
-        tags: draftTags,
-        groupIds: draftGroupIds,
+        ...(canEditGroupTags ? { tags: draftTags, groupIds: draftGroupIds } : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['contact-profile', contactId] });
@@ -848,6 +854,7 @@ function ContactProfilePanel({
                 <input
                   value={draftName}
                   onChange={event => setDraftName(event.target.value)}
+                  readOnly={!canEditContact}
                   placeholder="Add customer name"
                   className="mt-1 w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
@@ -860,6 +867,7 @@ function ContactProfilePanel({
                   type="email"
                   value={draftEmail}
                   onChange={event => setDraftEmail(event.target.value)}
+                  readOnly={!canEditContact}
                   placeholder="Add an email address"
                   className="mt-1 w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                 />
@@ -867,13 +875,13 @@ function ContactProfilePanel({
               <div className="pt-1">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-medium text-gray-500">Custom attributes</span>
-                  <button
+                  {canEditContact && <button
                     type="button"
                     onClick={() => setDraftAttributes(current => [...current, { key: '', value: '' }])}
                     className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary/80"
                   >
                     <Plus className="w-3 h-3" /> Add attribute
-                  </button>
+                  </button>}
                 </div>
                 {draftAttributes.length === 0 ? (
                   <p className="text-xs text-gray-400">Add details such as company, city, plan, or birthday.</p>
@@ -886,6 +894,7 @@ function ContactProfilePanel({
                           onChange={event => setDraftAttributes(current => current.map((item, itemIndex) =>
                             itemIndex === index ? { ...item, key: event.target.value } : item,
                           ))}
+                          readOnly={!canEditContact}
                           placeholder="Attribute name"
                           className="min-w-0 w-[42%] px-2.5 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                         />
@@ -894,17 +903,18 @@ function ContactProfilePanel({
                           onChange={event => setDraftAttributes(current => current.map((item, itemIndex) =>
                             itemIndex === index ? { ...item, value: event.target.value } : item,
                           ))}
+                          readOnly={!canEditContact}
                           placeholder="Value"
                           className="min-w-0 flex-1 px-2.5 py-2 text-xs border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                         />
-                        <button
+                        {canEditContact && <button
                           type="button"
                           onClick={() => setDraftAttributes(current => current.filter((_, itemIndex) => itemIndex !== index))}
                           className="p-1.5 text-gray-400 hover:text-red-500"
                           title="Remove attribute"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        </button>}
                       </div>
                     ))}
                   </div>
@@ -974,6 +984,12 @@ function ContactProfilePanel({
           </button>
           {showTags && (
             <div className="px-5 pb-4">
+              {!canEditGroupTags && (
+                <p className="mb-3 text-xs text-gray-500">
+                  {contact.tags.map(tag => tag.name).join(', ') || 'No tags assigned'}
+                </p>
+              )}
+              {canEditGroupTags && <>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {draftTags.length === 0 ? (
                   <span className="text-xs text-gray-400">No tags added</span>
@@ -985,6 +1001,7 @@ function ContactProfilePanel({
                       <button
                         key={tag.id}
                         onClick={() => toggleTag(tag.id)}
+                        disabled={!canEditContact}
                         className="px-2 py-1 rounded-full text-xs font-medium"
                         style={{ backgroundColor: `${tag.color}20`, color: tag.color }}
                         title="Remove tag"
@@ -995,7 +1012,7 @@ function ContactProfilePanel({
                   })
                 )}
               </div>
-              {showNewTag && (
+              {canCreateTags && showNewTag && (
                 <div className="flex gap-2 mb-3">
                   <input
                     value={newTagName}
@@ -1021,12 +1038,12 @@ function ContactProfilePanel({
                   </button>
                 </div>
               )}
-              <button
+              {canCreateTags && <button
                 onClick={() => setShowNewTag(value => !value)}
                 className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
               >
                 <Plus className="w-3 h-3" /> Create tag
-              </button>
+              </button>}
               {tags.length > 0 ? (
                 <div className="max-h-28 overflow-y-auto space-y-1">
                   {tags.map(tag => (
@@ -1035,6 +1052,7 @@ function ContactProfilePanel({
                         type="checkbox"
                         checked={draftTags.includes(tag.id)}
                         onChange={() => toggleTag(tag.id)}
+                        disabled={!canEditContact}
                         className="rounded border-gray-300 text-primary focus:ring-primary"
                       />
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: tag.color }} />
@@ -1045,6 +1063,7 @@ function ContactProfilePanel({
               ) : (
                 <p className="text-xs text-gray-400">Create tags from Contacts to organize customers.</p>
               )}
+              </>}
             </div>
           )}
         </div>
@@ -1061,7 +1080,11 @@ function ContactProfilePanel({
           </button>
           {showGroups && (
             <div className="px-5 pb-4">
-              {groups.length > 0 ? (
+              {!canEditGroupTags ? (
+                <p className="text-xs text-gray-500">
+                  {(contact.groups ?? (contact.group ? [contact.group] : [])).map(group => group.name).join(', ') || 'No groups assigned'}
+                </p>
+              ) : groups.length > 0 ? (
                 <div className="max-h-36 overflow-y-auto space-y-1.5">
                   {groups.map(group => (
                     <label key={group.id} className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
@@ -1073,6 +1096,7 @@ function ContactProfilePanel({
                             ? current.filter(id => id !== group.id)
                             : [...current, group.id],
                         )}
+                        disabled={!canEditContact}
                         className="rounded border-gray-300 text-primary focus:ring-primary"
                       />
                       <span className="flex-1">{group.name}</span>
@@ -1093,7 +1117,7 @@ function ContactProfilePanel({
         </div>
       </div>
 
-      <div className="p-4 border-t bg-white">
+      {canEditContact && <div className="p-4 border-t bg-white">
         <button
           onClick={() => saveMutation.mutate()}
           disabled={saveMutation.isPending || !draftName.trim()}
@@ -1102,7 +1126,7 @@ function ContactProfilePanel({
           {saveMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
           Save profile
         </button>
-      </div>
+      </div>}
     </aside>
   );
 }

@@ -134,6 +134,7 @@ const formatUsageReset = (value: string, timezone: string) => {
 export default function CampaignsReport() {
   const { user } = useAuth();
   const canDeleteCampaigns = canPerformAction(user, 'campaigns-report', 'delete');
+  const canExportCampaigns = canPerformAction(user, 'campaigns-report', 'export');
   const isMetaDirect = user?.billingMode === 'meta_direct';
   const [isCampaignDetailRoute, campaignRouteParams] = useRoute<{ campaignId: string }>('/campaigns-report/:campaignId');
   const campaignIdFromRoute = isCampaignDetailRoute ? campaignRouteParams.campaignId : null;
@@ -471,7 +472,7 @@ export default function CampaignsReport() {
           <h1 className="text-2xl font-bold text-gray-900">Campaigns Report</h1>
           <p className="text-sm text-gray-500">Meta totals above are account-level; campaign results below are Airavata records.</p>
         </div>
-        {activeTab === 'overview' && <button
+        {canExportCampaigns && activeTab === 'overview' && <button
           onClick={handleExport}
           className="px-4 py-2 border bg-white rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-2"
         >
@@ -753,7 +754,7 @@ export default function CampaignsReport() {
                 <h2 className="mt-1 text-xl font-bold text-gray-900">{selectedCampaign.name}</h2>
               </div>
               <div className="flex items-center gap-2">
-                <button
+                {canExportCampaigns && <button
                   type="button"
                   onClick={handleMessageExport}
                     disabled={isDownloadingCampaignMessages}
@@ -761,7 +762,7 @@ export default function CampaignsReport() {
                 >
                     {isDownloadingCampaignMessages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                     {isDownloadingCampaignMessages ? 'Preparing…' : 'Download'}
-                </button>
+                </button>}
                 {isFailedCampaign(selectedCampaign) && canDeleteCampaigns && (
                   <button
                     type="button"
@@ -824,7 +825,7 @@ export default function CampaignsReport() {
                         : ' and will resume after the daily reset.'}
                       {' '}The remaining count excludes recipients already sent or marked failed.
                     </p>
-                    <button
+                    {canExportCampaigns && <button
                       type="button"
                       onClick={handleRemainingNumbersExport}
                       disabled={isDownloadingRemainingNumbers}
@@ -833,7 +834,7 @@ export default function CampaignsReport() {
                     >
                       <Download className="h-4 w-4" />
                       {isDownloadingRemainingNumbers ? 'Preparing…' : 'Download remaining numbers'}
-                    </button>
+                    </button>}
                   </div>
                 )}
               </section>
@@ -932,7 +933,7 @@ export default function CampaignsReport() {
                           <h3 className="text-base font-bold text-gray-900">Raw response received from Meta</h3>
                           <p className="mt-1 text-sm text-gray-500">The provider response captured for each send attempt.</p>
                         </div>
-                        <button
+                        {canExportCampaigns && <button
                           type="button"
                           onClick={() => copyJson('Raw Meta responses', recordedRawResponses)}
                           disabled={!recordedRawResponses.length}
@@ -941,7 +942,7 @@ export default function CampaignsReport() {
                           title="Copy raw Meta responses for this page"
                         >
                           <Copy className="h-4 w-4" />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                     <div className="p-4 sm:p-5">
@@ -1013,7 +1014,7 @@ export default function CampaignsReport() {
                             Next
                           </button>
                         </div>
-                        <button
+                        {canExportCampaigns && <button
                           type="button"
                           data-testid="button-campaign-detail-download"
                           onClick={handleMessageExport}
@@ -1022,7 +1023,7 @@ export default function CampaignsReport() {
                         >
                           {isDownloadingCampaignMessages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                           Download full file
-                        </button>
+                        </button>}
                       </div>
                     </div>
                     <div className="overflow-x-auto">
