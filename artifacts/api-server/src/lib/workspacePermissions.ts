@@ -125,6 +125,16 @@ export function requiredWorkspaceAccess(
   ) return "owner-only";
 
   if (path.startsWith("/conversations")) {
+    if (path.endsWith("/profile")) {
+      const required: RequiredAccess[] = [{ section: "live-chat", action: "edit" }];
+      const payload = body && typeof body === "object" && !Array.isArray(body)
+        ? body as Record<string, unknown>
+        : {};
+      if (["tags", "groupId", "groupIds"].some((field) => field in payload)) {
+        required.push({ section: "group", action: "edit" });
+      }
+      return required;
+    }
     if (path.endsWith("/messages") && verb === "GET") return [{ section: "live-chat", action: "read" }];
     if (path.includes("/messages")) return [{ section: "live-chat", action: "send" }];
     if (path.endsWith("/media")) {

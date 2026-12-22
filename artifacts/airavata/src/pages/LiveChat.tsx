@@ -615,7 +615,7 @@ function ContactProfilePanel({
   onClose: () => void;
 }) {
   const { user } = useAuth();
-  const canEditContact = canPerformAction(user, 'contacts', 'edit');
+  const canEditContact = canPerformAction(user, 'live-chat', 'edit');
   const canEditGroupTags = canEditContact && canPerformAction(user, 'group', 'edit');
   const canCreateTags = canEditGroupTags && canPerformAction(user, 'group', 'create');
   const canReadGroupTags = canAccessSection(user, 'group');
@@ -679,7 +679,7 @@ function ContactProfilePanel({
 
   const saveMutation = useMutation({
     mutationFn: () =>
-      api.put(`/contacts/${contactId}`, {
+      api.put(`/conversations/${contactId}/profile`, {
         name: draftName.trim(),
         email: draftEmail.trim(),
         attributes: Object.fromEntries(

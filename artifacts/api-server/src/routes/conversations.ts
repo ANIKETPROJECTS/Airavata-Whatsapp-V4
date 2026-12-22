@@ -8,6 +8,8 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { MessageModel } from "../models/Message";
 import { ContactModel } from "../models/Contact";
+import { GroupModel } from "../models/Group";
+import { TagModel } from "../models/Tag";
 import { sendTextMessage, uploadMedia, sendMediaMessage, mediaTypeFromMime } from "../lib/whatsapp";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
@@ -23,6 +25,53 @@ const upload = multer({
 });
 
 const router = Router();
+
+// Update the customer profile from Live Chat. This route is separately
+// permission-checked as Live Chat edit; contact-list edits use /contacts/:id.
+router.put("/conversations/:contactId/profile", authenticate, async (req: AuthRequest, res) => {
+  try {
+    const userId = new mongoose.Types.ObjectId(req.user!.userId);
+    const contactId = new mongoose.Types.ObjectId(req.params.contactId);
+    const { name, email, attributes, tags, groupIds } = req.body as {
+      name?: string;
+      email?: string;
+      attributes?: Record<string, unknown>;
+      tags?: string[];
+      groupIds?: string[];
+    };
+    const contact = await ContactModel.findOne({ _id: contactId, userId });
+    if (!contact) return res.status(404).json({ error: "Contact not found" });
+
+    if (name !== undefined) contact.name = name.trim() || "NA";
+    if (email !== undefined) contact.email = email.trim();
+    if (attributes !== undefined) {
+      contact.set("attributes", attributes);
+      contact.markModified("attributes");
+    }
+    if (tags !== undefined) {
+      const tagIds = [...new Set(tags)];
+      const validTags = await TagModel.find({ _id: { $in: tagIds }, userId }).select("_id").lean();
+      if (validTags.length !== tagIds.length) {
+        return res.status(400).json({ error: "Invalid tag selection" });
+      }
+      contact.tags = tagIds as unknown as typeof contact.tags;
+    }
+    if (groupIds !== undefined) {
+      const validGroups = await GroupModel.find({ _id: { $in: groupIds }, userId }).select("_id").lean();
+      if (validGroups.length !== groupIds.length) {
+        return res.status(400).json({ error: "Invalid group selection" });
+      }
+      (contact as unknown as { groupIds: unknown[] }).groupIds = groupIds as unknown[];
+      contact.groupId = (groupIds[0] || undefined) as unknown as typeof contact.groupId;
+    }
+
+    await contact.save();
+    return res.json({ ok: true });
+  } catch (err: unknown) {
+    logger.error({ err }, "PUT /conversations/:contactId/profile failed");
+    return res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+  }
+});
 
 // ── GET /api/conversations
 // Returns all conversations for the logged-in user (latest message per contact)

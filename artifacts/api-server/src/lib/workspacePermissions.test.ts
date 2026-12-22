@@ -111,6 +111,30 @@ test("separates live chat reading, sending, media upload, and permission-control
   assert.deepEqual(requiredWorkspaceAccess("/api/conversations/bulk-delete", "POST"), [
     { section: "live-chat", action: "delete" },
   ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/conversations/contact-id/profile", "PUT", {
+    name: "Updated",
+  }), [{ section: "live-chat", action: "edit" }]);
+  const profileEditRequirement = requiredWorkspaceAccess("/api/conversations/contact-id/profile", "PUT", {
+    name: "Updated",
+  });
+  assert.ok(profileEditRequirement && Array.isArray(profileEditRequirement));
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ contacts: ["edit"] }),
+    ["contacts", "live-chat"],
+    profileEditRequirement,
+  ), false);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ "live-chat": ["edit"] }),
+    ["live-chat"],
+    profileEditRequirement,
+  ), true);
+  assert.deepEqual(requiredWorkspaceAccess("/api/conversations/contact-id/profile", "PUT", {
+    tags: [],
+    groupIds: [],
+  }), [
+    { section: "live-chat", action: "edit" },
+    { section: "group", action: "edit" },
+  ]);
 });
 
 test("requires separate permissions for template management and account credentials", () => {
