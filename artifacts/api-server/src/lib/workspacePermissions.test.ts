@@ -19,7 +19,20 @@ test("normalizes supported actions and includes read access for usable sections"
   );
 });
 
-test("separates live chat reading, sending, media upload, and deletion", () => {
+test("drops actions that the corresponding staff UI does not provide", () => {
+  assert.deepEqual(
+    normalizeWorkspaceAccess({
+      "live-chat": ["delete"],
+      "manage-templates": ["edit"],
+      integration: ["create", "delete"],
+      catalogue: ["upload"],
+      "wa-pay": ["delete", "export"],
+    }),
+    {},
+  );
+});
+
+test("separates live chat reading, sending, media upload, and owner-only deletion", () => {
   assert.deepEqual(requiredWorkspaceAccess("/api/conversations", "GET"), [
     { section: "live-chat", action: "read" },
   ]);
@@ -30,9 +43,7 @@ test("separates live chat reading, sending, media upload, and deletion", () => {
     { section: "live-chat", action: "send" },
     { section: "live-chat", action: "upload" },
   ]);
-  assert.deepEqual(requiredWorkspaceAccess("/api/conversations/bulk-delete", "POST"), [
-    { section: "live-chat", action: "delete" },
-  ]);
+  assert.equal(requiredWorkspaceAccess("/api/conversations/bulk-delete", "POST"), "owner-only");
 });
 
 test("requires separate permissions for template management and account credentials", () => {
@@ -44,6 +55,27 @@ test("requires separate permissions for template management and account credenti
   ]);
   assert.equal(requiredWorkspaceAccess("/api/user-profiles", "GET"), "owner-only");
   assert.equal(requiredWorkspaceAccess("/api/apikeys", "GET"), "owner-only");
+});
+
+test("maps only implemented module actions to staff permissions", () => {
+  assert.deepEqual(requiredWorkspaceAccess("/api/campaigns/failed-id", "DELETE"), [
+    { section: "campaigns-report", action: "delete" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/integration/whatsapp/catalog/products", "POST"), [
+    { section: "catalogue", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/integration/whatsapp/catalog/products/meta-id", "DELETE"), [
+    { section: "catalogue", action: "delete" },
+  ]);
+  assert.equal(requiredWorkspaceAccess("/api/integration/facebook/connect", "POST"), "owner-only");
+  assert.deepEqual(requiredWorkspaceAccess("/api/integration/facebook/status", "GET"), [
+    { section: "integration", action: "read" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess(
+    "/api/chatbot/flows/flow-id",
+    "PUT",
+    { status: "PUBLISHED" },
+  ), [{ section: "chatbot", action: "publish" }]);
 });
 
 test("fails closed for unclassified APIs", () => {

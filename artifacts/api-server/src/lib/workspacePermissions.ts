@@ -1,17 +1,17 @@
 export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
-  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload", "delete"] },
+  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload"] },
   { id: "contacts", label: "Contacts", actions: ["read", "create", "edit", "delete", "upload", "export"] },
   { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
-  { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "export"] },
+  { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
   { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
-  { id: "manage-templates", label: "Manage Templates", actions: ["read", "edit", "delete"] },
+  { id: "manage-templates", label: "Manage Templates", actions: ["read", "delete"] },
   { id: "flow-builder", label: "Flow Builder", actions: ["read", "create", "edit", "delete", "publish", "send"] },
   { id: "chatbot", label: "Chatbot", actions: ["read", "create", "edit", "delete", "publish"] },
-  { id: "integration", label: "Integration", actions: ["read", "create", "edit", "delete"] },
+  { id: "integration", label: "Integration", actions: ["read"] },
   { id: "group", label: "Groups & Tags", actions: ["read", "create", "edit", "delete"] },
-  { id: "catalogue", label: "Catalogue", actions: ["read", "create", "edit", "delete", "upload"] },
-  { id: "wa-pay", label: "WhatsApp Pay", actions: ["read", "create", "edit", "delete", "export"] },
+  { id: "catalogue", label: "Catalogue", actions: ["read", "create", "edit", "delete"] },
+  { id: "wa-pay", label: "WhatsApp Pay", actions: ["read", "create", "edit"] },
   { id: "manage", label: "Manage Workspace", actions: ["read", "edit"] },
   { id: "profile", label: "Profile", actions: ["read", "edit"] },
   { id: "credits", label: "Credits", actions: ["read"] },
@@ -72,7 +72,11 @@ function genericAction(method: string): WorkspaceAction {
   }
 }
 
-export function requiredWorkspaceAccess(pathname: string, method: string): RequiredAccess[] | "owner-only" | null {
+export function requiredWorkspaceAccess(
+  pathname: string,
+  method: string,
+  body?: unknown,
+): RequiredAccess[] | "owner-only" | null {
   const path = pathname.split("?")[0]!.replace(/^\/api(?=\/|$)/, "") || "/";
   const verb = method.toUpperCase();
 
@@ -105,7 +109,7 @@ export function requiredWorkspaceAccess(pathname: string, method: string): Requi
         { section: "live-chat", action: "upload" },
       ];
     }
-    if (path.endsWith("/bulk-delete")) return [{ section: "live-chat", action: "delete" }];
+    if (path.endsWith("/bulk-delete")) return "owner-only";
     if (path.endsWith("/read")) return [{ section: "live-chat", action: "read" }];
     if (path.endsWith("/status")) return [{ section: "live-chat", action: "edit" }];
     return [{ section: "live-chat", action: genericAction(verb) }];
@@ -130,6 +134,9 @@ export function requiredWorkspaceAccess(pathname: string, method: string): Requi
     return [{ section: "create-campaign", action: genericAction(verb) }];
   }
   if (path.startsWith("/campaigns")) {
+    if (verb === "DELETE" && /^\/campaigns\/[^/]+$/.test(path)) {
+      return [{ section: "campaigns-report", action: "delete" }];
+    }
     if (path.endsWith("/header-media")) return [{ section: "create-campaign", action: "upload" }];
     if (path.endsWith("/enroll")) return [{ section: "create-campaign", action: "send" }];
     if (path.endsWith("/estimate") || path.endsWith("/preview")) return [{ section: "create-campaign", action: "read" }];
@@ -147,6 +154,12 @@ export function requiredWorkspaceAccess(pathname: string, method: string): Requi
     if (verb === "POST") return [{ section: "add-template", action: "create" }];
     return [{ section: "manage-templates", action: genericAction(verb) }];
   }
+  if (/^\/integration\/whatsapp\/catalog(?:-|\/|s(?:\/|$)|$)/.test(path)) {
+    return [{ section: "catalogue", action: genericAction(verb) }];
+  }
+  if (path === "/integration/facebook/status" && verb === "GET") {
+    return [{ section: "integration", action: "read" }];
+  }
   if (path.startsWith("/flows")) {
     if (path.endsWith("/publish") || path.endsWith("/unpublish")) return [{ section: "flow-builder", action: "publish" }];
     if (path.endsWith("/send")) return [{ section: "flow-builder", action: "send" }];
@@ -155,15 +168,19 @@ export function requiredWorkspaceAccess(pathname: string, method: string): Requi
   }
   if (path.startsWith("/chatbot")) {
     if (path.includes("/restore")) return [{ section: "chatbot", action: "edit" }];
+    const status = body && typeof body === "object" && !Array.isArray(body)
+      ? String((body as { status?: unknown }).status ?? "").toUpperCase()
+      : "";
+    if (verb === "PUT" && /^\/chatbot\/flows\/[^/]+$/.test(path) && ["DRAFT", "PUBLISHED"].includes(status)) {
+      return [{ section: "chatbot", action: "publish" }];
+    }
     if (path.includes("/pricing/lookup") || path.includes("/responses") || path.includes("/history") || path.includes("/analytics") || path.includes("/logs") || path.includes("/executions/query")) {
       return [{ section: "chatbot", action: "read" }];
     }
     if (path.includes("/test-api")) return [{ section: "chatbot", action: "edit" }];
     return [{ section: "chatbot", action: genericAction(verb) }];
   }
-  if (path.startsWith("/meta/") || path.startsWith("/integration/") || path.startsWith("/whatsapp/")) {
-    return [{ section: "integration", action: genericAction(verb) }];
-  }
+  if (path.startsWith("/meta/") || path.startsWith("/integration/") || path.startsWith("/whatsapp/")) return "owner-only";
   if (path.startsWith("/catalog") || path.startsWith("/catalogue")) {
     if (path.includes("/import") || path.includes("/upload")) return [{ section: "catalogue", action: "upload" }];
     return [{ section: "catalogue", action: genericAction(verb) }];

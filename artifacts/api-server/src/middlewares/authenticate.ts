@@ -74,7 +74,7 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
         const access = isSubUser ? normalizeWorkspaceAccess(subUser?.accessPermissions) : {};
         if (isSubUser) {
           const routePath = req.originalUrl.split("?")[0] ?? "";
-          let required = requiredWorkspaceAccess(routePath, req.method);
+          let required = requiredWorkspaceAccess(routePath, req.method, req.body);
           if (
             routePath.replace(/^\/api(?=\/|$)/, "").startsWith("/templates/send-test") &&
             typeof (req.body as { contactId?: unknown } | undefined)?.contactId === "string"

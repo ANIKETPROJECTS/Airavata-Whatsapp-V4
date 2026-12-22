@@ -44,18 +44,18 @@ interface PermissionSection {
 
 const PERMISSION_SECTIONS: PermissionSection[] = [
   { key: 'dashboard', label: 'Dashboard', actions: ['read'] },
-  { key: 'live-chat', label: 'Live Chat', actions: ['read', 'send', 'upload', 'delete'] },
+  { key: 'live-chat', label: 'Live Chat', actions: ['read', 'send', 'upload'] },
   { key: 'contacts', label: 'Contacts', actions: ['read', 'create', 'edit', 'delete', 'upload', 'export'] },
   { key: 'create-campaign', label: 'Create Campaign', actions: ['read', 'create', 'edit', 'delete', 'send', 'upload'] },
-  { key: 'campaigns-report', label: 'Campaign Reports', actions: ['read', 'export'] },
+  { key: 'campaigns-report', label: 'Campaign Reports', actions: ['read', 'delete', 'export'] },
   { key: 'add-template', label: 'Add Template', actions: ['read', 'create', 'send', 'upload'] },
-  { key: 'manage-templates', label: 'Manage Templates', actions: ['read', 'edit', 'delete'] },
+  { key: 'manage-templates', label: 'Manage Templates', actions: ['read', 'delete'] },
   { key: 'flow-builder', label: 'Flow Builder', actions: ['read', 'create', 'edit', 'delete', 'publish', 'send'] },
   { key: 'chatbot', label: 'Chatbot', actions: ['read', 'create', 'edit', 'delete', 'publish'] },
-  { key: 'integration', label: 'Integration', actions: ['read', 'create', 'edit', 'delete'] },
+  { key: 'integration', label: 'Integration', actions: ['read'] },
   { key: 'group', label: 'Groups & Tags', actions: ['read', 'create', 'edit', 'delete'] },
-  { key: 'catalogue', label: 'Catalogue', actions: ['read', 'create', 'edit', 'delete', 'upload'] },
-  { key: 'wa-pay', label: 'WhatsApp Pay', actions: ['read', 'create', 'edit', 'delete', 'export'] },
+  { key: 'catalogue', label: 'Catalogue', actions: ['read', 'create', 'edit', 'delete'] },
+  { key: 'wa-pay', label: 'WhatsApp Pay', actions: ['read', 'create', 'edit'] },
   { key: 'manage', label: 'Manage Workspace', actions: ['read', 'edit'] },
   { key: 'profile', label: 'Profile', actions: ['read', 'edit'] },
   { key: 'credits', label: 'Credits', actions: ['read'] },
@@ -335,9 +335,32 @@ export default function UserProfilesTab() {
                   <h4 id="permissions-title" className="text-sm font-semibold text-gray-800">Workspace access</h4>
                   <p className="mt-0.5 text-xs text-gray-500">Open a section to choose individual actions.</p>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary" data-testid="text-selected-permission-count">
-                  {selectedActionCount(form.access, visiblePermissionSections)} selected
-                </span>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm(current => ({
+                      ...current,
+                      access: Object.fromEntries(
+                        visiblePermissionSections.map(section => [section.key, [...section.actions]]),
+                      ),
+                    }))}
+                    data-testid="button-select-all-permissions"
+                    className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm(current => ({ ...current, access: {} }))}
+                    data-testid="button-remove-all-permissions"
+                    className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Remove all
+                  </button>
+                  <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary" data-testid="text-selected-permission-count">
+                    {selectedActionCount(form.access, visiblePermissionSections)} selected
+                  </span>
+                </div>
               </div>
               <div className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
                 {visiblePermissionSections.map(section => {

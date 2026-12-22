@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import MetaInsightsPanel from '@/components/MetaInsightsPanel';
 import DeepCampaignAnalytics from '@/components/DeepCampaignAnalytics';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useAuth } from '@/context/AuthContext';
+import { canPerformAction, useAuth } from '@/context/AuthContext';
 import type { DailyMessagingUsage } from '@workspace/api-client-react';
 import { useLocation, useRoute } from 'wouter';
 
@@ -133,6 +133,7 @@ const formatUsageReset = (value: string, timezone: string) => {
 
 export default function CampaignsReport() {
   const { user } = useAuth();
+  const canDeleteCampaigns = canPerformAction(user, 'campaigns-report', 'delete');
   const isMetaDirect = user?.billingMode === 'meta_direct';
   const [isCampaignDetailRoute, campaignRouteParams] = useRoute<{ campaignId: string }>('/campaigns-report/:campaignId');
   const campaignIdFromRoute = isCampaignDetailRoute ? campaignRouteParams.campaignId : null;
@@ -687,7 +688,7 @@ export default function CampaignsReport() {
                       >
                         <Eye className="w-4 h-4" />
                       </button>
-                      {isFailedCampaign(camp) && (
+                      {isFailedCampaign(camp) && canDeleteCampaigns && (
                         <button
                           type="button"
                           onClick={(event) => {
@@ -761,7 +762,7 @@ export default function CampaignsReport() {
                     {isDownloadingCampaignMessages ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                     {isDownloadingCampaignMessages ? 'Preparing…' : 'Download'}
                 </button>
-                {isFailedCampaign(selectedCampaign) && (
+                {isFailedCampaign(selectedCampaign) && canDeleteCampaigns && (
                   <button
                     type="button"
                     onClick={() => handleDeleteCampaign(selectedCampaign)}
