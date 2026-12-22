@@ -130,6 +130,16 @@ export default function UserProfilesTab() {
     onError: (error: Error) => toast.error(error.message || 'Could not update this profile'),
   });
 
+  const statusMutation = useMutation({
+    mutationFn: ({ id, active }: { id: string; active: boolean }) =>
+      api.put<{ profile: UserProfile }>(`/user-profiles/${id}`, { active }),
+    onSuccess: ({ profile }) => {
+      toast.success(`${profile.name} is now ${profile.active ? 'active' : 'inactive'}`);
+      void queryClient.invalidateQueries({ queryKey: ['user-profiles'] });
+    },
+    onError: (error: Error) => toast.error(error.message || 'Could not change this profile status'),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.delete<{ ok: true }>(`/user-profiles/${id}`),
     onSuccess: () => {
@@ -574,6 +584,20 @@ export default function UserProfilesTab() {
                   >
                     {profile.active ? 'Active' : 'Inactive'}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => statusMutation.mutate({ id: profile.id, active: !profile.active })}
+                    aria-label={`${profile.active ? 'Deactivate' : 'Activate'} ${profile.name}`}
+                    data-testid={`button-toggle-profile-status-${profile.id}`}
+                    disabled={statusMutation.isPending}
+                    className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition disabled:cursor-wait disabled:opacity-50 ${
+                      profile.active
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
+                    }`}
+                  >
+                    {profile.active ? 'Deactivate' : 'Activate'}
+                  </button>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
