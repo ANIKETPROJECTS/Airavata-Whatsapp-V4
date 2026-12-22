@@ -13,6 +13,13 @@ const app: Express = express();
 app.use(
   pinoHttp({
     logger,
+    // Successful polling and page-load requests are routine and can flood
+    // PM2 logs. Keep failed requests visible without recording every 2xx/3xx.
+    customLogLevel(_req, res, error) {
+      if (error || res.statusCode >= 500) return "error";
+      if (res.statusCode >= 400) return "warn";
+      return "silent";
+    },
     serializers: {
       req(req) {
         return {
