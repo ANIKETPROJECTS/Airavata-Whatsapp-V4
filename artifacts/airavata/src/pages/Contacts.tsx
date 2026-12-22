@@ -310,6 +310,11 @@ function ContactProfileSidebar({
             </button>
           </div>
         </div>
+        {!canEdit && (
+          <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs leading-5 text-amber-900">
+            Read-only profile. The workspace owner must enable Contacts → Edit to change contact details.
+          </div>
+        )}
         <div className={`flex-1 overflow-y-auto ${canEdit ? '' : 'pointer-events-none select-none opacity-70'}`}>
           <div className="border-b bg-gradient-to-b from-primary/5 to-white px-5 py-5 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-2xl font-bold text-primary">

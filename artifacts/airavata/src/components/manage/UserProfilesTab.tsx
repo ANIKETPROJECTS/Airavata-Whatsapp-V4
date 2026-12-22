@@ -474,10 +474,17 @@ export default function UserProfilesTab() {
                                 data-testid={`input-permission-${section.key}-${action}`}
                                 className="h-3.5 w-3.5 rounded accent-primary"
                               />
-                              <span className="capitalize">{action}</span>
+                              <span className="capitalize">
+                                {section.key === 'contacts' && action === 'edit' ? 'Edit contact details' : action}
+                              </span>
                             </label>
                           ))}
                         </div>
+                      )}
+                      {expanded && section.key === 'contacts' && (
+                        <p className="border-t border-gray-100 bg-white px-10 py-2.5 text-xs leading-5 text-gray-500">
+                          Edit lets staff change existing contact details from the contact profile. Group and tag assignments use Groups &amp; Tags permissions. Contact creation is not available here.
+                        </p>
                       )}
                     </div>
                   );
