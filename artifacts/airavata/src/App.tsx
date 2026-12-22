@@ -51,7 +51,10 @@ function ProtectedRouter() {
     (/^\/chatbot\/[^/]+\/activity\/?$/.test(location)
       ? routes.find(route => route.path === '/chatbot')
       : undefined);
-  const section = requestedRoute?.path.slice(1);
+  // Permission groups follow the first URL segment. Dynamic detail routes
+  // like /campaigns-report/:campaignId must use the same section grant as
+  // /campaigns-report rather than treating the route pattern as a new section.
+  const section = requestedRoute?.path.split('/').filter(Boolean)[0];
   if (section && !canAccessSection(user, section)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
