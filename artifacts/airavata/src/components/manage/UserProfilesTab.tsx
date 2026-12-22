@@ -94,11 +94,24 @@ export default function UserProfilesTab() {
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!formOpen) return;
     const frame = window.requestAnimationFrame(() => {
+      const editor = formRef.current;
+      const scrollContainer = editor?.closest<HTMLElement>('.airavata-page-content');
+      if (editor && scrollContainer) {
+        const editorTop = editor.getBoundingClientRect().top;
+        const containerTop = scrollContainer.getBoundingClientRect().top;
+        scrollContainer.scrollTo({
+          top: scrollContainer.scrollTop + editorTop - containerTop - 16,
+          behavior: 'smooth',
+        });
+      } else {
+        editor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
       nameInputRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -166,6 +179,10 @@ export default function UserProfilesTab() {
   };
 
   const beginEdit = (profile: UserProfile) => {
+    if (formOpen && editingProfile?.id === profile.id) {
+      closeForm();
+      return;
+    }
     setEditingProfile(profile);
     setForm({
       name: profile.name,
@@ -272,21 +289,13 @@ export default function UserProfilesTab() {
       </header>
 
       {formOpen && (
-        <div
-          className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/40 p-3 sm:p-6"
-          data-testid="dialog-user-profile-editor"
-          onMouseDown={event => {
-            if (event.target === event.currentTarget && !isSaving) closeForm();
-          }}
-        >
           <form
+            ref={formRef}
+            id="user-profile-editor"
             onSubmit={submitForm}
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="user-profile-editor-title"
-            className="mx-auto my-3 w-full max-w-5xl overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl sm:my-6"
+            className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
             data-testid="form-user-profile"
-            onMouseDown={event => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-4 py-4 sm:px-5">
               <div>
@@ -520,7 +529,6 @@ export default function UserProfilesTab() {
               </button>
             </div>
           </form>
-        </div>
       )}
 
       <section className="space-y-3" aria-labelledby="profiles-list-title">
@@ -632,6 +640,8 @@ export default function UserProfilesTab() {
                       onClick={() => beginEdit(profile)}
                       aria-label={`Edit ${profile.name}`}
                       title={`Edit ${profile.name}`}
+                      aria-expanded={formOpen && editingProfile?.id === profile.id}
+                      aria-controls={formOpen && editingProfile?.id === profile.id ? 'user-profile-editor' : undefined}
                       data-testid={`button-edit-profile-${profile.id}`}
                       className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
