@@ -2,7 +2,7 @@ export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
   { id: "live-chat", label: "Live Chat", actions: ["read", "edit", "send", "upload", "delete"] },
   { id: "contacts", label: "Contacts", actions: ["read", "edit", "delete", "upload", "export"] },
-  { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "delete", "send", "upload"] },
+  { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "send", "upload"] },
   { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
   { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
   { id: "manage-templates", label: "Manage Templates", actions: ["read", "delete"] },
@@ -233,6 +233,19 @@ export function requiredWorkspaceAccess(
     if (path.endsWith("/estimate") || path.endsWith("/preview")) return [{ section: "create-campaign", action: "read" }];
     if (path.includes("/export")) return [{ section: "campaigns-report", action: "export" }];
     if (verb === "GET") return [{ section: "campaigns-report", action: "read" }];
+    if (verb === "POST" && path === "/campaigns") {
+      const payload = body && typeof body === "object" && !Array.isArray(body)
+        ? body as Record<string, unknown>
+        : {};
+      const required: RequiredAccess[] = [
+        { section: "create-campaign", action: "create" },
+        { section: "create-campaign", action: "send" },
+      ];
+      if (String(payload.type ?? "").toUpperCase() === "CSV") {
+        required.push({ section: "create-campaign", action: "upload" });
+      }
+      return required;
+    }
     return [{ section: "create-campaign", action: genericAction(verb) }];
   }
   if (path.startsWith("/templates")) {

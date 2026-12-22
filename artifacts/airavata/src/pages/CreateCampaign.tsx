@@ -11,6 +11,7 @@ import {
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
 import { api } from '@/lib/api';
+import { canPerformAction, useAuth } from '@/context/AuthContext';
 import * as XLSX from 'xlsx';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -653,35 +654,46 @@ function ActionButtons({
   onSchedule,
   onSend,
   loading,
+  canSend,
   countLoading = false,
 }: {
   validCount: number;
   onSchedule: () => void;
   onSend: () => void;
   loading: boolean;
+  canSend: boolean;
   countLoading?: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3 bg-white border rounded-xl p-4 w-fit">
-      <button
-        onClick={onSchedule}
-        disabled={loading || countLoading}
-        className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 disabled:opacity-60 transition-colors"
-      >
-        Schedule Campaign
-      </button>
-      <button
-        onClick={onSend}
-        disabled={countLoading || validCount === 0 || loading}
-        className="px-5 py-2.5 bg-gray-300 text-gray-500 text-sm font-semibold rounded-lg disabled:opacity-60 enabled:bg-gray-900 enabled:text-white enabled:hover:bg-gray-800 transition-colors flex items-center gap-2"
-      >
-        {(loading || countLoading) && <Loader2 className="w-4 h-4 animate-spin" />}
-        {countLoading
-          ? 'Checking recipients…'
-          : loading
-            ? `Creating campaign and queueing ${validCount.toLocaleString()}…`
-            : `Create & Start Campaign (${validCount} recipient${validCount === 1 ? '' : 's'})`}
-      </button>
+    <div className="space-y-2">
+      {!canSend && (
+        <p data-testid="campaign-send-permission-notice" className="text-xs font-medium text-amber-800">
+          Your profile needs Create Campaign → Send permission to launch or schedule campaigns.
+        </p>
+      )}
+      <div className="flex items-center gap-3 bg-white border rounded-xl p-4 w-fit">
+        <button
+          data-testid="button-schedule-campaign"
+          onClick={onSchedule}
+          disabled={!canSend || loading || countLoading}
+          className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 disabled:opacity-60 transition-colors"
+        >
+          Schedule Campaign
+        </button>
+        <button
+          data-testid="button-start-campaign"
+          onClick={onSend}
+          disabled={!canSend || countLoading || validCount === 0 || loading}
+          className="px-5 py-2.5 bg-gray-300 text-gray-500 text-sm font-semibold rounded-lg disabled:opacity-60 enabled:bg-gray-900 enabled:text-white enabled:hover:bg-gray-800 transition-colors flex items-center gap-2"
+        >
+          {(loading || countLoading) && <Loader2 className="w-4 h-4 animate-spin" />}
+          {countLoading
+            ? 'Checking recipients…'
+            : loading
+              ? `Creating campaign and queueing ${validCount.toLocaleString()}…`
+              : `Create & Start Campaign (${validCount} recipient${validCount === 1 ? '' : 's'})`}
+        </button>
+      </div>
     </div>
   );
 }
@@ -719,6 +731,9 @@ function SubViewShell({
 
 export default function CreateCampaign() {
   const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const canSendCampaign = canPerformAction(user, 'create-campaign', 'send');
+  const canUploadCampaignFiles = canPerformAction(user, 'create-campaign', 'upload');
   const hasResponderPrefill = new URLSearchParams(window.location.search).has('contactIds');
   const [view, setView] = useState<CampaignView>(hasResponderPrefill ? 'quick' : 'select');
 
@@ -933,6 +948,10 @@ export default function CreateCampaign() {
   });
 
   async function uploadCampaignHeaderMedia(file: File) {
+    if (!canUploadCampaignFiles) {
+      toast.error('Your profile does not have permission to upload campaign media');
+      return;
+    }
     const headerType = templateStructure.headerFormat;
     const rules = headerType === 'IMAGE'
       ? { mimeTypes: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 5 * 1024 * 1024, label: 'JPEG, PNG, or WebP image up to 5 MB' }
@@ -1348,7 +1367,7 @@ export default function CreateCampaign() {
                           ? 'video/mp4,video/3gpp'
                           : '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt'
                     }
-                    disabled={headerMediaUploading}
+                    disabled={!canUploadCampaignFiles || headerMediaUploading}
                     onChange={event => {
                       const file = event.target.files?.[0];
                       if (file) void uploadCampaignHeaderMedia(file);
@@ -1356,7 +1375,9 @@ export default function CreateCampaign() {
                     className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-primary file:px-4 file:py-2 file:font-medium file:text-white hover:file:bg-primary/90 disabled:opacity-60"
                   />
                   <p className="text-xs text-gray-500">
-                    {headerMediaUploading
+                    {!canUploadCampaignFiles
+                      ? 'Your profile does not have permission to upload campaign media.'
+                      : headerMediaUploading
                       ? 'Uploading media to WhatsApp…'
                       : headerMediaFile && headerValues.media
                         ? `${headerMediaFile.name} uploaded and will be reused for every recipient.`
@@ -1552,6 +1573,7 @@ export default function CreateCampaign() {
           )}
         </div>
         <ActionButtons
+          canSend={canSendCampaign}
           validCount={previewCount}
           countLoading={hasSegmentAudience && segmentPreviewQuery.isFetching}
           onSchedule={() => handleSchedule({
@@ -1601,6 +1623,7 @@ export default function CreateCampaign() {
         )}
         <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
+          canSend={canSendCampaign}
           validCount={parsed.valid.length}
           onSchedule={() => handleSchedule({ phoneNumbers: parsed.valid })}
           onSend={() => {
@@ -1630,19 +1653,25 @@ export default function CreateCampaign() {
            <div>
              <p className="text-sm font-semibold text-blue-900">Adding more than 50 contacts?</p>
              <p className="text-xs text-blue-700 mt-1">
-               Select contacts and load the next 50 to keep adding, or upload CSV batches. Each CSV file runs as a separate campaign.
+                {canUploadCampaignFiles
+                  ? 'Select contacts and load the next 50 to keep adding, or upload CSV batches. Each CSV file runs as a separate campaign.'
+                  : 'Select contacts and load the next 50 to keep adding.'}
              </p>
            </div>
-           <button
-             type="button"
-             onClick={() => setView('csv')}
-             className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors"
-           >
-             Upload CSV batches
-           </button>
+             {canUploadCampaignFiles && (
+               <button
+                 data-testid="button-upload-csv-batches"
+                 type="button"
+                 onClick={() => setView('csv')}
+                 className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors"
+               >
+                 Upload CSV batches
+               </button>
+             )}
          </div>
         <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
+          canSend={canSendCampaign}
           validCount={parsed.valid.length}
           onSchedule={() => handleSchedule({ phoneNumbers: parsed.valid })}
           onSend={handleQuickSend}
@@ -1668,9 +1697,11 @@ export default function CreateCampaign() {
         <input
           ref={csvInputRef}
           type="file"
+          data-testid="input-campaign-csv"
            multiple
           accept=".csv,.xlsx,.xls"
           className="hidden"
+          disabled={!canUploadCampaignFiles}
            onChange={e => {
              const selected = Array.from(e.target.files ?? []);
              if (selected.length) {
@@ -1687,7 +1718,9 @@ export default function CreateCampaign() {
         />
         <div>
           <button
+            data-testid="button-add-csv-files"
             onClick={() => csvInputRef.current?.click()}
+            disabled={!canUploadCampaignFiles}
             className="flex items-center gap-2 px-4 py-2 border rounded-lg text-sm font-medium text-gray-500 bg-gray-100 hover:bg-gray-200 transition-colors"
           >
             <Upload className="w-4 h-4" />
@@ -1726,17 +1759,24 @@ export default function CreateCampaign() {
            )}
         </div>
 
+        {!canSendCampaign && (
+          <p data-testid="campaign-send-permission-notice" className="text-xs font-medium text-amber-800">
+            Your profile needs Create Campaign → Send permission to launch or schedule campaigns.
+          </p>
+        )}
         <div className="flex items-center gap-3 bg-white border rounded-xl p-4 w-fit">
           <button
+            data-testid="button-schedule-csv-campaign"
              onClick={handleCsvSchedule}
-             disabled={csvParsing || csvBatches.length === 0 || launchMutation.isPending}
+             disabled={!canSendCampaign || csvParsing || csvBatches.length === 0 || launchMutation.isPending}
             className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
           >
             Schedule Campaign
           </button>
           <button
+            data-testid="button-start-csv-campaign"
             onClick={handleCsvSend}
-             disabled={csvParsing || csvBatches.length === 0 || launchMutation.isPending}
+             disabled={!canSendCampaign || csvParsing || csvBatches.length === 0 || launchMutation.isPending}
             className="px-5 py-2.5 bg-gray-900 text-white text-sm font-semibold rounded-lg hover:bg-gray-800 disabled:opacity-50 transition-colors"
           >
              {launchMutation.isPending ? 'Creating batches…' : 'Run CSV campaign batches'}
@@ -1775,6 +1815,7 @@ export default function CreateCampaign() {
         <VariableValuesSection />
         <NumbersSection value={numbers} onChange={setNumbers} countryCode={countryCode} />
         <ActionButtons
+          canSend={canSendCampaign}
           validCount={groupId ? (groups.find(g => g.id === groupId)?.memberCount ?? parsed.valid.length) : parsed.valid.length}
           onSchedule={() => handleSchedule({ groupIds: [groupId] })}
           onSend={handleGroupSend}
@@ -1825,6 +1866,7 @@ export default function CreateCampaign() {
           placeholder="Enter numbers separated by comma or select a tag above to filter contacts"
         />
         <ActionButtons
+          canSend={canSendCampaign}
           validCount={parsed.valid.length}
           onSchedule={() => handleSchedule({ tagId, phoneNumbers: parsed.valid })}
           onSend={handleTagSend}
@@ -1909,16 +1951,24 @@ export default function CreateCampaign() {
           </div>
         </div>
 
+        {!canSendCampaign && (
+          <p data-testid="campaign-send-permission-notice" className="text-xs font-medium text-amber-800">
+            Your profile needs Create Campaign → Send permission to launch or schedule campaigns.
+          </p>
+        )}
         <div className="flex items-center gap-3 bg-white border rounded-xl p-4 w-fit">
           <button
              onClick={() => handleSchedule({ flowId, phoneNumbers: parsed.valid })}
+             data-testid="button-schedule-flow-campaign"
+             disabled={!canSendCampaign}
             className="px-5 py-2.5 bg-primary text-white text-sm font-semibold rounded-lg hover:bg-primary/90 transition-colors"
           >
             Schedule Campaign
           </button>
           <button
              onClick={handleFlowSend}
-             disabled={parsed.valid.length === 0 || !flowId || launchMutation.isPending}
+             data-testid="button-send-flow-campaign"
+             disabled={!canSendCampaign || parsed.valid.length === 0 || !flowId || launchMutation.isPending}
             className="px-5 py-2.5 bg-gray-300 text-gray-500 text-sm font-semibold rounded-lg disabled:opacity-60 enabled:bg-gray-900 enabled:text-white enabled:hover:bg-gray-800 transition-colors flex items-center gap-2"
           >
             {launchMutation.isPending && <Loader2 className="w-4 h-4 animate-spin" />}

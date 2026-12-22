@@ -4,6 +4,7 @@ import {
   normalizeWorkspaceAccess,
   requiredWorkspaceAccess,
   workspaceAccessAllows,
+  type RequiredAccess,
 } from "./workspacePermissions";
 
 test("normalizes supported actions and includes read access for usable sections", () => {
@@ -97,14 +98,52 @@ test("drops unsupported actions while retaining newly supported live chat deleti
   );
 });
 
-test("does not expose Create Campaign edit access when campaigns are not editable", () => {
+test("Create Campaign exposes only actions supported by its workflow", () => {
   assert.deepEqual(
-    normalizeWorkspaceAccess({ "create-campaign": ["edit", "create"] }),
+    normalizeWorkspaceAccess({ "create-campaign": ["edit", "delete", "create"] }),
     {
       dashboard: ["read"],
       "create-campaign": ["read", "create"],
     },
   );
+});
+
+test("campaign launches require Create and Send, and CSV batches also require Upload", () => {
+  assert.deepEqual(requiredWorkspaceAccess("/api/campaigns/header-media", "POST"), [
+    { section: "create-campaign", action: "upload" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/campaigns/campaign-id/enroll", "POST"), [
+    { section: "create-campaign", action: "send" },
+  ]);
+  const quickLaunch = requiredWorkspaceAccess("/api/campaigns", "POST", { type: "QUICK" });
+  const csvLaunch = requiredWorkspaceAccess("/api/campaigns", "POST", {
+    type: "CSV",
+    csvContacts: [{ phone: "+15551234567" }],
+  });
+  assert.deepEqual(quickLaunch, [
+    { section: "create-campaign", action: "create" },
+    { section: "create-campaign", action: "send" },
+  ]);
+  assert.deepEqual(csvLaunch, [
+    { section: "create-campaign", action: "create" },
+    { section: "create-campaign", action: "send" },
+    { section: "create-campaign", action: "upload" },
+  ]);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ "create-campaign": ["create"] }),
+    ["create-campaign"],
+    quickLaunch as RequiredAccess[],
+  ), false);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ "create-campaign": ["create", "send"] }),
+    ["create-campaign"],
+    quickLaunch as RequiredAccess[],
+  ), true);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ "create-campaign": ["create", "send"] }),
+    ["create-campaign"],
+    csvLaunch as RequiredAccess[],
+  ), false);
 });
 
 test("separates live chat reading, sending, media upload, and permission-controlled deletion", () => {
