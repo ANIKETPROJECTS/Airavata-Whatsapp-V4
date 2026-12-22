@@ -778,8 +778,8 @@ const TAG_COLORS = [
 
 function TagsTab() {
   const { user } = useAuth();
-  const canCreate = canPerformAction(user, 'group', 'create');
-  const canDelete = canPerformAction(user, 'group', 'delete');
+  const canCreate = canPerformAction(user, 'manage', 'create');
+  const canDelete = canPerformAction(user, 'manage', 'delete');
   const qc = useQueryClient();
   const { confirm, confirmDialog } = useConfirmDialog();
   const [newName, setNewName] = useState('');
@@ -788,13 +788,17 @@ function TagsTab() {
   const [adding, setAdding] = useState(false);
 
   const { data, isLoading } = useQuery<{ tags: { id: string; name: string; color: string }[] }>({
-    queryKey: ['tags'],
-    queryFn: () => api.get('/tags'),
+    queryKey: ['manage-tags'],
+    queryFn: () => api.get('/manage/tags'),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => api.delete(`/tags/${id}`),
-    onSuccess: () => { toast.success('Tag deleted'); qc.invalidateQueries({ queryKey: ['tags'] }); },
+    mutationFn: (id: string) => api.delete(`/manage/tags/${id}`),
+    onSuccess: () => {
+      toast.success('Tag deleted');
+      qc.invalidateQueries({ queryKey: ['manage-tags'] });
+      qc.invalidateQueries({ queryKey: ['tags'] });
+    },
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -803,8 +807,9 @@ function TagsTab() {
     if (!newName.trim()) { toast.error('Tag name is required'); return; }
     setAdding(true);
     try {
-      await api.post('/tags', { name: newName.trim(), color: newColor });
+      await api.post('/manage/tags', { name: newName.trim(), color: newColor });
       toast.success('Tag created');
+      qc.invalidateQueries({ queryKey: ['manage-tags'] });
       qc.invalidateQueries({ queryKey: ['tags'] });
       setNewName(''); setShowForm(false);
     } catch (err) { toast.error(err instanceof Error ? err.message : 'Failed'); }
@@ -1050,7 +1055,7 @@ export default function Manage() {
   const visibleTabs = TABS.filter(tab =>
     (canManageServicePricing || tab.id !== 'pricing') &&
     (!isRestrictedUser || (tab.id !== 'api' && tab.id !== 'profiles')) &&
-    (tab.id !== 'tags' || canAccessSection(user, 'group')) &&
+    (tab.id !== 'tags' || canAccessSection(user, 'manage')) &&
     (tab.id !== 'canned' || canAccessSection(user, 'live-chat')),
   );
   const initialTab: TabId = visibleTabs.some(tab => tab.id === requestedTab)

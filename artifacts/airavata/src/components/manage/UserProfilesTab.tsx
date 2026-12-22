@@ -53,7 +53,7 @@ const PERMISSION_SECTIONS: PermissionSection[] = [
   { key: 'flow-builder', label: 'Flow Builder', actions: ['read', 'create', 'edit', 'delete', 'publish', 'send', 'export'] },
   { key: 'chatbot', label: 'Chatbot', actions: ['read', 'create', 'edit', 'delete', 'publish', 'upload', 'export'] },
   { key: 'integration', label: 'Integration', actions: ['read', 'create', 'delete'] },
-  { key: 'group', label: 'Groups & Tags', actions: ['read', 'create', 'edit', 'delete'] },
+  { key: 'group', label: 'Contact Groups & Tags', actions: ['read', 'create', 'edit', 'delete'] },
   { key: 'catalogue', label: 'Catalogue', actions: ['read', 'create', 'edit', 'delete'] },
   { key: 'wa-pay', label: 'WhatsApp Pay', actions: ['read', 'create', 'edit'] },
   { key: 'manage', label: 'Manage Workspace', actions: ['read', 'create', 'edit', 'delete'] },

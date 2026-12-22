@@ -517,6 +517,7 @@ export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
         toast.success('Tag created');
       }
       qc.invalidateQueries({ queryKey: ['tags'] });
+      qc.invalidateQueries({ queryKey: ['manage-tags'] });
       qc.invalidateQueries({ queryKey: ['contacts'] });
       onChanged();
       resetForm();
@@ -532,6 +533,7 @@ export function ContactTagsManager({ onChanged }: { onChanged: () => void }) {
     onSuccess: () => {
       toast.success('Tag deleted');
       qc.invalidateQueries({ queryKey: ['tags'] });
+      qc.invalidateQueries({ queryKey: ['manage-tags'] });
       qc.invalidateQueries({ queryKey: ['contacts'] });
       onChanged();
     },

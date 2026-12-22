@@ -705,6 +705,7 @@ function ContactProfilePanel({
     }),
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ['tags'] });
+      qc.invalidateQueries({ queryKey: ['manage-tags'] });
       setDraftTags(current => [...current, result.tag.id]);
       setNewTagName('');
       setShowNewTag(false);

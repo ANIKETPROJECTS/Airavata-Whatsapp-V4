@@ -5,10 +5,10 @@ import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 
 const router = Router();
-router.use("/tags", authenticate);
+router.use(["/tags", "/manage/tags"], authenticate);
 
 // GET /api/tags
-router.get("/tags", async (req: AuthRequest, res) => {
+router.get(["/tags", "/manage/tags"], async (req: AuthRequest, res) => {
   try {
     const tags = await TagModel.find({ userId: req.user!.userId }).sort({ name: 1 });
     const counts = await ContactModel.aggregate([
@@ -38,7 +38,7 @@ router.get("/tags", async (req: AuthRequest, res) => {
 });
 
 // POST /api/tags
-router.post("/tags", async (req: AuthRequest, res) => {
+router.post(["/tags", "/manage/tags"], async (req: AuthRequest, res) => {
   try {
     const { name, color, description } = req.body as { name?: string; color?: string; description?: string };
     if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
@@ -70,7 +70,7 @@ router.post("/tags", async (req: AuthRequest, res) => {
 });
 
 // PUT /api/tags/:id
-router.put("/tags/:id", async (req: AuthRequest, res) => {
+router.put(["/tags/:id", "/manage/tags/:id"], async (req: AuthRequest, res) => {
   try {
     const { name, color, description } = req.body as {
       name?: string;
@@ -111,7 +111,7 @@ router.put("/tags/:id", async (req: AuthRequest, res) => {
 });
 
 // DELETE /api/tags/:id
-router.delete("/tags/:id", async (req: AuthRequest, res) => {
+router.delete(["/tags/:id", "/manage/tags/:id"], async (req: AuthRequest, res) => {
   try {
     const tag = await TagModel.findOne({ _id: req.params["id"], userId: req.user!.userId });
     if (!tag) { res.status(404).json({ error: "Tag not found" }); return; }

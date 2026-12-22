@@ -190,6 +190,34 @@ test("maps only implemented module actions to staff permissions", () => {
     { section: "group", action: "create" },
     { section: "contacts", action: "edit" },
   ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/tags", "POST", { name: "VIP" }), [
+    { section: "group", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/manage/tags", "POST", { name: "VIP" }), [
+    { section: "manage", action: "create" },
+  ]);
+  assert.deepEqual(requiredWorkspaceAccess("/api/manage/tags/tag-id", "DELETE"), [
+    { section: "manage", action: "delete" },
+  ]);
+  const contactTagCreate = requiredWorkspaceAccess("/api/tags", "POST", { name: "VIP" });
+  const manageTagCreate = requiredWorkspaceAccess("/api/manage/tags", "POST", { name: "VIP" });
+  assert.ok(contactTagCreate && Array.isArray(contactTagCreate));
+  assert.ok(manageTagCreate && Array.isArray(manageTagCreate));
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ group: ["create"] }),
+    ["group"],
+    contactTagCreate,
+  ), true);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ group: ["create"] }),
+    ["group", "manage"],
+    manageTagCreate,
+  ), false);
+  assert.equal(workspaceAccessAllows(
+    normalizeWorkspaceAccess({ manage: ["create"] }),
+    ["manage"],
+    manageTagCreate,
+  ), true);
   assert.deepEqual(requiredWorkspaceAccess("/api/contacts?groupId=group-id", "GET"), {
     anyOf: [
       { section: "contacts", action: "read" },
