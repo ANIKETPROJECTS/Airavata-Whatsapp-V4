@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
@@ -95,6 +95,17 @@ export default function UserProfilesTab() {
   const [form, setForm] = useState<ProfileForm>(EMPTY_FORM);
   const [expandedSections, setExpandedSections] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!formOpen || !editingProfile) return;
+    const frame = window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      nameInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [formOpen, editingProfile?.id]);
 
   const profilesQuery = useQuery<{ profiles: UserProfile[] }>({
     queryKey: ['user-profiles'],
@@ -265,6 +276,7 @@ export default function UserProfilesTab() {
 
       {formOpen && (
         <form
+          ref={formRef}
           onSubmit={submitForm}
           className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
           data-testid="form-user-profile"
@@ -294,6 +306,7 @@ export default function UserProfilesTab() {
               <label className="space-y-1.5">
                 <span className="text-xs font-semibold text-gray-700">Full name</span>
                 <input
+                  ref={nameInputRef}
                   required
                   value={form.name}
                   onChange={event => setForm(current => ({ ...current, name: event.target.value }))}
@@ -603,8 +616,9 @@ export default function UserProfilesTab() {
                       type="button"
                       onClick={() => beginEdit(profile)}
                       aria-label={`Edit ${profile.name}`}
+                      title={`Edit ${profile.name}`}
                       data-testid={`button-edit-profile-${profile.id}`}
-                      className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-800"
+                      className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
