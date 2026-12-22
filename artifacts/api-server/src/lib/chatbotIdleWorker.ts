@@ -10,7 +10,10 @@ export async function processIdleChatbotExecutions() {
   if (running) return 0;
   running = true;
   try {
-    const users = await UserModel.find({ active: { $ne: false } }).select("_id").lean();
+    const users = await UserModel.find({
+      active: { $ne: false },
+      accountType: { $ne: "sub_user" },
+    }).select("_id").lean();
     let completed = 0;
     for (const user of users) {
       const userId = user._id as mongoose.Types.ObjectId;

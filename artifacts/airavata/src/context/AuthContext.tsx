@@ -23,6 +23,23 @@ export interface AuthUser {
   isProtectedMasterAdmin?: boolean;
   active?: boolean;
   permissions?: string[];
+  isSubUser?: boolean;
+  name?: string;
+  actionPermissions?: Record<string, string[]>;
+}
+
+export function canAccessSection(user: AuthUser | null, section: string): boolean {
+  if (!user) return false;
+  if (section === 'notifications' && !user.isSubUser) return true;
+  const permissions = user.permissions ?? [];
+  if (user.isSubUser) return permissions.includes(section);
+  return permissions.length === 0 || permissions.includes(section);
+}
+
+export function canPerformAction(user: AuthUser | null, section: string, action: string): boolean {
+  if (!canAccessSection(user, section)) return false;
+  if (!user?.isSubUser) return true;
+  return user.actionPermissions?.[section]?.includes(action) ?? false;
 }
 
 interface AuthContextValue {

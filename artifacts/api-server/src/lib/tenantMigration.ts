@@ -157,7 +157,10 @@ export async function migrateExistingUser(userId: string) {
 }
 
 export async function migrateAllExistingUsers() {
-  const users = await UserModel.find({ role: { $in: ["admin", "client"] } })
+  const users = await UserModel.find({
+    role: { $in: ["admin", "client"] },
+    accountType: { $ne: "sub_user" },
+  })
     .select("_id businessName")
     .lean();
   const results = [];

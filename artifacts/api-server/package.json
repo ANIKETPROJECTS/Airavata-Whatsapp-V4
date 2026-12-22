@@ -9,6 +9,7 @@
     "start": "node --enable-source-maps ./dist/index.mjs",
     "test:ingestion": "node ./scripts/test-autogamma-ingestion.mjs",
     "test:conversation-tab-state": "node ./scripts/test-conversation-tab-state.mjs",
+    "test:workspace-permissions": "node ./scripts/test-workspace-permissions.mjs",
     "test:conversation-summary-race": "node ./scripts/test-conversation-summary-race.mjs",
     "test:meta-phone-number-display": "node ./scripts/test-meta-phone-number-display.mjs",
     "test:inbound-media": "node ./scripts/test-inbound-media.mjs",

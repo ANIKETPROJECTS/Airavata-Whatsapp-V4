@@ -816,6 +816,8 @@ router.post("/flows/:id/send", authenticate, async (req: AuthRequest, res) => {
 
     const [campaign] = await CampaignModel.create([{
       userId,
+      createdBy: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
+      ...(req.actor?.isSubUser ? { createdByName: req.actor.name } : {}),
       name: `Flow: ${flow.name}`,
       type: "FLOW",
       flowId: flow._id,

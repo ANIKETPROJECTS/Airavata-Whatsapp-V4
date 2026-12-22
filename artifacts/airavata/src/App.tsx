@@ -3,7 +3,7 @@ import { Toaster } from 'sonner';
 import { TooltipProvider } from '@radix-ui/react-tooltip';
 import { Route, Switch, Router as WouterRouter, Redirect, useLocation } from 'wouter';
 import { Shell } from './components/layout/Shell';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider, canAccessSection, canPerformAction, useAuth } from './context/AuthContext';
 import { routes } from './routes';
 import Login from './pages/Login';
 import Privacy from './pages/Privacy';
@@ -40,19 +40,38 @@ function ProtectedRouter() {
     return <Redirect to="/dashboard" />;
   }
 
-  const requestedRoute = routes.find(route => route.path === location) ??
+  const locationSegments = location.split('?')[0]!.replace(/\/+$/, '').split('/');
+  const requestedRoute = routes.find(route => {
+    const routeSegments = route.path.replace(/\/+$/, '').split('/');
+    return routeSegments.length === locationSegments.length &&
+      routeSegments.every((segment, index) =>
+        segment.startsWith(':') || segment === locationSegments[index],
+      );
+  }) ??
     (/^\/chatbot\/[^/]+\/activity\/?$/.test(location)
       ? routes.find(route => route.path === '/chatbot')
       : undefined);
-  const section = requestedRoute?.path === '/notifications'
-    ? undefined
-    : requestedRoute?.path.slice(1);
-  if (section && user.permissions?.length && !user.permissions.includes(section)) {
+  const section = requestedRoute?.path.slice(1);
+  if (section && !canAccessSection(user, section)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
           <h1 className="text-xl font-bold text-slate-900">Section access restricted</h1>
           <p className="mt-2 text-sm text-slate-500">Your Master Admin has not assigned access to this section.</p>
+        </div>
+      </div>
+    );
+  }
+  if (
+    user.isSubUser &&
+    ((section === 'add-template' && !canPerformAction(user, 'add-template', 'create')) ||
+      (section === 'create-campaign' && !canPerformAction(user, 'create-campaign', 'create')))
+  ) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
+          <h1 className="text-xl font-bold text-slate-900">Action access restricted</h1>
+          <p className="mt-2 text-sm text-slate-500">Your profile does not have permission to create in this section.</p>
         </div>
       </div>
     );

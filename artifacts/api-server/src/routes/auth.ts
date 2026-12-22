@@ -7,6 +7,7 @@ import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { logger } from "../lib/logger";
 import { ensureTenantDatabase } from "../lib/tenantDatabase";
 import { isProtectedMasterAdminUser } from "../lib/protectedMasterAdmin";
+import { normalizeWorkspaceAccess, workspaceSectionsForAccess } from "../lib/workspacePermissions";
 
 const router = Router();
 
@@ -20,6 +21,34 @@ const COOKIE_OPTIONS = {
 };
 const PASSWORD_HASH_ROUNDS = 12;
 const MAX_LOGIN_HASH_ROUNDS = 14;
+
+function sessionUser(owner: any, actor: any = owner) {
+  const isSubUser = String(actor._id) !== String(owner._id);
+  const access = isSubUser ? normalizeWorkspaceAccess(actor.accessPermissions) : undefined;
+  const ownerPermissions = Array.isArray(owner.permissions) ? owner.permissions as string[] : [];
+  const permissions = isSubUser
+    ? workspaceSectionsForAccess(access!).filter((section) =>
+        section === "notifications" || ownerPermissions.length === 0 || ownerPermissions.includes(section),
+      )
+    : ownerPermissions;
+  return {
+    id: actor._id,
+    businessName: owner.businessName,
+    email: actor.email,
+    name: isSubUser ? actor.displayName ?? actor.email : owner.businessName,
+    phone: owner.phone,
+    timezone: owner.timezone,
+    role: isSubUser ? "client" : owner.role,
+    creditBalance: owner.creditBalance,
+    billingMode: owner.billingMode ?? "unknown",
+    metaWabaConnected: owner.metaWabaConnected || isProtectedMasterAdminUser(owner),
+    isProtectedMasterAdmin: isProtectedMasterAdminUser(owner),
+    active: actor.active !== false && owner.active !== false,
+    permissions,
+    isSubUser,
+    ...(access ? { actionPermissions: access } : {}),
+  };
+}
 
 // POST /api/auth/signup
 router.post("/auth/signup", async (req, res) => {
@@ -81,20 +110,13 @@ router.post("/auth/signup", async (req, res) => {
 
     res.status(201).json({
       token,
-      user: {
-        id: user._id,
-        businessName: user.businessName,
-        email: user.email,
-        phone: user.phone,
-        timezone: user.timezone,
-        role: user.role,
-        creditBalance: user.creditBalance,
-         billingMode: user.billingMode ?? "unknown",
-         metaWabaConnected: user.metaWabaConnected || isProtectedMasterAdminUser(user),
-         isProtectedMasterAdmin: isProtectedMasterAdminUser(user),
-      },
+      user: sessionUser(user),
     });
   } catch (err) {
+    if ((err as { code?: number }).code === 11000) {
+      res.status(409).json({ error: "An account with this email already exists" });
+      return;
+    }
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -165,25 +187,35 @@ router.post("/auth/login", async (req, res) => {
       return;
     }
 
-    const token = signToken({ userId: user._id.toString(), email: user.email, kind: "user" });
+    let owner = user;
+    let actor = user;
+    if (user.accountType === "sub_user") {
+      if (!user.parentUserId) {
+        res.status(403).json({ error: "This staff profile is no longer linked to a workspace" });
+        return;
+      }
+      const parent = await UserModel.findById(user.parentUserId).select(
+        "businessName email phone timezone role active permissions creditBalance billingMode metaWabaConnected isProtectedMasterAdmin",
+      );
+      if (!parent || parent.active === false) {
+        res.status(403).json({ error: "This workspace is inactive" });
+        return;
+      }
+      owner = parent;
+      actor = user;
+    }
+
+    const token = signToken({
+      userId: owner._id.toString(),
+      email: actor.email,
+      kind: "user",
+      ...(user.accountType === "sub_user" ? { subUserId: user._id.toString() } : {}),
+    });
     res.cookie(COOKIE_NAME, token, COOKIE_OPTIONS);
 
     res.json({
       token,
-      user: {
-        id: user._id,
-        businessName: user.businessName,
-        email: user.email,
-        phone: user.phone,
-        timezone: user.timezone,
-        role: user.role,
-        creditBalance: user.creditBalance,
-        billingMode: user.billingMode ?? "unknown",
-        metaWabaConnected: user.metaWabaConnected || isProtectedMasterAdminUser(user),
-        isProtectedMasterAdmin: isProtectedMasterAdminUser(user),
-        active: user.active !== false,
-        permissions: user.permissions ?? [],
-      },
+      user: sessionUser(owner, actor),
     });
   } catch (err) {
     res.status(500).json({ error: "Internal server error" });
@@ -208,29 +240,25 @@ router.post("/auth/logout", (req, res) => {
 // GET /api/auth/me
 router.get("/auth/me", authenticate, async (req: AuthRequest, res) => {
   try {
-    const user = await UserModel.findById(req.user!.userId).select(
-      "-passwordHash",
-    );
-    if (!user) {
+    const owner = await UserModel.findById(req.user!.userId).select("-passwordHash");
+    if (!owner) {
       res.status(404).json({ error: "User not found" });
       return;
     }
-    res.json({
-      user: {
-        id: user._id,
-        businessName: user.businessName,
-        email: user.email,
-        phone: user.phone,
-        timezone: user.timezone,
-        role: user.role,
-        creditBalance: user.creditBalance,
-         billingMode: user.billingMode ?? "unknown",
-        metaWabaConnected: user.metaWabaConnected || isProtectedMasterAdminUser(user),
-        isProtectedMasterAdmin: isProtectedMasterAdminUser(user),
-        active: user.active !== false,
-        permissions: user.permissions ?? [],
-      },
-    });
+    let actor = owner;
+    if (req.user!.subUserId) {
+      const profile = await UserModel.findOne({
+        _id: req.user!.subUserId,
+        parentUserId: owner._id,
+        accountType: "sub_user",
+      }).select("-passwordHash").lean();
+      if (!profile || profile.active === false) {
+        res.status(403).json({ error: "This staff profile is inactive or no longer available" });
+        return;
+      }
+      actor = profile as typeof owner;
+    }
+    res.json({ user: sessionUser(owner, actor) });
   } catch {
     res.status(500).json({ error: "Internal server error" });
   }

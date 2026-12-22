@@ -8,7 +8,7 @@ import {
   WalletCards,
   ShieldCheck, X,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { canAccessSection, canPerformAction, useAuth } from '../../context/AuthContext';
 import dashboardIcon from '@assets/dashboard_(2)_1787117667340.png';
 import chatBubblesIcon from '@assets/comment_1787117439589.png';
 import contactsIcon from '@assets/contact-us_(1)_1787117484074.png';
@@ -78,7 +78,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { data: notificationData, isLoading: notificationsLoading } = useQuery<NotificationPreviewResponse>({
     queryKey: ['notifications-preview'],
     queryFn: () => api.get('/notifications?limit=5&sort=NEWEST'),
-    enabled: Boolean(user),
+    enabled: Boolean(user && canAccessSection(user, 'notifications')),
     refetchInterval: 30_000,
   });
   const markReadMutation = useMutation({
@@ -107,7 +107,9 @@ export function Shell({ children }: { children: ReactNode }) {
   };
 
   const handleNotificationClick = (notification: NotificationPreview) => {
-    if (!notification.read) markReadMutation.mutate(notification.id);
+    if (!notification.read && canPerformAction(user, 'notifications', 'edit')) {
+      markReadMutation.mutate(notification.id);
+    }
     setNotificationsOpen(false);
     setLocation(notification.actionUrl || '/notifications');
   };
@@ -116,7 +118,12 @@ export function Shell({ children }: { children: ReactNode }) {
     item =>
       (!('adminOnly' in item) || !item.adminOnly || user?.role === 'admin') &&
       (user?.billingMode !== 'meta_direct' || item.href !== '/credits') &&
-      (!user?.permissions?.length || user.permissions.includes(item.href.slice(1))),
+      canAccessSection(user, item.href.slice(1)) &&
+      (item.href === '/add-template'
+        ? canPerformAction(user, 'add-template', 'create')
+        : item.href === '/create-campaign'
+          ? canPerformAction(user, 'create-campaign', 'create')
+          : true),
   );
   const currentItem = visibleSidebarItems.find(i => i.href === location) || visibleSidebarItems[0];
 
@@ -199,7 +206,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <div className="flex items-center border-r border-black pr-2.5">
+              {canAccessSection(user, 'notifications') && <div className="flex items-center border-r border-black pr-2.5">
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen(open => !open)}
@@ -219,7 +226,7 @@ export function Shell({ children }: { children: ReactNode }) {
                     </span>
                   )}
                 </button>
-              </div>
+              </div>}
               <div className="hidden sm:block w-[112px] text-left leading-tight whitespace-nowrap">
                 <div className="text-[13px] font-medium text-black">
                   {currentTime.toLocaleDateString('en-IN', {

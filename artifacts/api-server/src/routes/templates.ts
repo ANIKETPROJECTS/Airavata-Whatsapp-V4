@@ -421,9 +421,10 @@ router.post(
   const tenantUserId = req.user!.userId;
   try {
     await runWithTenant(tenantUserId, async () => {
-    const { templateId, to } = req.body as {
+    const { templateId, to, contactId: requestedContactId } = req.body as {
       templateId: string;
       to: string;
+      contactId?: string;
     };
     let variables: string[] | undefined;
     if (typeof req.body?.variables === "string") {
@@ -457,6 +458,22 @@ router.post(
     }
 
     const phone = normalizeContactPhone(to);
+    let verifiedContactId: mongoose.Types.ObjectId | null = null;
+    if (requestedContactId) {
+      if (!mongoose.isValidObjectId(requestedContactId)) {
+        res.status(400).json({ error: "Invalid conversation contact" });
+        return;
+      }
+      const targetContact = await ContactModel.findOne({
+        _id: new mongoose.Types.ObjectId(requestedContactId),
+        userId,
+      }).select("_id phone").lean();
+      if (!targetContact || normalizeContactPhone(targetContact.phone) !== phone) {
+        res.status(404).json({ error: "The conversation contact could not be verified" });
+        return;
+      }
+      verifiedContactId = targetContact._id;
+    }
 
     // Authentication templates pass the OTP code as a button parameter, not a body parameter.
     // Meta error #132000 occurs when you send no components (or body components) for auth templates.
@@ -674,7 +691,9 @@ router.post(
 
     // ── Persist to Live Chat ───────────────────────────────────────────────────
     // Find or create the contact for this phone number
-    const { contactId } = await findOrCreateContactForPhone(userId, phone);
+    const contactId = verifiedContactId
+      ? String(verifiedContactId)
+      : (await findOrCreateContactForPhone(userId, phone)).contactId;
 
     // Build the rendered body text for live chat display — match what WhatsApp shows.
     // Auth templates store a placeholder body; reconstruct the actual Meta-rendered text.
@@ -701,6 +720,8 @@ router.post(
       whatsappMessageId,
       status: "SENT",
       sentAt: new Date(),
+      sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
+      ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
       ...getTemplateMessageMediaFields(components),
     });
     req.log.info(

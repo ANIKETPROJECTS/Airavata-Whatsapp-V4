@@ -9,6 +9,7 @@ import {
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { useConfirmDialog } from '../components/ConfirmDialog';
+import { canPerformAction, useAuth } from '../context/AuthContext';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -426,6 +427,10 @@ function SendTestDialog({
 
 export default function ManageTemplates() {
   const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const canCreateTemplate = canPerformAction(user, 'add-template', 'create');
+  const canSendTemplate = canPerformAction(user, 'add-template', 'send');
+  const canDeleteTemplate = canPerformAction(user, 'manage-templates', 'delete');
   const qc = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -499,12 +504,12 @@ export default function ManageTemplates() {
           >
             <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
           </button>
-          <button
+          {canCreateTemplate && <button
             onClick={() => navigate('/add-template')}
             className="px-4 py-2 bg-primary text-white font-medium rounded-lg hover:bg-primary/90 transition-colors shadow-sm"
           >
             Create Template
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -574,7 +579,7 @@ export default function ManageTemplates() {
                     {t.createdAt ? `Created ${new Date(t.createdAt).toLocaleDateString()}` : 'Creation date unavailable'}
                   </time>
                   <div className="flex gap-1">
-                    {t.status.toUpperCase() === 'APPROVED' && (
+                    {canSendTemplate && t.status.toUpperCase() === 'APPROVED' && (
                       <button
                         onClick={() => setTestTarget(t)}
                         className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-md transition-colors"
@@ -583,7 +588,7 @@ export default function ManageTemplates() {
                         <Send className="w-4 h-4" />
                       </button>
                     )}
-                    <button
+                    {canDeleteTemplate && <button
                       onClick={async () => {
                         if (await confirm({
                           title: 'Delete this template?',
@@ -598,7 +603,7 @@ export default function ManageTemplates() {
                       title="Delete"
                     >
                       <Trash2 className="w-4 h-4" />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </div>
@@ -616,7 +621,7 @@ export default function ManageTemplates() {
                   ? 'Create your first template to get started.'
                   : 'Try adjusting your search or status filter.'}
               </p>
-              {templates.length === 0 && (
+              {templates.length === 0 && canCreateTemplate && (
                 <button
                   onClick={() => navigate('/add-template')}
                   className="mt-4 px-4 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:bg-primary/90"

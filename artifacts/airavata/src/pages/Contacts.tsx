@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
+import { canAccessSection, canPerformAction, useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { ContactGroupsManager, ContactTagsManager } from './ContactManagers';
@@ -213,12 +214,14 @@ function ContactProfileSidebar({
   tags,
   onClose,
   onSaved,
+  canEdit,
 }: {
   contact: Contact;
   groups: GroupObj[];
   tags: TagObj[];
   onClose: () => void;
   onSaved: () => void;
+  canEdit: boolean;
 }) {
   const [draftName, setDraftName] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
@@ -261,8 +264,8 @@ function ContactProfileSidebar({
       chatState: chatStateStorageValue(draftChatState),
       attributes: Object.fromEntries(
         [...draftAttributes, ...draftCustomAttributes]
-          .map(attribute => ({ key: attribute.key.trim(), value: attribute.value.trim() }))
-          .filter(attribute => attribute.key && attribute.value),
+          .map(attribute => [attribute.key.trim(), attribute.value.trim()] as const)
+          .filter(([key, value]) => key && value),
       ),
       tags: draftTags,
       groupIds: draftGroupIds,
@@ -306,7 +309,7 @@ function ContactProfileSidebar({
             </button>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto">
+        <div className={`flex-1 overflow-y-auto ${canEdit ? '' : 'pointer-events-none select-none opacity-70'}`}>
           <div className="border-b bg-gradient-to-b from-primary/5 to-white px-5 py-5 text-center">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-2xl font-bold text-primary">
               {contactDisplayName(contact).charAt(0).toUpperCase()}
@@ -587,7 +590,7 @@ function ContactProfileSidebar({
           </div>
         </div>
 
-        <div className="border-t bg-gray-50 p-4">
+        {canEdit && <div className="border-t bg-gray-50 p-4">
           <button
             onClick={() => saveMutation.mutate()}
             disabled={saveMutation.isPending}
@@ -596,7 +599,7 @@ function ContactProfileSidebar({
             {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Save profile
           </button>
-        </div>
+        </div>}
       </aside>
     </div>
   );
@@ -858,6 +861,11 @@ export default function Contacts() {
   const { confirm, confirmDialog } = useConfirmDialog();
   const qc = useQueryClient();
   const [, navigate] = useLocation();
+  const { user } = useAuth();
+  const canEdit = canPerformAction(user, 'contacts', 'edit');
+  const canDelete = canPerformAction(user, 'contacts', 'delete');
+  const canUpload = canPerformAction(user, 'contacts', 'upload');
+  const canExport = canPerformAction(user, 'contacts', 'export');
   const [activeSection, setActiveSection] = useState<'contacts' | 'groups' | 'tags'>('contacts');
   const [search, setSearch]       = useState('');
   const [groupFilter, setGroupFilter] = useState('');
@@ -1036,13 +1044,14 @@ export default function Contacts() {
           groups={groups}
           tags={tags}
           onClose={() => setViewContact(null)}
+          canEdit={canEdit}
           onSaved={() => {
             invalidate();
             qc.invalidateQueries({ queryKey: ['groups'] });
           }}
         />
       )}
-      {showImport && (
+      {showImport && canUpload && (
         <ImportModal onClose={() => setShowImport(false)} onImported={invalidate} />
       )}
 
@@ -1050,10 +1059,10 @@ export default function Contacts() {
       <div className="bg-primary flex items-center justify-between px-0 shrink-0">
         <div className="flex">
           {[
-            { label: 'Contacts', section: 'contacts' as const },
-            { label: 'Manage Groups', section: 'groups' as const },
-            { label: 'Manage Tags', section: 'tags' as const },
-          ].map((tab, i) => (
+            { label: 'Contacts', section: 'contacts' as const, allowed: canAccessSection(user, 'contacts') },
+            { label: 'Manage Groups', section: 'groups' as const, allowed: canAccessSection(user, 'group') },
+            { label: 'Manage Tags', section: 'tags' as const, allowed: canAccessSection(user, 'group') },
+          ].filter(tab => tab.allowed).map((tab, i) => (
             <button
               key={tab.label}
               onClick={() => setActiveSection(tab.section)}
@@ -1158,7 +1167,7 @@ export default function Contacts() {
                 <X className="h-4 w-4" />
                 Clear selection
               </button>
-              <button
+              {canDelete && <button
                 onClick={async () => {
                   if (!await confirm({
                     title: 'Delete selected contacts?',
@@ -1170,7 +1179,7 @@ export default function Contacts() {
                 className="px-3 py-2 text-sm text-red-600 border border-red-300 rounded-lg hover:bg-red-50"
               >
                 Delete {selected.size}
-              </button>
+              </button>}
             </>
           )}
 
@@ -1190,24 +1199,24 @@ export default function Contacts() {
               </button>
             </>
           ) : (
-            <button
+            canEdit ? <button
               onClick={enterSelectionMode}
               className="rounded-lg border px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
             >
               Select all
-            </button>
+            </button> : null
           )}
 
-          <button
+          {canUpload && <button
             onClick={() => setShowImport(true)}
             className="rounded-lg border p-2 text-gray-600 hover:bg-gray-50"
             title="Import contacts"
             aria-label="Import contacts"
           >
             <img src={importContactsIcon} alt="" className="h-5 w-5 object-contain" />
-          </button>
+          </button>}
 
-          <div className="relative flex">
+          {canExport && <div className="relative flex">
             <button
               onClick={() => void exportContactsToExcel()}
               disabled={isExporting}
@@ -1248,7 +1257,7 @@ export default function Contacts() {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
         </div>
         </div>
       </div>
@@ -1373,7 +1382,7 @@ export default function Contacts() {
                       >
                         <img src={contactViewIcon} alt="" className="h-4 w-4 object-contain" />
                       </button>
-                      <button
+                      {canDelete && <button
                         onClick={async () => {
                           if (await confirm({
                             title: 'Delete this contact?',
@@ -1386,7 +1395,7 @@ export default function Contacts() {
                         aria-label={`Delete ${contactDisplayName(contact)}`}
                       >
                         <img src={contactDeleteIcon} alt="" className="h-4 w-4 object-contain" />
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>

@@ -373,6 +373,8 @@ router.get("/conversations/:contactId/messages", authenticate, async (req: AuthR
       mediaFilename: m.mediaFilename ?? null,
       flowData: (m as Record<string, unknown>).flowData ?? null,
       flowId: (m as Record<string, unknown>).flowId ? String((m as Record<string, unknown>).flowId) : null,
+      sentByUserId: m.sentByUserId ? String(m.sentByUserId) : null,
+      sentByName: m.sentByName ?? null,
       status: m.status,
       whatsappMessageId: m.whatsappMessageId,
       failureReason: m.failureReason ?? null,
@@ -449,6 +451,8 @@ router.post("/conversations/:contactId/messages", authenticate, async (req: Auth
       whatsappMessageId: waMessageId,
       status: "SENT",
       sentAt: new Date(),
+      sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
+      ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
     });
 
     res.status(201).json({
@@ -543,6 +547,8 @@ router.post(
           whatsappMessageId: waMessageId,
           status: "SENT",
           sentAt: new Date(),
+          sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? tenantUserId),
+          ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
         });
 
         res.status(201).json({

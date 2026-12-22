@@ -301,6 +301,7 @@ export async function ensureTenantWebhookSubscriptions(): Promise<void> {
   const users = await UserModel.find({
     metaWabaConnected: true,
     metaWabaId: { $exists: true, $ne: null },
+    accountType: { $ne: "sub_user" },
   })
     .select("_id metaWabaId")
     .lean();

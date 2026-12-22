@@ -10,7 +10,7 @@ router.use("/admin", authenticate, requireAdmin);
 
 router.get("/admin/users", async (_req: AuthRequest, res) => {
   try {
-    const users = await UserModel.find()
+    const users = await UserModel.find({ accountType: { $ne: "sub_user" } })
       .select("businessName email phone role creditBalance metaWabaConnected createdAt")
       .sort({ createdAt: 1 })
       .lean();

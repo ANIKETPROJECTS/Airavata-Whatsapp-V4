@@ -1178,6 +1178,16 @@ components:
           type: array
           items:
             type: string
+        isSubUser:
+          type: boolean
+        name:
+          type: string
+        actionPermissions:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
     ConversationListResponse:
       type: object
       required: [conversations, total, tabCounts, nextCursor]
@@ -1359,6 +1369,8 @@ components:
           type: ["string", "null"]
         failureReason:
           type: ["string", "null"]
+        sentByName:
+          type: ["string", "null"]
         metaErrorCode:
           type: ["integer", "null"]
         metaErrorTitle:
@@ -1462,6 +1474,9 @@ components:
           type: string
         to:
           type: string
+        contactId:
+          type: string
+          description: Required when sending a template from an existing Live Chat conversation.
         variables:
           type: array
           items:

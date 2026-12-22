@@ -33,6 +33,7 @@ import publicIntegrationsRouter from "./public-integrations";
 import waPayRouter from "./wa-pay";
 import messagingUsageRouter from "./messaging-usage";
 import dashboardRouter from "./dashboard";
+import userProfilesRouter from "./user-profiles";
 
 const router: IRouter = Router();
 
@@ -46,6 +47,7 @@ router.use(autoGammaMessagesRouter);
 router.use(publicIntegrationsRouter);
 router.use(healthRouter);
 router.use(authRouter);
+router.use(userProfilesRouter);
 router.use(dashboardRouter);
 router.use(masterAdminRouter);
 router.use(notificationsRouter);

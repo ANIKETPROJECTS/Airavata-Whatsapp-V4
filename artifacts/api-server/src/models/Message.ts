@@ -14,6 +14,8 @@ const messageSchema = new Schema(
     mediaId: { type: String },   // Meta media object ID
     mediaFilename: { type: String },
     templateId: { type: Schema.Types.ObjectId, ref: "Template" },
+    sentByUserId: { type: Schema.Types.ObjectId, ref: "User" },
+    sentByName: { type: String, trim: true },
     whatsappMessageId: { type: String, index: true },
     externalMessageId: { type: String },
     externalRequestHash: { type: String },

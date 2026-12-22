@@ -40,6 +40,7 @@ const campaignSchema = new Schema(
     },
     creditCost: { type: Number, default: 0 },
     createdBy: { type: Schema.Types.ObjectId, ref: "User" },
+    createdByName: { type: String, trim: true },
   },
   { timestamps: true },
 );

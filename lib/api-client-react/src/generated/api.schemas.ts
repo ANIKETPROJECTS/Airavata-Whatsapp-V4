@@ -29,6 +29,9 @@ export interface AuthUser {
   isProtectedMasterAdmin?: boolean;
   active?: boolean;
   permissions?: string[];
+  isSubUser?: boolean;
+  name?: string;
+  actionPermissions?: Record<string, string[]>;
 }
 
 export interface AuthSessionResponse {
@@ -202,6 +205,7 @@ export interface ConversationMessage {
   whatsappMessageId?: string | null;
   /** @nullable */
   failureReason?: string | null;
+  sentByName?: string | null;
   /** @nullable */
   metaErrorCode?: number | null;
   /** @nullable */
@@ -282,6 +286,7 @@ export interface TemplateListResponse {
 export interface TemplateSendInput {
   templateId: string;
   to: string;
+  contactId?: string;
   variables?: string[];
 }
 

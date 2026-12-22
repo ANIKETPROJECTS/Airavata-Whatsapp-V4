@@ -161,6 +161,7 @@ export async function retryEligibleOnboarding(limit = 100) {
     metaWabaId: { $exists: true, $ne: null },
     metaPhoneNumberId: { $exists: true, $ne: null },
     isProtectedMasterAdmin: { $ne: true },
+    accountType: { $ne: "sub_user" },
     $and: [
       { $or: [{ "waOnboarding.state": { $nin: ["connected", "action_required"] } }, { "waOnboarding.state": "action_required", "waOnboarding.lastError.code": 133016 }, { waOnboarding: { $exists: false } }] },
       { $or: [{ "waOnboarding.attempts": { $lt: 5 } }, { "waOnboarding.attempts": { $exists: false } }] },

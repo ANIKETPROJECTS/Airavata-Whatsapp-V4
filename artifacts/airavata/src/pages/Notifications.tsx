@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { canPerformAction, useAuth } from '@/context/AuthContext';
 
 type NotificationType = 'ALL' | 'MESSAGE' | 'DELIVERY' | 'CAMPAIGN' | 'TEMPLATE' | 'SYSTEM';
 type ReadFilter = 'ALL' | 'UNREAD' | 'READ';
@@ -55,6 +56,8 @@ function severityClass(severity: NotificationRecord['severity']) {
 }
 
 export default function Notifications() {
+  const { user } = useAuth();
+  const canEditNotifications = canPerformAction(user, 'notifications', 'edit');
   const [search, setSearch] = useState('');
   const [type, setType] = useState<NotificationType>('ALL');
   const [read, setRead] = useState<ReadFilter>('ALL');
@@ -167,7 +170,7 @@ export default function Notifications() {
             </div>
             <p className="mt-2 text-sm text-slate-500">Real updates from your WhatsApp workspace, templates, campaigns, and deliveries.</p>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
+          {canEditNotifications && <div className="flex flex-wrap justify-end gap-2">
             {selectedIds.size > 0 && (
               <button
                 type="button"
@@ -186,7 +189,7 @@ export default function Notifications() {
             >
               <CheckCheck className="h-4 w-4" /> Mark all as read
             </button>
-          </div>
+          </div>}
         </div>
 
         <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -230,7 +233,7 @@ export default function Notifications() {
               <p className="mt-1 text-sm text-slate-400">New workspace activity will appear here.</p>
             </div>
           )}
-          <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3">
+          {canEditNotifications && <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-3">
             <input
               type="checkbox"
               aria-label="Select all notifications on this page"
@@ -242,17 +245,17 @@ export default function Notifications() {
             <span className="text-xs font-semibold text-slate-500">
               {selectedIds.size ? `${selectedIds.size} selected` : 'Select notifications to mark them in bulk'}
             </span>
-          </div>
+          </div>}
           <div className="divide-y divide-slate-100">
             {data?.notifications.map((notification) => (
               <article key={notification.id} className={`flex gap-4 p-5 transition ${notification.read ? 'bg-white' : 'bg-emerald-50/40'}`}>
-                <input
-                  type="checkbox"
-                  aria-label={`Select ${notification.title}`}
-                  checked={selectedIds.has(notification.id)}
-                  onChange={() => toggleSelected(notification.id)}
-                  className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-emerald-600"
-                />
+                {canEditNotifications && <input
+                    type="checkbox"
+                    aria-label={`Select ${notification.title}`}
+                    checked={selectedIds.has(notification.id)}
+                    onChange={() => toggleSelected(notification.id)}
+                    className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-emerald-600"
+                  />}
                 <div className={`mt-0.5 h-10 w-10 shrink-0 rounded-full text-center text-[10px] font-bold leading-10 ${severityClass(notification.severity)}`}>
                   {notification.type.slice(0, 3)}
                 </div>
@@ -267,7 +270,7 @@ export default function Notifications() {
                   <p className="mt-1 text-sm leading-6 text-slate-600">{notification.message}</p>
                   <div className="mt-3 flex items-center gap-3">
                     <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${severityClass(notification.severity)}`}>{typeLabels[notification.type]}</span>
-                    {!notification.read && (
+                    {canEditNotifications && !notification.read && (
                        <button
                          type="button"
                          disabled={markReadMutation.isPending}

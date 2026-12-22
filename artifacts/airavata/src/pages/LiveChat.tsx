@@ -26,6 +26,7 @@ import paperclipIcon from '@assets/attach-paperclip-symbol_(1)_1790885236833.png
 import sendIcon from '@assets/send_(1)_1790885629920.png';
 import profileIcon from '@assets/user_(1)_1790918538827.png';
 import { api } from '@/lib/api';
+import { canPerformAction, useAuth } from '@/context/AuthContext';
 import { Calendar as DatePicker } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { DateRange } from 'react-day-picker';
@@ -70,6 +71,7 @@ interface Message {
   sentAt?: string | null;
   deliveredAt?: string | null;
   readAt?: string | null;
+  sentByName?: string | null;
   whatsappMessageId?: string | null;
   failureReason?: string | null;
   metaErrorCode?: number | null;
@@ -184,10 +186,12 @@ function ContactAvatar({ className = '' }: { className?: string }) {
 }
 
 function LiveChatTemplateDialog({
+  contactId,
   contactPhone,
   onClose,
   onSent,
 }: {
+  contactId: string;
   contactPhone: string;
   onClose: () => void;
   onSent: () => Promise<void>;
@@ -258,6 +262,7 @@ function LiveChatTemplateDialog({
       await api.post('/templates/send-test', {
         templateId: selectedTemplate.id,
         to: contactPhone,
+        contactId,
         variables: isAuth ? [otpCode.trim()] : varValues.map(value => value.trim()),
       });
       await onSent();
@@ -1106,6 +1111,11 @@ function ContactProfilePanel({
 
 export default function LiveChat() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const canSendMessages = canPerformAction(user, 'live-chat', 'send');
+  const canUploadMedia = canPerformAction(user, 'live-chat', 'upload');
+  const canDeleteConversations = canPerformAction(user, 'live-chat', 'delete');
+  const canReadTemplates = canPerformAction(user, 'manage-templates', 'read');
   const [, setLocation] = useLocation();
   const searchParams = useSearch();
   const requestedConversationId = new URLSearchParams(searchParams).get('conversationId');
@@ -1840,7 +1850,7 @@ export default function LiveChat() {
             >
               {allVisibleSelected ? 'Deselect visible' : 'Select visible'}
             </button>
-            {selectedConversationIds.size > 0 && (
+            {canDeleteConversations && selectedConversationIds.size > 0 && (
               <button
                 type="button"
                 onClick={handleDeleteSelected}
@@ -1950,8 +1960,9 @@ export default function LiveChat() {
       {/* Middle Panel: Active Chat */}
       {activeConv ? (
         <div className="flex-1 flex flex-col min-w-0">
-          {showTemplateDialog && (
+          {showTemplateDialog && canSendMessages && canReadTemplates && (
             <LiveChatTemplateDialog
+              contactId={activeConv.contactId}
               contactPhone={activeConv.contactPhone}
               onClose={() => setShowTemplateDialog(false)}
               onSent={handleTemplateSent}
@@ -2065,6 +2076,11 @@ export default function LiveChat() {
                           )
                         )}
                         <div className="flex min-h-5 items-center justify-end gap-1.5 whitespace-nowrap mt-1.5">
+                          {msg.direction === 'OUTBOUND' && msg.sentByName && (
+                            <span className="mr-auto text-[10px] text-gray-500" data-testid={`text-message-sender-${msg.id}`}>
+                              Sent by {msg.sentByName}
+                            </span>
+                          )}
                           <span className="text-xs text-gray-500">{formatMessageTime(messageTime)}</span>
                           {msg.direction === 'OUTBOUND' && renderMessageStatus(msg)}
                         </div>
@@ -2213,7 +2229,7 @@ export default function LiveChat() {
                     </div>
 
                     {/* Direct WhatsApp template sender */}
-                    <button
+                    {canSendMessages && canReadTemplates && <button
                       onClick={() => {
                         setShowTemplateDialog(true);
                         setShowCannedMessages(false);
@@ -2225,9 +2241,10 @@ export default function LiveChat() {
                       aria-label="Send template"
                     >
                       <img src={letterIcon} alt="" aria-hidden="true" className="h-6 w-6 object-contain" />
-                    </button>
+                    </button>}
 
                     {/* Attachment button + popup menu */}
+                    {canUploadMedia && (
                     <div className="relative" ref={attachMenuRef}>
                       <button
                         onClick={() => setShowAttachMenu(p => !p)}
@@ -2266,6 +2283,7 @@ export default function LiveChat() {
                         onChange={handleFileChange}
                       />
                     </div>
+                    )}
                   </div>
 
                   <textarea
@@ -2275,12 +2293,13 @@ export default function LiveChat() {
                     value={messageInput}
                     onChange={e => setMessageInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder={attachment ? 'Add a caption (optional)...' : 'Type a message...'}
-                    className="min-h-[40px] min-w-0 max-h-32 flex-1 resize-none rounded-none border-x-0 border-t-0 border-b border-gray-300 bg-transparent px-2 py-2 text-base outline-none focus:border-[#3acd32] focus:ring-0"
+                    disabled={!canSendMessages}
+                    placeholder={!canSendMessages ? 'You have view-only access to this conversation' : attachment ? 'Add a caption (optional)...' : 'Type a message...'}
+                    className="min-h-[40px] min-w-0 max-h-32 flex-1 resize-none rounded-none border-x-0 border-t-0 border-b border-gray-300 bg-transparent px-2 py-2 text-base outline-none focus:border-[#3acd32] focus:ring-0 disabled:cursor-not-allowed disabled:text-gray-400"
                     rows={1}
                   />
 
-                  <div className="shrink-0">
+                  {canSendMessages && <div className="shrink-0">
                     <button
                       onClick={handleSend}
                       disabled={
@@ -2304,7 +2323,7 @@ export default function LiveChat() {
                             }}
                           />}
                     </button>
-                  </div>
+                  </div>}
                 </div>
               </div>
             ) : (
@@ -2312,12 +2331,12 @@ export default function LiveChat() {
                 <p className="text-sm text-orange-800">
                   The 24-hour customer service window has closed. You can only send approved Template Messages until the customer replies.
                 </p>
-                <button
+                {canSendMessages && canReadTemplates && <button
                   onClick={() => setShowTemplateDialog(true)}
                   className="mt-2 px-4 py-1.5 bg-white text-orange-700 text-sm font-medium border border-orange-200 rounded hover:bg-orange-100"
                 >
                   Send Template
-                </button>
+                </button>}
               </div>
             )}
           </div>

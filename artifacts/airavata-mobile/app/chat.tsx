@@ -31,6 +31,7 @@ import * as Notifications from 'expo-notifications';
 import { saveToAndroidDownloads } from '@/lib/saveToAndroidDownloads';
 import { API_DOMAIN } from '@/lib/apiConfig';
 import {
+  getAuthenticatedTenantUser,
   getTenantNotificationSummary,
   listTenantCannedMessages,
   markTenantConversationRead,
@@ -55,6 +56,11 @@ type TenantNotification = Awaited<ReturnType<typeof getTenantNotificationSummary
 type CannedMessage = Awaited<ReturnType<typeof listTenantCannedMessages>>['messages'][number];
 type MobileTemplate = Awaited<ReturnType<typeof listTenantTemplates>>['templates'][number];
 type PickedAttachment = { uri: string; name: string; mimeType: string; size?: number };
+type MobileSessionUser = {
+  isSubUser?: boolean;
+  permissions?: string[];
+  actionPermissions?: Record<string, string[]>;
+};
 const STATUS_TABS: StatusTab[] = ['Sent', 'Open', 'Closed'];
 const QUICK_EMOJIS = ['😀', '😂', '😊', '😍', '🥰', '🙏', '👍', '👏', '🎉', '❤️', '💐', '✨', '🌿', '✅', '🙂', '🤝', '🔥', '💯', '😃', '🤗', '💚', '📍', '📞', '🎁'];
 
@@ -88,9 +94,30 @@ export default function LiveChatScreen() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const { width: screenWidth } = useWindowDimensions();
   const messageInputRef = useRef<TextInput>(null);
+  const sessionQuery = useQuery({
+    queryKey: ['mobile-authenticated-user'],
+    queryFn: () => getAuthenticatedTenantUser({ cache: 'no-store' }),
+    retry: false,
+  });
+  const sessionUser = sessionQuery.data?.user as MobileSessionUser | undefined;
+  const can = (section: string, action: string) => {
+    if (!sessionUser) return false;
+    if (!sessionUser.isSubUser) return true;
+    return Boolean(
+      sessionUser.permissions?.includes(section) &&
+      sessionUser.actionPermissions?.[section]?.includes(action),
+    );
+  };
+  const canReadLiveChat = can('live-chat', 'read');
+  const canSendMessages = can('live-chat', 'send');
+  const canUploadMedia = can('live-chat', 'upload');
+  const canReadTemplates = can('manage-templates', 'read');
+  const canSendTemplates = canSendMessages && canReadTemplates;
+  const canReadNotifications = can('notifications', 'read');
+  const canEditNotifications = can('notifications', 'edit');
 
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || !canEditNotifications) return;
     let active = true;
 
     const registerCurrentDevice = async (token: string) => {
@@ -128,12 +155,13 @@ export default function LiveChatScreen() {
       active = false;
       tokenSubscription.remove();
     };
-  }, []);
+  }, [canEditNotifications]);
 
   const conversationsQuery = useQuery({
     queryKey: ['mobile-live-chat-conversations'],
     queryFn: () => listTenantConversations({ cache: 'no-store' }),
     refetchInterval: 10000,
+    enabled: canReadLiveChat,
   });
   const conversations = conversationsQuery.data?.conversations ?? [];
   const totalUnreadMessages = conversations.reduce((total, conversation) => total + Math.max(0, conversation.unread), 0);
@@ -144,19 +172,19 @@ export default function LiveChatScreen() {
   const messagesQuery = useQuery({
     queryKey: ['mobile-live-chat-messages', selected?.contactId],
     queryFn: () => listTenantConversationMessages(selected!.contactId, { cache: 'no-store' }),
-    enabled: Boolean(selected),
+    enabled: Boolean(selected && canReadLiveChat),
     refetchInterval: 10000,
   });
   const cannedMessagesQuery = useQuery({
     queryKey: ['mobile-canned-messages'],
     queryFn: () => listTenantCannedMessages({ cache: 'no-store' }),
-    enabled: Boolean(selected),
+    enabled: Boolean(selected && canReadLiveChat),
     staleTime: 300000,
   });
   const templatesQuery = useQuery({
     queryKey: ['mobile-live-chat-templates'],
     queryFn: () => listTenantTemplates({ cache: 'no-store' }),
-    enabled: Boolean(selected),
+    enabled: Boolean(selected && canSendTemplates),
     staleTime: 60000,
   });
   const cannedMessages = (cannedMessagesQuery.data?.messages ?? []).filter(item => {
@@ -174,6 +202,7 @@ export default function LiveChatScreen() {
     queryKey: ['mobile-unread-notification-count'],
     queryFn: () => getTenantNotificationSummary({ cache: 'no-store' }),
     refetchInterval: 30000,
+    enabled: canReadNotifications,
   });
   const markReadMutation = useMutation({
     mutationFn: (id: string) => markTenantNotificationRead(id),
@@ -225,6 +254,7 @@ export default function LiveChatScreen() {
       sendTenantTemplateMessage({
         templateId: input.templateId,
         to: input.phone,
+        contactId: input.contactId,
         variables: input.variables,
       }),
     onSuccess: async (_result, input) => {
@@ -252,11 +282,11 @@ export default function LiveChatScreen() {
   };
   const send = () => {
     const body = draft.trim();
-    if (!selected || !body || sendMutation.isPending || !selected.windowOpen) return;
+    if (!canSendMessages || !selected || !body || sendMutation.isPending || !selected.windowOpen) return;
     sendMutation.mutate({ contactId: selected.contactId, body });
   };
   const sendAttachment = () => {
-    if (!selected || !attachment || !selected.windowOpen || mediaMutation.isPending) return;
+    if (!canSendMessages || !canUploadMedia || !selected || !attachment || !selected.windowOpen || mediaMutation.isPending) return;
     mediaMutation.mutate({ contactId: selected.contactId, file: attachment, caption: draft.trim() });
   };
   const selectTemplate = (template: MobileTemplate) => {
@@ -269,7 +299,7 @@ export default function LiveChatScreen() {
     setTemplateValues(values);
   };
   const sendTemplate = () => {
-    if (!selected || !selectedTemplate || templateMutation.isPending) return;
+    if (!canSendTemplates || !selected || !selectedTemplate || templateMutation.isPending) return;
     const isAuth = selectedTemplate.category.toUpperCase() === 'AUTHENTICATION';
     const indices = isAuth ? [1] : templateVariableIndices;
     const missing = indices.findIndex((_index, position) => !templateValues[position]?.trim());
@@ -341,6 +371,30 @@ export default function LiveChatScreen() {
   };
   const webInsets = Platform.OS === 'web' ? { paddingTop: 67, paddingBottom: 34 } : null;
 
+  if (sessionQuery.isLoading) {
+    return <SafeAreaView style={[styles.safe, styles.center, { backgroundColor: colors.background }]}><ActivityIndicator color={colors.primary} /></SafeAreaView>;
+  }
+  if (sessionQuery.isError || !sessionUser) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.center, { backgroundColor: colors.background }]}>
+        <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Your session could not be loaded.</Text>
+        <Pressable onPress={() => void signOut()} style={[styles.sheetPrimaryButton, { backgroundColor: colors.primary }]}>
+          <Text style={{ color: colors.primaryForeground, fontWeight: '700' }}>Sign in again</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+  if (!canReadLiveChat) {
+    return (
+      <SafeAreaView style={[styles.safe, styles.center, { backgroundColor: colors.background }]}>
+        <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Live Chat access is not enabled for this profile.</Text>
+        <Pressable accessibilityLabel="Sign out" onPress={() => void signOut()} style={[styles.sheetPrimaryButton, { backgroundColor: colors.primary }]}>
+          <Text style={{ color: colors.primaryForeground, fontWeight: '700' }}>Sign out</Text>
+        </Pressable>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }, webInsets]}>
       {selected ? (
@@ -355,7 +409,7 @@ export default function LiveChatScreen() {
                 {selected.contactPhone} · {selected.windowOpen ? '24h window open' : '24h window closed'}
               </Text>
             </View>
-            <NotificationCount count={totalUnreadMessages} colors={colors} onPress={() => setNotificationsOpen(true)} />
+            {canReadNotifications && <NotificationCount count={totalUnreadMessages} colors={colors} onPress={() => setNotificationsOpen(true)} />}
           </View>
           {messagesQuery.isError ? (
             <ErrorPanel message="Could not load this conversation." onRetry={() => void messagesQuery.refetch()} colors={colors} />
@@ -375,9 +429,10 @@ export default function LiveChatScreen() {
             />
           )}
           <View style={[styles.composer, { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 10) }]}>
-            {!selected.windowOpen ? (
+            {!selected.windowOpen && canSendTemplates ? (
               <Text style={[styles.closedNotice, { color: colors.mutedForeground }]}>The 24-hour reply window is closed. Send an approved template to continue.</Text>
             ) : null}
+            {!canSendMessages ? <Text style={[styles.closedNotice, { color: colors.mutedForeground }]}>You have view-only access to this conversation.</Text> : null}
             {attachment ? (
               <View style={[styles.attachmentPreview, { backgroundColor: colors.background, borderColor: colors.border }]}>
                 <Feather name="paperclip" size={16} color={colors.primary} />
@@ -393,41 +448,41 @@ export default function LiveChatScreen() {
               </View>
             ) : null}
             <View style={styles.composerActions}>
-              <Pressable testID="live-chat-emoji-button" accessibilityLabel="Open emoji picker" onPress={() => setEmojiOpen(true)} style={styles.composerIcon}>
+              {canSendMessages && <Pressable testID="live-chat-emoji-button" accessibilityLabel="Open emoji picker" onPress={() => setEmojiOpen(true)} style={styles.composerIcon}>
                 <Feather name="smile" size={21} color={colors.mutedForeground} />
-              </Pressable>
-              <Pressable testID="live-chat-quick-replies-button" accessibilityLabel="Open quick replies" onPress={() => { setCannedSearch(''); setCannedOpen(true); }} style={styles.composerIcon}>
+              </Pressable>}
+              {canSendMessages && <Pressable testID="live-chat-quick-replies-button" accessibilityLabel="Open quick replies" onPress={() => { setCannedSearch(''); setCannedOpen(true); }} style={styles.composerIcon}>
                 <Feather name="message-square" size={20} color={colors.mutedForeground} />
-              </Pressable>
-              <Pressable testID="live-chat-template-button" accessibilityLabel="Send template" onPress={() => { setSelectedTemplateId(''); setTemplateValues([]); setTemplateOpen(true); }} style={styles.composerIcon}>
+              </Pressable>}
+              {canSendTemplates && <Pressable testID="live-chat-template-button" accessibilityLabel="Send template" onPress={() => { setSelectedTemplateId(''); setTemplateValues([]); setTemplateOpen(true); }} style={styles.composerIcon}>
                 <Feather name="file-text" size={20} color={colors.mutedForeground} />
-              </Pressable>
-              <Pressable testID="live-chat-attachment-button" accessibilityLabel="Attach a file" disabled={!selected.windowOpen} onPress={() => setAttachmentOpen(true)} style={[styles.composerIcon, !selected.windowOpen && styles.disabledIcon]}>
+              </Pressable>}
+              {canSendMessages && canUploadMedia && <Pressable testID="live-chat-attachment-button" accessibilityLabel="Attach a file" disabled={!selected.windowOpen} onPress={() => setAttachmentOpen(true)} style={[styles.composerIcon, !selected.windowOpen && styles.disabledIcon]}>
                 <Feather name="paperclip" size={20} color={colors.mutedForeground} />
-              </Pressable>
+              </Pressable>}
             </View>
             <View style={styles.composerInputRow}>
               <TextInput
                 accessibilityLabel="Type a message"
                 ref={messageInputRef}
-                editable={selected.windowOpen && !sendMutation.isPending && !mediaMutation.isPending}
+                editable={canSendMessages && selected.windowOpen && !sendMutation.isPending && !mediaMutation.isPending}
                 onChangeText={setDraft}
                 onSubmitEditing={send}
                 contextMenuHidden={false}
-                placeholder={attachment ? 'Add a caption...' : 'Type a message...'}
+                placeholder={!canSendMessages ? 'View-only access' : attachment ? 'Add a caption...' : 'Type a message...'}
                 placeholderTextColor={colors.mutedForeground}
                 returnKeyType="send"
                 style={[styles.messageInput, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
                 value={draft}
               />
-              <Pressable
+              {canSendMessages && <Pressable
                 accessibilityLabel="Send message"
                 disabled={(!draft.trim() && !attachment) || !selected.windowOpen || sendMutation.isPending || mediaMutation.isPending}
                 onPress={attachment ? sendAttachment : send}
                 style={[styles.sendButton, { backgroundColor: colors.primary, opacity: (!draft.trim() && !attachment) || !selected.windowOpen ? 0.45 : 1 }]}
               >
                 {sendMutation.isPending || mediaMutation.isPending ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Feather name="send" size={17} color={colors.primaryForeground} />}
-              </Pressable>
+              </Pressable>}
             </View>
             {sendMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{sendMutation.error.message}</Text> : null}
             {mediaMutation.isError ? <Text style={[styles.sendError, { color: colors.destructive }]}>{mediaMutation.error.message}</Text> : null}
@@ -468,7 +523,7 @@ export default function LiveChatScreen() {
               </Pressable>
             </Pressable>
           </Modal>
-          <Modal visible={templateOpen} transparent animationType="slide" onRequestClose={() => setTemplateOpen(false)}>
+          <Modal visible={templateOpen && canSendTemplates} transparent animationType="slide" onRequestClose={() => setTemplateOpen(false)}>
             <Pressable style={styles.modalScrim} onPress={() => setTemplateOpen(false)}>
               <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, styles.templateSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <SheetHeading title="Send template" onClose={() => setTemplateOpen(false)} colors={colors} />
@@ -511,7 +566,7 @@ export default function LiveChatScreen() {
               </Pressable>
             </Pressable>
           </Modal>
-          <Modal visible={attachmentOpen} transparent animationType="slide" onRequestClose={() => setAttachmentOpen(false)}>
+          <Modal visible={attachmentOpen && canSendMessages && canUploadMedia} transparent animationType="slide" onRequestClose={() => setAttachmentOpen(false)}>
             <Pressable style={styles.modalScrim} onPress={() => setAttachmentOpen(false)}>
               <Pressable onPress={event => event.stopPropagation()} style={[styles.bottomSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <SheetHeading title="Attach a file" onClose={() => setAttachmentOpen(false)} colors={colors} />
@@ -535,7 +590,7 @@ export default function LiveChatScreen() {
               <Text style={[styles.smallText, { color: colors.mutedForeground }]}>WhatsApp conversations</Text>
             </View>
             <View style={styles.headerActions}>
-              <NotificationCount count={totalUnreadMessages} colors={colors} onPress={() => setNotificationsOpen(true)} />
+              {canReadNotifications && <NotificationCount count={totalUnreadMessages} colors={colors} onPress={() => setNotificationsOpen(true)} />}
               <Pressable accessibilityLabel="Sign out" onPress={() => void signOut()} style={styles.iconButton}>
                 <Feather name="log-out" size={20} color={colors.mutedForeground} />
               </Pressable>
@@ -587,7 +642,7 @@ export default function LiveChatScreen() {
         </View>
       )}
       <NotificationSheet
-        visible={notificationsOpen}
+        visible={notificationsOpen && canReadNotifications}
         notifications={notificationQuery.data?.notifications ?? []}
         unreadCount={notificationQuery.data?.unreadCount ?? 0}
         loading={notificationQuery.isLoading}
@@ -596,6 +651,7 @@ export default function LiveChatScreen() {
         markingId={markReadMutation.variables}
         width={screenWidth}
         colors={colors}
+        canEdit={canEditNotifications}
         onClose={() => setNotificationsOpen(false)}
         onRetry={() => void notificationQuery.refetch()}
         onMarkRead={(id) => markReadMutation.mutate(id)}
@@ -613,6 +669,7 @@ function MessageBubble({ message, colors }: { message: Message; colors: ReturnTy
       <View style={[styles.bubble, { backgroundColor: outgoing ? colors.whatsappOutgoing : colors.whatsappIncoming, borderColor: colors.border }]}>
         {message.mediaType ? <MessageMedia message={message} colors={colors} /> : null}
         {message.body && !mediaPlaceholder ? <Text selectable style={[styles.messageText, { color: colors.foreground }]}>{message.body}</Text> : null}
+        {outgoing && message.sentByName ? <Text style={[styles.timeText, { color: colors.mutedForeground }]}>Sent by {message.sentByName}</Text> : null}
         <Text style={[styles.timeText, { color: colors.mutedForeground }]}>{formatTime(message.createdAt)}</Text>
       </View>
     </View>
@@ -846,6 +903,7 @@ function NotificationSheet({
   markingId,
   width,
   colors,
+  canEdit,
   onClose,
   onRetry,
   onMarkRead,
@@ -860,6 +918,7 @@ function NotificationSheet({
   markingId?: string;
   width: number;
   colors: ReturnType<typeof useColors>;
+  canEdit: boolean;
   onClose: () => void;
   onRetry: () => void;
   onMarkRead: (id: string) => void;
@@ -886,7 +945,7 @@ function NotificationSheet({
               <Feather name="x" size={22} color={colors.mutedForeground} />
             </Pressable>
           </View>
-          {unreadCount > 0 ? (
+          {canEdit && unreadCount > 0 ? (
             <Pressable
               accessibilityRole="button"
               disabled={markingAll}
@@ -915,7 +974,7 @@ function NotificationSheet({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${item.read ? 'Read' : 'Unread'} notification: ${item.title}`}
-                  disabled={item.read || markingId === item.id}
+                  disabled={!canEdit || item.read || markingId === item.id}
                   onPress={() => onMarkRead(item.id)}
                   style={({ pressed }) => [styles.notificationRow, { borderBottomColor: colors.border, opacity: pressed ? 0.72 : 1 }]}
                 >

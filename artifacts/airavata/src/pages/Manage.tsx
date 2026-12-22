@@ -12,6 +12,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import { useLocation } from 'wouter';
+import UserProfilesTab from '../components/manage/UserProfilesTab';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ApiKeyRecord { id: string; label: string; keyPrefix: string; lastUsedAt: string | null; createdAt: string; }
@@ -1003,11 +1004,12 @@ function ServicePricingTab() {
 }
 
 // ── Main Page ─────────────────────────────────────────────────────────────────
-type TabId = 'api' | 'agents' | 'phone' | 'canned' | 'livechat' | 'attributes' | 'tags' | 'pricing';
+type TabId = 'api' | 'profiles' | 'agents' | 'phone' | 'canned' | 'livechat' | 'attributes' | 'tags' | 'pricing';
 const SERVICE_PRICING_ACCOUNT_EMAIL = 'autogamma@wassup.com';
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: 'api',        label: 'API key',           icon: Key },
+  { id: 'profiles',   label: 'User Profiles',     icon: Users },
   { id: 'agents',     label: 'Agents',             icon: Users },
   { id: 'phone',      label: 'Manage Phone Number',icon: Phone },
   { id: 'canned',     label: 'Canned Message',     icon: MessageSquare },
@@ -1023,12 +1025,13 @@ export default function Manage() {
   const { user, logout } = useAuth();
   const canManageServicePricing =
     user?.email.trim().toLowerCase() === SERVICE_PRICING_ACCOUNT_EMAIL;
-  const visibleTabs = canManageServicePricing
-    ? TABS
-    : TABS.filter(tab => tab.id !== 'pricing');
+  const visibleTabs = TABS.filter(tab =>
+    (canManageServicePricing || tab.id !== 'pricing') &&
+    (!user?.isSubUser || (tab.id !== 'api' && tab.id !== 'profiles')),
+  );
   const initialTab: TabId = visibleTabs.some(tab => tab.id === requestedTab)
     ? requestedTab as TabId
-    : 'api';
+    : visibleTabs[0]?.id ?? 'api';
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -1084,12 +1087,9 @@ export default function Manage() {
         </div>
 
         {/* Content */}
-        <div className={`min-w-0 flex-1 min-h-[400px] ${
-          activeTab === 'meta'
-            ? 'overflow-visible'
-            : 'overflow-hidden rounded-xl border bg-white shadow-sm'
-        }`}>
+        <div className="min-w-0 flex-1 min-h-[400px] overflow-hidden rounded-xl border bg-white shadow-sm">
           {activeTab === 'api'        && <ApiKeysTab />}
+          {activeTab === 'profiles' && !user?.isSubUser && <UserProfilesTab />}
           {activeTab === 'agents'     && <AgentsTab />}
           {activeTab === 'phone'      && <PhoneNumbersTab />}
           {activeTab === 'canned'     && <CannedMessagesTab />}

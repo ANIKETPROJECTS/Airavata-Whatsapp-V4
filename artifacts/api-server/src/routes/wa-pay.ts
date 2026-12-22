@@ -272,6 +272,7 @@ async function recordOutboundMessage(
   contactId: mongoose.Types.ObjectId,
   messageId: string,
   body: string,
+  actor?: AuthRequest["actor"],
 ): Promise<void> {
   try {
     await MessageModel.create({
@@ -282,6 +283,8 @@ async function recordOutboundMessage(
       whatsappMessageId: messageId,
       status: "SENT",
       sentAt: new Date(),
+      sentByUserId: new mongoose.Types.ObjectId(actor?.id ?? String(userId)),
+      ...(actor?.isSubUser ? { sentByName: actor.name } : {}),
     });
   } catch (error) {
     logger.warn(
@@ -726,6 +729,7 @@ router.post("/wa-pay/orders", async (req: AuthRequest, res) => {
       contactId,
       sent.messageId,
       `WhatsApp payment request ${referenceId} for ₹${(amounts.amountValue / 100).toFixed(2)}`,
+      req.actor,
     );
     res.status(201).json(apiOrder(saved ?? order));
   } catch (error) {
@@ -1045,7 +1049,7 @@ router.post("/wa-pay/orders/:id/status", async (req: AuthRequest, res) => {
       description: parsed.data.description?.trim() || undefined,
     });
     const messageBody = parsed.data.description?.trim() || `Payment status: ${parsed.data.status}`;
-    await recordOutboundMessage(userId, order.contactId, sent.messageId, messageBody);
+    await recordOutboundMessage(userId, order.contactId, sent.messageId, messageBody, req.actor);
     const updated = await WaPayOrderModel.findOneAndUpdate(
       { _id: order._id, userId },
       { $set: { orderStatus: parsed.data.status } },

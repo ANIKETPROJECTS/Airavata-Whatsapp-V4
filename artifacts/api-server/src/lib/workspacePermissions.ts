@@ -1,0 +1,201 @@
+export const WORKSPACE_PERMISSION_SECTIONS = [
+  { id: "dashboard", label: "Dashboard", actions: ["read"] },
+  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload", "delete"] },
+  { id: "contacts", label: "Contacts", actions: ["read", "create", "edit", "delete", "upload", "export"] },
+  { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
+  { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "export"] },
+  { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
+  { id: "manage-templates", label: "Manage Templates", actions: ["read", "edit", "delete"] },
+  { id: "flow-builder", label: "Flow Builder", actions: ["read", "create", "edit", "delete", "publish", "send"] },
+  { id: "chatbot", label: "Chatbot", actions: ["read", "create", "edit", "delete", "publish"] },
+  { id: "integration", label: "Integration", actions: ["read", "create", "edit", "delete"] },
+  { id: "group", label: "Groups & Tags", actions: ["read", "create", "edit", "delete"] },
+  { id: "catalogue", label: "Catalogue", actions: ["read", "create", "edit", "delete", "upload"] },
+  { id: "wa-pay", label: "WhatsApp Pay", actions: ["read", "create", "edit", "delete", "export"] },
+  { id: "manage", label: "Manage Workspace", actions: ["read", "edit"] },
+  { id: "profile", label: "Profile", actions: ["read", "edit"] },
+  { id: "credits", label: "Credits", actions: ["read"] },
+  { id: "notifications", label: "Notifications", actions: ["read", "edit"] },
+] as const;
+
+export type WorkspaceSection = (typeof WORKSPACE_PERMISSION_SECTIONS)[number]["id"];
+export type WorkspaceAction = (typeof WORKSPACE_PERMISSION_SECTIONS)[number]["actions"][number];
+export type WorkspaceAccess = Partial<Record<WorkspaceSection, WorkspaceAction[]>>;
+
+const ACTIONS_BY_SECTION = new Map<string, Set<string>>(
+  WORKSPACE_PERMISSION_SECTIONS.map((section) => [section.id, new Set(section.actions)]),
+);
+
+export function normalizeWorkspaceAccess(value: unknown): WorkspaceAccess {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const input = value as Record<string, unknown>;
+  const access: WorkspaceAccess = {};
+  for (const [section, supportedActions] of ACTIONS_BY_SECTION) {
+    const rawActions = input[section];
+    if (!Array.isArray(rawActions)) continue;
+    const actions = [...new Set(rawActions.filter(
+      (action): action is WorkspaceAction =>
+        typeof action === "string" && supportedActions.has(action),
+    ))];
+    if (actions.length > 0 && supportedActions.has("read")) {
+      actions.unshift("read");
+      access[section as WorkspaceSection] = [...new Set(actions)];
+      continue;
+    }
+    if (actions.length > 0) access[section as WorkspaceSection] = actions;
+  }
+  return access;
+}
+
+export function workspaceSectionsForAccess(access: WorkspaceAccess): string[] {
+  return Object.entries(access)
+    .filter(([, actions]) => Array.isArray(actions) && actions.length > 0)
+    .map(([section]) => section);
+}
+
+type RequiredAccess = { section: WorkspaceSection; action: WorkspaceAction };
+
+function genericAction(method: string): WorkspaceAction {
+  switch (method.toUpperCase()) {
+    case "GET":
+    case "HEAD":
+      return "read";
+    case "POST":
+      return "create";
+    case "PUT":
+    case "PATCH":
+      return "edit";
+    case "DELETE":
+      return "delete";
+    default:
+      return "edit";
+  }
+}
+
+export function requiredWorkspaceAccess(pathname: string, method: string): RequiredAccess[] | "owner-only" | null {
+  const path = pathname.split("?")[0]!.replace(/^\/api(?=\/|$)/, "") || "/";
+  const verb = method.toUpperCase();
+
+  if (path === "/auth/me" || path === "/auth/logout" || path === "/user-profiles") {
+    return path === "/user-profiles" ? "owner-only" : null;
+  }
+  if (path.startsWith("/user-profiles/")) return "owner-only";
+
+  // Staff must never be able to manage credentials that grant access outside
+  // their permission tree, or perform account-level administration.
+  if (
+    path.startsWith("/apikeys") ||
+    path.startsWith("/master-admin") ||
+    path.startsWith("/admin") ||
+    path.startsWith("/billing/add-credits") ||
+    path.startsWith("/client-webhooks") ||
+    path.startsWith("/webhooks") ||
+    path === "/whatsapp/onboard" ||
+    path.startsWith("/integration/facebook/connect") ||
+    path.startsWith("/integration/facebook/recovery") ||
+    path.startsWith("/integration/facebook/restore")
+  ) return "owner-only";
+
+  if (path.startsWith("/conversations")) {
+    if (path.endsWith("/messages") && verb === "GET") return [{ section: "live-chat", action: "read" }];
+    if (path.includes("/messages")) return [{ section: "live-chat", action: "send" }];
+    if (path.endsWith("/media")) {
+      return [
+        { section: "live-chat", action: "send" },
+        { section: "live-chat", action: "upload" },
+      ];
+    }
+    if (path.endsWith("/bulk-delete")) return [{ section: "live-chat", action: "delete" }];
+    if (path.endsWith("/read")) return [{ section: "live-chat", action: "read" }];
+    if (path.endsWith("/status")) return [{ section: "live-chat", action: "edit" }];
+    return [{ section: "live-chat", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/media/")) return [{ section: "live-chat", action: "read" }];
+
+  if (/^\/contacts\/[^/]+\/campaigns(?:\/|$)/.test(path)) {
+    return [{ section: "campaigns-report", action: "read" }];
+  }
+  if (path.startsWith("/contacts")) {
+    if (path.endsWith("/import")) return [{ section: "contacts", action: "upload" }];
+    if (path.endsWith("/export")) return [{ section: "contacts", action: "export" }];
+    if (path.includes("/bulk-delete")) return [{ section: "contacts", action: "delete" }];
+    if (path.includes("/bulk-group") || path.includes("/bulk-tag")) return [{ section: "contacts", action: "edit" }];
+    return [{ section: "contacts", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/groups") || path.startsWith("/tags")) {
+    return [{ section: "group", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/audience-segments")) {
+    if (path.endsWith("/preview")) return [{ section: "create-campaign", action: "read" }];
+    return [{ section: "create-campaign", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/campaigns")) {
+    if (path.endsWith("/header-media")) return [{ section: "create-campaign", action: "upload" }];
+    if (path.endsWith("/enroll")) return [{ section: "create-campaign", action: "send" }];
+    if (path.endsWith("/estimate") || path.endsWith("/preview")) return [{ section: "create-campaign", action: "read" }];
+    if (path.includes("/export")) return [{ section: "campaigns-report", action: "export" }];
+    if (verb === "GET") return [{ section: "campaigns-report", action: "read" }];
+    return [{ section: "create-campaign", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/templates")) {
+    if (path.includes("/header-media")) return [{ section: "add-template", action: "upload" }];
+    if (path.includes("/send-test") && path.endsWith("/status")) return [{ section: "add-template", action: "read" }];
+    if (path.includes("/send-test")) return [{ section: "add-template", action: "send" }];
+    if (path.endsWith("/sync")) return [{ section: "manage-templates", action: "read" }];
+    if (verb === "POST" && path === "/templates") return [{ section: "add-template", action: "create" }];
+    if (verb === "DELETE") return [{ section: "manage-templates", action: "delete" }];
+    if (verb === "POST") return [{ section: "add-template", action: "create" }];
+    return [{ section: "manage-templates", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/flows")) {
+    if (path.endsWith("/publish") || path.endsWith("/unpublish")) return [{ section: "flow-builder", action: "publish" }];
+    if (path.endsWith("/send")) return [{ section: "flow-builder", action: "send" }];
+    if (path.endsWith("/sync")) return [{ section: "flow-builder", action: "edit" }];
+    return [{ section: "flow-builder", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/chatbot")) {
+    if (path.includes("/restore")) return [{ section: "chatbot", action: "edit" }];
+    if (path.includes("/pricing/lookup") || path.includes("/responses") || path.includes("/history") || path.includes("/analytics") || path.includes("/logs") || path.includes("/executions/query")) {
+      return [{ section: "chatbot", action: "read" }];
+    }
+    if (path.includes("/test-api")) return [{ section: "chatbot", action: "edit" }];
+    return [{ section: "chatbot", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/meta/") || path.startsWith("/integration/") || path.startsWith("/whatsapp/")) {
+    return [{ section: "integration", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/catalog") || path.startsWith("/catalogue")) {
+    if (path.includes("/import") || path.includes("/upload")) return [{ section: "catalogue", action: "upload" }];
+    return [{ section: "catalogue", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/wa-pay")) {
+    if (path.endsWith("/refund")) return [{ section: "wa-pay", action: "edit" }];
+    if (path.endsWith("/export")) return [{ section: "wa-pay", action: "export" }];
+    if (path.endsWith("/verify") || path.endsWith("/status") || path.includes("/settings")) return [{ section: "wa-pay", action: "edit" }];
+    return [{ section: "wa-pay", action: genericAction(verb) }];
+  }
+  if (path.startsWith("/profile")) return [{ section: "profile", action: genericAction(verb) }];
+  if (path.startsWith("/notifications")) {
+    return [{ section: "notifications", action: verb === "GET" ? "read" : "edit" }];
+  }
+  if (path.startsWith("/dashboard") || path.startsWith("/messages/stats") || path.startsWith("/meta-insights")) {
+    return [{ section: "dashboard", action: "read" }];
+  }
+  if (path.startsWith("/billing") || path.startsWith("/messaging-usage")) {
+    return [{ section: "credits", action: genericAction(verb) }];
+  }
+  if (
+    path.startsWith("/agents") ||
+    path.startsWith("/canned-messages") ||
+    path.startsWith("/livechat-settings") ||
+    path.startsWith("/phonenumbers") ||
+    path.startsWith("/whatsapp-profile") ||
+    path.startsWith("/attributes") ||
+    path.startsWith("/service-pricing")
+  ) {
+    if (path.startsWith("/attributes")) return [{ section: "contacts", action: genericAction(verb) }];
+    if (path.startsWith("/canned-messages") && verb === "GET") return [{ section: "live-chat", action: "read" }];
+    return [{ section: "manage", action: genericAction(verb) }];
+  }
+  return "owner-only";
+}

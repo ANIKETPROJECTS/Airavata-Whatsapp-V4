@@ -1611,6 +1611,8 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       }
       const campaign = await CampaignModel.create([{
         userId, name, type, templateId: new mongoose.Types.ObjectId(templateId),
+        createdBy: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
+        ...(req.actor?.isSubUser ? { createdByName: req.actor.name } : {}),
         audience: { contactIds: [], groupIds: [] }, variableValues, headerValues,
         scheduledAt: scheduledAt ? new Date(scheduledAt) : undefined,
         status: "PREPARING",
@@ -1721,6 +1723,8 @@ router.post("/campaigns", authenticate, async (req: AuthRequest, res) => {
       [
         {
           userId,
+          createdBy: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
+          ...(req.actor?.isSubUser ? { createdByName: req.actor.name } : {}),
           name,
           type,
           ...(templateId ? { templateId: new mongoose.Types.ObjectId(templateId) } : {}),

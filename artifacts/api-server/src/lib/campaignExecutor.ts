@@ -212,6 +212,8 @@ export async function executeCampaignSend(input: ExecuteCampaignSendInput) {
       whatsappMessageId,
       status: "SENT",
       sentAt: new Date(),
+      sentByUserId: campaign.createdBy ?? userId,
+      ...(campaign.createdByName ? { sentByName: campaign.createdByName } : {}),
       ...(templateComponents ? getTemplateMessageMediaFields(templateComponents) : {}),
     });
     await CampaignRecipientModel.updateOne(
@@ -250,6 +252,8 @@ export async function executeCampaignSend(input: ExecuteCampaignSendInput) {
       ...(flow ? { flowId: flow._id } : {}),
       status: "FAILED",
       failureReason: reason,
+      sentByUserId: campaign.createdBy ?? userId,
+      ...(campaign.createdByName ? { sentByName: campaign.createdByName } : {}),
     });
     await CampaignModel.updateOne({ _id: campaignId, userId }, { $inc: { "stats.failed": 1 } });
     logger.error({ err: reason, campaignId: String(campaignId), contactId: String(contactId) }, "Campaign executor send failed");

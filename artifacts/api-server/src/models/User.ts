@@ -3,6 +3,10 @@ import { invalidatePerformanceCache } from "../lib/performanceCache";
 const userSchema = new Schema(
   {
     businessName: { type: String, required: true, trim: true },
+    accountType: { type: String, enum: ["owner", "sub_user"], default: "owner", index: true },
+    parentUserId: { type: Schema.Types.ObjectId, ref: "User", index: true },
+    displayName: { type: String, trim: true },
+    accessPermissions: { type: Schema.Types.Mixed, default: {} },
     tenantDatabaseName: { type: String, trim: true, unique: true, sparse: true },
     email: {
       type: String,

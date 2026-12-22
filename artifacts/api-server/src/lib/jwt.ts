@@ -7,6 +7,7 @@ export interface JwtPayload {
   userId: string;
   email: string;
   kind?: "user" | "master";
+  subUserId?: string;
 }
 
 const EXPIRY = "7d";

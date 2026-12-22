@@ -159,7 +159,7 @@ router.get("/master-admin/me", (_req, res) => {
 
 router.get("/master-admin/users", async (_req, res) => {
   try {
-    const users = await UserModel.find()
+    const users = await UserModel.find({ accountType: { $ne: "sub_user" } })
       .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
       .sort({ createdAt: -1 })
       .lean();
@@ -265,7 +265,7 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
     const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const id = validId(rawId);
     if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-    const existingUser = await UserModel.findById(id)
+    const existingUser = await UserModel.findOne({ _id: id, accountType: { $ne: "sub_user" } })
       .select("businessName phone email isProtectedMasterAdmin aiSmartBotEnabled aiSmartBotKnowledge +aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
       .lean();
     if (!existingUser) { res.status(404).json({ error: "User not found" }); return; }
@@ -440,7 +440,11 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
     }
     let user: any;
     try {
-      user = await UserModel.findByIdAndUpdate(id, { $set: update }, { returnDocument: "after", runValidators: true })
+      user = await UserModel.findOneAndUpdate(
+        { _id: id, accountType: { $ne: "sub_user" } },
+        { $set: update },
+        { returnDocument: "after", runValidators: true },
+      )
         .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
         .lean();
     } catch (error) {
@@ -477,7 +481,10 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
 router.get("/master-admin/notifications", async (_req, res) => {
   try {
     const today = todayInIndia();
-    const users = await UserModel.find({ isProtectedMasterAdmin: { $ne: true } })
+    const users = await UserModel.find({
+      isProtectedMasterAdmin: { $ne: true },
+      accountType: { $ne: "sub_user" },
+    })
       .select("_id businessName email servicePaidThroughDate active")
       .sort({ servicePaidThroughDate: 1, businessName: 1 })
       .lean();
@@ -511,7 +518,7 @@ router.get("/master-admin/notifications", async (_req, res) => {
 router.delete("/master-admin/users/:id", async (req, res) => {
   const id = validId(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-  const user = await UserModel.findById(id)
+  const user = await UserModel.findOne({ _id: id, accountType: { $ne: "sub_user" } })
     .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
     .lean();
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
@@ -558,7 +565,11 @@ router.post("/master-admin/users/:id/credits", async (req, res) => {
     res.status(400).json({ error: "A whole-number credit amount from 1 to 100,000 is required" });
     return;
   }
-  const user = await UserModel.findByIdAndUpdate(id, { $inc: { creditBalance: amount } }, { returnDocument: "after" }).lean();
+  const user = await UserModel.findOneAndUpdate(
+    { _id: id, accountType: { $ne: "sub_user" } },
+    { $inc: { creditBalance: amount } },
+    { returnDocument: "after" },
+  ).lean();
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   await CreditTransactionModel.create({ userId: id, type: "PURCHASE", amount, balanceAfter: user.creditBalance ?? 0, description: req.body?.description || "Master Admin credit top-up" });
   res.json({ balance: user.creditBalance ?? 0 });
@@ -574,7 +585,7 @@ router.post("/master-admin/users/:id/credits/adjust", async (req, res) => {
     return;
   }
 
-  const query: Record<string, unknown> = { _id: id };
+  const query: Record<string, unknown> = { _id: id, accountType: { $ne: "sub_user" } };
   if (direction === "deduct") query.creditBalance = { $gte: amount };
   const user = await UserModel.findOneAndUpdate(
     query,
@@ -661,7 +672,7 @@ router.get("/master-admin/users/:id/report", async (req, res) => {
     .limit(50)
     .select("type amount balanceAfter description createdAt")
     .lean();
-  const user = await UserModel.findById(id)
+  const user = await UserModel.findOne({ _id: id, accountType: { $ne: "sub_user" } })
     .select("businessName email createdAt serviceStartDate servicePaidThroughDate creditBalance active role metaWabaConnected isProtectedMasterAdmin")
     .lean();
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
@@ -688,9 +699,10 @@ router.get("/master-admin/analytics", async (req, res) => {
   const rangeDays = Math.min(365, Math.max(7, Number(req.query.range) || 30));
   const since = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
   const [users, activeUsers, connectedUsers, credits, recentTransactions, dailyActivity, typeBreakdown, topUserUsage] = await Promise.all([
-    UserModel.countDocuments(),
-    UserModel.countDocuments({ active: { $ne: false } }),
+    UserModel.countDocuments({ accountType: { $ne: "sub_user" } }),
+    UserModel.countDocuments({ active: { $ne: false }, accountType: { $ne: "sub_user" } }),
     UserModel.countDocuments({
+      accountType: { $ne: "sub_user" },
       $or: [
         { metaWabaConnected: true },
         { isProtectedMasterAdmin: true },
@@ -793,7 +805,8 @@ router.put("/master-admin/credit-setting", async (req, res) => {
 router.post("/master-admin/users/:id/disconnect", async (req, res) => {
   const id = validId(req.params.id);
   if (!id) { res.status(400).json({ error: "Invalid user ID" }); return; }
-  const user = await UserModel.findById(id).select("email isProtectedMasterAdmin").lean();
+  const user = await UserModel.findOne({ _id: id, accountType: { $ne: "sub_user" } })
+    .select("email isProtectedMasterAdmin").lean();
   if (!user) { res.status(404).json({ error: "User not found" }); return; }
   if (isProtectedMasterAdminUser(user)) {
     res.status(409).json({ error: "This protected Master Admin account uses ecosystem WhatsApp credentials" });
@@ -802,7 +815,10 @@ router.post("/master-admin/users/:id/disconnect", async (req, res) => {
   await runWithTenant(String(id), () =>
     WhatsAppCredentialModel.deleteOne({ userId: id }),
   );
-  await UserModel.findByIdAndUpdate(id, { $set: { metaWabaConnected: false }, $unset: { metaWabaId: 1, metaPhoneNumberId: 1, metaWabaAccessToken: 1 } });
+  await UserModel.findOneAndUpdate(
+    { _id: id, accountType: { $ne: "sub_user" } },
+    { $set: { metaWabaConnected: false }, $unset: { metaWabaId: 1, metaPhoneNumberId: 1, metaWabaAccessToken: 1 } },
+  );
   res.json({ ok: true });
 });
 
