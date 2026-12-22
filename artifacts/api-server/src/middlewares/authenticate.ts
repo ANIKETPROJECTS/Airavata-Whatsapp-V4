@@ -88,7 +88,8 @@ export function authenticate(req: AuthRequest, res: Response, next: NextFunction
           if (required) {
             const ownerSections = user.permissions ?? [];
             const ownerHasSection = (section: string) =>
-              section === "notifications" || ownerSections.length === 0 || ownerSections.includes(section);
+              section === "dashboard" || section === "notifications" ||
+              ownerSections.length === 0 || ownerSections.includes(section);
             const allowed = required.every(({ section, action }) =>
               ownerHasSection(section) && access[section]?.includes(action),
             );

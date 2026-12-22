@@ -27,9 +27,12 @@ function sessionUser(owner: any, actor: any = owner) {
   const access = isSubUser ? normalizeWorkspaceAccess(actor.accessPermissions) : undefined;
   const ownerPermissions = Array.isArray(owner.permissions) ? owner.permissions as string[] : [];
   const permissions = isSubUser
-    ? workspaceSectionsForAccess(access!).filter((section) =>
-        section === "notifications" || ownerPermissions.length === 0 || ownerPermissions.includes(section),
-      )
+    ? [...new Set([
+        "dashboard",
+        ...workspaceSectionsForAccess(access!).filter((section) =>
+          section === "notifications" || ownerPermissions.length === 0 || ownerPermissions.includes(section),
+        ),
+      ])]
     : ownerPermissions;
   return {
     id: actor._id,

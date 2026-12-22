@@ -44,7 +44,7 @@ interface PermissionSection {
 
 const PERMISSION_SECTIONS: PermissionSection[] = [
   { key: 'dashboard', label: 'Dashboard', actions: ['read'] },
-  { key: 'live-chat', label: 'Live Chat', actions: ['read', 'send', 'upload'] },
+  { key: 'live-chat', label: 'Live Chat', actions: ['read', 'send', 'upload', 'delete'] },
   { key: 'contacts', label: 'Contacts', actions: ['read', 'create', 'edit', 'delete', 'upload', 'export'] },
   { key: 'create-campaign', label: 'Create Campaign', actions: ['read', 'create', 'edit', 'delete', 'send', 'upload'] },
   { key: 'campaigns-report', label: 'Campaign Reports', actions: ['read', 'delete', 'export'] },
@@ -71,14 +71,24 @@ const EMPTY_FORM: ProfileForm = {
 };
 
 function selectedActionCount(access: Record<string, string[]>, sections: PermissionSection[]): number {
-  return sections.reduce((total, section) => total + (access[section.key]?.length ?? 0), 0);
+  return sections.reduce((total, section) => {
+    if (section.key === 'dashboard') return total;
+    const configurableActions = section.actions.filter(action => action !== 'read');
+    const selectedActions = access[section.key] ?? [];
+    return total + (
+      configurableActions.length > 0
+        ? selectedActions.filter(action => action !== 'read').length
+        : selectedActions.includes('read') ? 1 : 0
+    );
+  }, 0);
 }
 
 export default function UserProfilesTab() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const visiblePermissionSections = PERMISSION_SECTIONS.filter(section =>
-    section.key === 'notifications' || !user?.permissions?.length || user.permissions.includes(section.key),
+    section.key === 'dashboard' || section.key === 'notifications' ||
+    !user?.permissions?.length || user.permissions.includes(section.key),
   );
   const [editingProfile, setEditingProfile] = useState<UserProfile | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -132,7 +142,7 @@ export default function UserProfilesTab() {
 
   const beginCreate = () => {
     setEditingProfile(null);
-    setForm({ ...EMPTY_FORM, access: {} });
+    setForm({ ...EMPTY_FORM, access: { dashboard: ['read'] } });
     setExpandedSections([]);
     setFormOpen(true);
   };
@@ -168,6 +178,7 @@ export default function UserProfilesTab() {
         actions.clear();
       } else {
         actions.delete(action);
+        if (![...actions].some(selected => selected !== 'read')) actions.clear();
       }
       const access = { ...current.access };
       if (actions.size) access[section.key] = [...actions];
@@ -177,6 +188,7 @@ export default function UserProfilesTab() {
   };
 
   const setSection = (section: PermissionSection, checked: boolean) => {
+    if (section.key === 'dashboard') return;
     setForm(current => {
       const access = { ...current.access };
       if (checked) access[section.key] = [...section.actions];
@@ -351,7 +363,7 @@ export default function UserProfilesTab() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setForm(current => ({ ...current, access: {} }))}
+                    onClick={() => setForm(current => ({ ...current, access: { dashboard: ['read'] } }))}
                     data-testid="button-remove-all-permissions"
                     className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
                   >
@@ -365,8 +377,14 @@ export default function UserProfilesTab() {
               <div className="divide-y divide-gray-100 overflow-hidden rounded-lg border border-gray-200">
                 {visiblePermissionSections.map(section => {
                   const activeActions = form.access[section.key] ?? [];
+                  const configurableActions = section.actions.filter(action => action !== 'read');
                   const expanded = expandedSections.includes(section.key);
-                  const allSelected = section.actions.every(action => activeActions.includes(action));
+                  const isDashboard = section.key === 'dashboard';
+                  const isReadOnlySection = configurableActions.length === 0 && !isDashboard;
+                  const allSelected = isDashboard ||
+                    (isReadOnlySection
+                      ? activeActions.includes('read')
+                      : configurableActions.every(action => activeActions.includes(action)));
                   const someSelected = activeActions.length > 0;
                   return (
                     <div key={section.key} data-testid={`permission-section-${section.key}`}>
@@ -382,13 +400,19 @@ export default function UserProfilesTab() {
                             ? <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
                             : <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />}
                           <span className="truncate text-sm font-medium text-gray-800">{section.label}</span>
-                          {someSelected && (
+                          {isDashboard ? (
+                            <span className="rounded-full bg-green-50 px-2 py-0.5 text-[11px] font-medium text-green-700">
+                              Always enabled
+                            </span>
+                          ) : someSelected && (
                             <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700">
-                              {activeActions.length}/{section.actions.length}
+                              {isReadOnlySection
+                                ? 'Access granted'
+                                : `${activeActions.filter(action => action !== 'read').length}/${configurableActions.length}`}
                             </span>
                           )}
                         </button>
-                        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-gray-500">
+                        {!isDashboard && <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-gray-500">
                           <input
                             type="checkbox"
                             checked={allSelected}
@@ -400,12 +424,25 @@ export default function UserProfilesTab() {
                             data-testid={`input-permission-all-${section.key}`}
                             className="h-4 w-4 rounded accent-primary"
                           />
-                          All
-                        </label>
+                          {isReadOnlySection ? 'Access' : 'All'}
+                        </label>}
                       </div>
                       {expanded && (
                         <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-gray-100 bg-gray-50/70 px-10 py-3">
-                          {section.actions.map(action => (
+                          {isDashboard ? (
+                            <span className="text-xs text-gray-500">Dashboard access is included for every staff profile.</span>
+                          ) : isReadOnlySection ? (
+                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-gray-600">
+                              <input
+                                type="checkbox"
+                                checked={activeActions.includes('read')}
+                                onChange={event => setAction(section, 'read', event.target.checked)}
+                                data-testid={`input-permission-${section.key}-access`}
+                                className="h-3.5 w-3.5 rounded accent-primary"
+                              />
+                              <span>Access</span>
+                            </label>
+                          ) : configurableActions.map(action => (
                             <label key={action} className="inline-flex cursor-pointer items-center gap-2 text-xs text-gray-600">
                               <input
                                 type="checkbox"

@@ -1,6 +1,6 @@
 export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
-  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload"] },
+  { id: "live-chat", label: "Live Chat", actions: ["read", "send", "upload", "delete"] },
   { id: "contacts", label: "Contacts", actions: ["read", "create", "edit", "delete", "upload", "export"] },
   { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
   { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
@@ -27,9 +27,10 @@ const ACTIONS_BY_SECTION = new Map<string, Set<string>>(
 );
 
 export function normalizeWorkspaceAccess(value: unknown): WorkspaceAccess {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  // The dashboard is the landing page, so every staff profile receives it.
+  const access: WorkspaceAccess = { dashboard: ["read"] };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return access;
   const input = value as Record<string, unknown>;
-  const access: WorkspaceAccess = {};
   for (const [section, supportedActions] of ACTIONS_BY_SECTION) {
     const rawActions = input[section];
     if (!Array.isArray(rawActions)) continue;
@@ -109,7 +110,7 @@ export function requiredWorkspaceAccess(
         { section: "live-chat", action: "upload" },
       ];
     }
-    if (path.endsWith("/bulk-delete")) return "owner-only";
+    if (path.endsWith("/bulk-delete")) return [{ section: "live-chat", action: "delete" }];
     if (path.endsWith("/read")) return [{ section: "live-chat", action: "read" }];
     if (path.endsWith("/status")) return [{ section: "live-chat", action: "edit" }];
     return [{ section: "live-chat", action: genericAction(verb) }];

@@ -13,13 +13,14 @@ test("normalizes supported actions and includes read access for usable sections"
       notASection: ["read"],
     }),
     {
+      dashboard: ["read"],
       "live-chat": ["read", "send", "upload"],
       contacts: ["read", "delete"],
     },
   );
 });
 
-test("drops actions that the corresponding staff UI does not provide", () => {
+test("drops unsupported actions while retaining newly supported live chat deletion", () => {
   assert.deepEqual(
     normalizeWorkspaceAccess({
       "live-chat": ["delete"],
@@ -28,11 +29,14 @@ test("drops actions that the corresponding staff UI does not provide", () => {
       catalogue: ["upload"],
       "wa-pay": ["delete", "export"],
     }),
-    {},
+    {
+      dashboard: ["read"],
+      "live-chat": ["read", "delete"],
+    },
   );
 });
 
-test("separates live chat reading, sending, media upload, and owner-only deletion", () => {
+test("separates live chat reading, sending, media upload, and permission-controlled deletion", () => {
   assert.deepEqual(requiredWorkspaceAccess("/api/conversations", "GET"), [
     { section: "live-chat", action: "read" },
   ]);
@@ -43,7 +47,9 @@ test("separates live chat reading, sending, media upload, and owner-only deletio
     { section: "live-chat", action: "send" },
     { section: "live-chat", action: "upload" },
   ]);
-  assert.equal(requiredWorkspaceAccess("/api/conversations/bulk-delete", "POST"), "owner-only");
+  assert.deepEqual(requiredWorkspaceAccess("/api/conversations/bulk-delete", "POST"), [
+    { section: "live-chat", action: "delete" },
+  ]);
 });
 
 test("requires separate permissions for template management and account credentials", () => {
@@ -80,4 +86,12 @@ test("maps only implemented module actions to staff permissions", () => {
 
 test("fails closed for unclassified APIs", () => {
   assert.equal(requiredWorkspaceAccess("/api/internal/unknown", "GET"), "owner-only");
+});
+
+test("always grants dashboard access to every staff profile", () => {
+  assert.deepEqual(normalizeWorkspaceAccess({}), { dashboard: ["read"] });
+  assert.deepEqual(normalizeWorkspaceAccess(null), { dashboard: ["read"] });
+  assert.deepEqual(requiredWorkspaceAccess("/api/dashboard/summary", "GET"), [
+    { section: "dashboard", action: "read" },
+  ]);
 });

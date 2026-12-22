@@ -30,6 +30,7 @@ export interface AuthUser {
 
 export function canAccessSection(user: AuthUser | null, section: string): boolean {
   if (!user) return false;
+  if (section === 'dashboard') return true;
   if (section === 'notifications' && !user.isSubUser) return true;
   const permissions = user.permissions ?? [];
   if (user.isSubUser) return permissions.includes(section);
