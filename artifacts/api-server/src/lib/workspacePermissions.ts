@@ -2,7 +2,7 @@ export const WORKSPACE_PERMISSION_SECTIONS = [
   { id: "dashboard", label: "Dashboard", actions: ["read"] },
   { id: "live-chat", label: "Live Chat", actions: ["read", "edit", "send", "upload", "delete"] },
   { id: "contacts", label: "Contacts", actions: ["read", "edit", "delete", "upload", "export"] },
-  { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "edit", "delete", "send", "upload"] },
+  { id: "create-campaign", label: "Create Campaign", actions: ["read", "create", "delete", "send", "upload"] },
   { id: "campaigns-report", label: "Campaign Reports", actions: ["read", "delete", "export"] },
   { id: "add-template", label: "Add Template", actions: ["read", "create", "send", "upload"] },
   { id: "manage-templates", label: "Manage Templates", actions: ["read", "delete"] },

@@ -97,6 +97,16 @@ test("drops unsupported actions while retaining newly supported live chat deleti
   );
 });
 
+test("does not expose Create Campaign edit access when campaigns are not editable", () => {
+  assert.deepEqual(
+    normalizeWorkspaceAccess({ "create-campaign": ["edit", "create"] }),
+    {
+      dashboard: ["read"],
+      "create-campaign": ["read", "create"],
+    },
+  );
+});
+
 test("separates live chat reading, sending, media upload, and permission-controlled deletion", () => {
   assert.deepEqual(requiredWorkspaceAccess("/api/conversations", "GET"), [
     { section: "live-chat", action: "read" },
