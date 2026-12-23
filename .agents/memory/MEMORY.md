@@ -41,6 +41,7 @@
 - [Auth query cache isolation](auth-query-cache-isolation.md) — clear user-scoped client cache and remount protected UI whenever the authenticated user changes.
 - [Sub-user permission freshness](subuser-permission-freshness.md) — read staff permissions on each request so revocations reach every API worker immediately.
 - [Staff profile seat limits](subuser-seat-limits.md) — null means unlimited; lowering a cap preserves existing staff and blocks only new profiles.
+- [Master Admin staff profile management](master-admin-staff-profile-management.md) — Master Admin can edit staff login details and granular permissions within the selected workspace.
 - [Tenant migration reconciliation](tenant-migration-unique-docs.md) — one-per-tenant documents must reconcile by logical user ID, not only MongoDB document ID.
 - [Artifact webhook routing](artifact-webhook-routing.md) — route callbacks to the API and resubscribe restored WABAs; stored credentials do not restore Meta subscriptions.
 - [Contact CSV exports](contact-csv-export.md) — include a UTF-8 BOM and standard CSV escaping; preserve phone strings rather than wrapping them in spreadsheet formulas.

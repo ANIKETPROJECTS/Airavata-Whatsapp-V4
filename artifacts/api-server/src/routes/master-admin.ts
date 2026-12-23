@@ -12,6 +12,7 @@ import {
   renameTenantDatabase,
 } from "../lib/tenantMigration";
 import { signToken } from "../lib/jwt";
+import { invalidatePerformanceCache } from "../lib/performanceCache";
 import { decryptToken, encryptToken } from "../lib/credentialCrypto";
 import { createAiKnowledgeBase, deleteAiKnowledgeBase } from "../lib/aiKnowledgeBase";
 import { authenticate, requireMasterAdmin, type AuthRequest } from "../middlewares/authenticate";
@@ -206,6 +207,103 @@ router.get("/master-admin/users", async (_req, res) => {
     });
   } catch {
     res.status(500).json({ error: "Unable to load users" });
+  }
+});
+
+router.put("/master-admin/users/:id/sub-users/:subUserId", async (req: AuthRequest, res) => {
+  try {
+    const rawOwnerId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const rawSubUserId = Array.isArray(req.params.subUserId) ? req.params.subUserId[0] : req.params.subUserId;
+    const ownerId = validId(rawOwnerId);
+    const subUserId = validId(rawSubUserId);
+    if (!ownerId || !subUserId) {
+      res.status(400).json({ error: "Invalid user or staff profile ID" });
+      return;
+    }
+
+    const owner = await UserModel.findOne({
+      _id: ownerId,
+      accountType: { $ne: "sub_user" },
+    }).select("_id").lean();
+    if (!owner) {
+      res.status(404).json({ error: "Workspace user not found" });
+      return;
+    }
+    const profile = await UserModel.findOne({
+      _id: subUserId,
+      parentUserId: ownerId,
+      accountType: "sub_user",
+    });
+    if (!profile) {
+      res.status(404).json({ error: "Staff profile not found for this workspace" });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    if (body.name !== undefined) {
+      if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100) {
+        res.status(400).json({ error: "Enter a staff name of 1 to 100 characters" });
+        return;
+      }
+      profile.displayName = body.name.trim();
+    }
+    if (body.email !== undefined) {
+      if (
+        typeof body.email !== "string" ||
+        body.email.trim().length > 254 ||
+        !EMAIL_PATTERN.test(body.email.trim())
+      ) {
+        res.status(400).json({ error: "Enter a valid email address" });
+        return;
+      }
+      const email = body.email.trim().toLowerCase();
+      const collision = await UserModel.findOne({
+        _id: { $ne: subUserId },
+        $expr: {
+          $eq: [
+            { $toLower: { $trim: { input: "$email" } } },
+            email,
+          ],
+        },
+      }).select("_id").lean();
+      if (collision) {
+        res.status(409).json({ error: "An account with this email already exists" });
+        return;
+      }
+      profile.email = email;
+    }
+    if (body.password !== undefined && body.password !== "") {
+      if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) {
+        res.status(400).json({ error: "Password must be between 8 and 128 characters" });
+        return;
+      }
+      profile.passwordHash = await bcrypt.hash(body.password, 12);
+    } else if (body.password !== undefined && typeof body.password !== "string") {
+      res.status(400).json({ error: "Password must be text" });
+      return;
+    }
+    if (body.active !== undefined) {
+      if (typeof body.active !== "boolean") {
+        res.status(400).json({ error: "Active status must be true or false" });
+        return;
+      }
+      profile.active = body.active;
+    }
+    if (body.access !== undefined) {
+      profile.accessPermissions = normalizeWorkspaceAccess(body.access);
+    }
+
+    await profile.save();
+    invalidatePerformanceCache(`auth:${String(ownerId)}`);
+    invalidatePerformanceCache(`sub-user:${String(ownerId)}:`);
+    invalidatePerformanceCache(`sub-user:${String(ownerId)}:${String(subUserId)}`);
+    res.json({ profile: publicStaffProfile(profile) });
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) {
+      res.status(409).json({ error: "An account with this email already exists" });
+      return;
+    }
+    res.status(500).json({ error: "Unable to update staff profile" });
   }
 });
 

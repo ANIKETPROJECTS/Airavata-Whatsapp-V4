@@ -6,6 +6,10 @@ import { masterApi, masterTokenStorage, USER_PROFILE_CHANGED_KEY } from '../lib/
 import { useFacebookEmbeddedSignup } from '../hooks/use-facebook-embedded-signup';
 import { useConfirmDialog } from '../components/ConfirmDialog';
 import ManualWhatsAppOnboarding from '../components/master-admin/ManualWhatsAppOnboarding';
+import {
+  MasterAdminStaffProfilesEditor,
+  type ManagedStaffProfile,
+} from '../components/master-admin/MasterAdminStaffProfilesEditor';
 
 const PERMISSIONS = [
   ['dashboard', 'Dashboard'], ['live-chat', 'Live Chat'], ['contacts', 'Contacts'],
@@ -32,14 +36,6 @@ type ManagedUser = {
     displayPhone?: string | null; onboardingType?: string | null; status?: string | null;
     webhookUrl?: string | null;
   };
-};
-
-type ManagedStaffProfile = {
-  id: string;
-  name: string;
-  email: string;
-  active: boolean;
-  access: Record<string, string[]>;
 };
 
 type UserForm = {
@@ -127,6 +123,7 @@ function MasterAdminUserDialog({
   setManualMetaCredentials,
   manualMetaSaveResult,
   savingUser,
+  onProfileUpdated,
   onSubmit,
   onClose,
   onCopy,
@@ -140,24 +137,14 @@ function MasterAdminUserDialog({
   setManualMetaCredentials: (value: ManualMetaCredentials) => void;
   manualMetaSaveResult: ManualMetaSaveResult | null;
   savingUser: boolean;
+  onProfileUpdated: (ownerId: string, profile: ManagedStaffProfile) => void;
   onSubmit: (event: FormEvent) => void;
   onClose: () => void;
   onCopy: (value: string, label: string) => void;
 }) {
   const inputClass = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm';
   const staffProfiles = selected?.subUsers ?? [];
-  const sectionLabels: Record<string, string> = Object.fromEntries(PERMISSIONS);
-  sectionLabels['notifications'] = 'Notifications';
-  const actionLabels: Record<string, string> = {
-    read: 'Access',
-    create: 'Create',
-    edit: 'Edit',
-    delete: 'Delete',
-    send: 'Send',
-    upload: 'Upload',
-    export: 'Export',
-    publish: 'Publish',
-  };
+  const [editingStaffProfile, setEditingStaffProfile] = useState(false);
   const updateCredential = (key: keyof ManualMetaCredentials, value: string) => {
     setManualMetaCredentials({ ...manualMetaCredentials, [key]: value });
   };
@@ -261,34 +248,13 @@ function MasterAdminUserDialog({
           <span className="mt-1 block text-xs font-normal text-slate-500">Leave blank for unlimited. Enter 0 to prevent staff profiles.</span>
         </label>
         {selected ? staffProfiles.length ? (
-          <div className="mt-4 space-y-3" data-testid="list-managed-staff-profiles">
-            {staffProfiles.map(profile => {
-              const assignedSections = Object.entries(profile.access ?? {})
-                .filter(([, actions]) => Array.isArray(actions) && actions.length > 0);
-              return (
-                <article key={profile.id} className="rounded-lg border border-slate-200 bg-white p-3" data-testid={`managed-staff-profile-${profile.id}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{profile.name || profile.email}</p>
-                      <p className="text-xs text-slate-500">{profile.email}</p>
-                    </div>
-                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${profile.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
-                      {profile.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </div>
-                  <div className="mt-3 divide-y divide-slate-100 rounded-md border border-slate-100">
-                    {assignedSections.map(([section, actions]) => (
-                      <div key={section} className="grid gap-1 px-3 py-2 text-xs sm:grid-cols-[minmax(8rem,0.7fr)_2fr]">
-                        <span className="font-semibold text-slate-700">{sectionLabels[section] ?? section}</span>
-                        <span className="text-slate-500">{actions.map(action => actionLabels[action] ?? action).join(' · ')}</span>
-                      </div>
-                    ))}
-                    {!assignedSections.length && <p className="px-3 py-2 text-xs text-slate-500">No section access assigned.</p>}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <MasterAdminStaffProfilesEditor
+            key={selected.id}
+            ownerId={selected.id}
+            profiles={staffProfiles}
+            onProfileUpdated={profile => onProfileUpdated(selected.id, profile)}
+            onEditingChange={setEditingStaffProfile}
+          />
         ) : (
           <p className="mt-4 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500" data-testid="empty-managed-staff-profiles">
             This workspace has no staff profiles yet.
@@ -304,7 +270,7 @@ function MasterAdminUserDialog({
           </p>
         )}
       </section>
-      <button disabled={savingUser} data-testid="button-save-user" className="mt-6 w-full rounded-lg bg-emerald-600 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">{savingUser ? 'Saving…' : manualMetaSaveResult ? 'Done' : 'Save user'}</button>
+      <button disabled={savingUser || editingStaffProfile} data-testid="button-save-user" className="mt-6 w-full rounded-lg bg-emerald-600 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">{savingUser ? 'Saving…' : editingStaffProfile ? 'Save or cancel staff changes first' : manualMetaSaveResult ? 'Done' : 'Save user'}</button>
     </form>
   </div>;
 }
@@ -537,6 +503,18 @@ export default function MasterAdmin() {
     finally { setLoading(false); }
   };
   useEffect(() => { if (authenticated) void load(); }, [authenticated, analyticsRange]);
+  const updateManagedStaffProfile = (ownerId: string, profile: ManagedStaffProfile) => {
+    const updateOwner = (user: ManagedUser) => user.id === ownerId
+      ? {
+          ...user,
+          subUsers: (user.subUsers ?? []).map(existing =>
+            existing.id === profile.id ? profile : existing,
+          ),
+        }
+      : user;
+    setUsers(current => current.map(updateOwner));
+    setSelected(current => current?.id === ownerId ? updateOwner(current) : current);
+  };
   const loadTransactions = async () => {
     const query = new URLSearchParams();
     if (transactionFilter.userId) query.set('userId', transactionFilter.userId);
@@ -962,6 +940,7 @@ export default function MasterAdmin() {
             setManualMetaCredentials={setManualMetaCredentials}
             manualMetaSaveResult={manualMetaSaveResult}
             savingUser={savingUser}
+             onProfileUpdated={updateManagedStaffProfile}
             onSubmit={saveUser}
             onClose={() => {
               setShowForm(false);
