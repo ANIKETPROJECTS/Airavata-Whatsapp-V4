@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { TooltipProvider } from '@radix-ui/react-tooltip';
@@ -25,7 +26,8 @@ function LoadingScreen() {
 /** Wraps protected dashboard routes — redirects to /login if not authenticated. */
 function ProtectedRouter() {
   const { user, loading } = useAuth();
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
+  const previousAllowedLocation = useRef('/dashboard');
 
   if (loading) return <LoadingScreen />;
 
@@ -60,21 +62,32 @@ function ProtectedRouter() {
       (canAccessSection(user, section) ||
         (section === 'contacts' && canAccessSection(user, 'group'))),
   );
+  const actionRestricted =
+    user.isSubUser &&
+    ((section === 'add-template' && !canPerformAction(user, 'add-template', 'create')) ||
+      (section === 'create-campaign' && !canPerformAction(user, 'create-campaign', 'create')));
+  if (requestedRoute && (!section || canEnterSection) && !actionRestricted) {
+    previousAllowedLocation.current = location;
+  }
   if (section && !canEnterSection) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
           <h1 className="text-xl font-bold text-slate-900">Section access restricted</h1>
           <p className="mt-2 text-sm text-slate-500">Your Master Admin has not assigned access to this section.</p>
+          <button
+            type="button"
+            onClick={() => setLocation(previousAllowedLocation.current)}
+            className="mt-5 inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/30"
+            data-testid="button-go-back-restricted-section"
+          >
+            Go back
+          </button>
         </div>
       </div>
     );
   }
-  if (
-    user.isSubUser &&
-    ((section === 'add-template' && !canPerformAction(user, 'add-template', 'create')) ||
-      (section === 'create-campaign' && !canPerformAction(user, 'create-campaign', 'create')))
-  ) {
+  if (actionRestricted) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-xl border bg-white p-8 text-center shadow-sm">
