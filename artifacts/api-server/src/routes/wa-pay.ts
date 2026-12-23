@@ -284,7 +284,7 @@ async function recordOutboundMessage(
       status: "SENT",
       sentAt: new Date(),
       sentByUserId: new mongoose.Types.ObjectId(actor?.id ?? String(userId)),
-      ...(actor?.isSubUser ? { sentByName: actor.name } : {}),
+      sentByName: actor?.isSubUser ? actor.name : "Admin",
     });
   } catch (error) {
     logger.warn(

@@ -117,7 +117,7 @@ export default function UserProfilesTab() {
     return () => window.cancelAnimationFrame(frame);
   }, [formOpen, editingProfile?.id]);
 
-  const profilesQuery = useQuery<{ profiles: UserProfile[] }>({
+  const profilesQuery = useQuery<{ profiles: UserProfile[]; maxProfiles?: number | null }>({
     queryKey: ['user-profiles'],
     queryFn: () => api.get('/user-profiles'),
   });
@@ -172,6 +172,12 @@ export default function UserProfilesTab() {
   });
 
   const beginCreate = () => {
+    const maxProfiles = profilesQuery.data?.maxProfiles;
+    const currentProfiles = profilesQuery.data?.profiles.length ?? 0;
+    if (maxProfiles != null && currentProfiles >= maxProfiles) {
+      toast.error('This workspace has reached its staff profile limit. Contact your administrator to increase it or remove a profile.');
+      return;
+    }
     setEditingProfile(null);
     setForm({ ...EMPTY_FORM, access: { dashboard: ['read'] } });
     setExpandedSections([]);
@@ -262,6 +268,8 @@ export default function UserProfilesTab() {
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
   const profiles = profilesQuery.data?.profiles ?? [];
+  const maxProfiles = profilesQuery.data?.maxProfiles ?? null;
+  const atProfileLimit = maxProfiles !== null && profiles.length >= maxProfiles;
 
   return (
     <div className="space-y-5 p-4 sm:p-6" data-testid="user-profiles-tab">
@@ -280,8 +288,10 @@ export default function UserProfilesTab() {
         <button
           type="button"
           onClick={beginCreate}
+          disabled={profilesQuery.isLoading || atProfileLimit}
+          title={atProfileLimit ? 'This workspace has reached its staff profile limit' : undefined}
           data-testid="button-add-profile"
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/30"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           Add staff profile
@@ -539,7 +549,7 @@ export default function UserProfilesTab() {
           </div>
           {!profilesQuery.isLoading && !profilesQuery.isError && (
             <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-500" data-testid="text-profile-count">
-              {profiles.length} {profiles.length === 1 ? 'profile' : 'profiles'}
+              {profiles.length} / {maxProfiles === null ? 'Unlimited' : maxProfiles} profiles
             </span>
           )}
         </div>
@@ -581,11 +591,17 @@ export default function UserProfilesTab() {
             <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500">
               Create a separate login for a teammate, then give them only the parts of the workspace they need.
             </p>
+            {atProfileLimit && (
+              <p className="mt-2 text-xs font-medium text-amber-700" role="status" data-testid="text-profile-limit-reached">
+                Your workspace limit is {maxProfiles}. Contact your administrator to increase it.
+              </p>
+            )}
             <button
               type="button"
               onClick={beginCreate}
+              disabled={atProfileLimit}
               data-testid="button-create-first-profile"
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary/90"
+              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
               Add first profile

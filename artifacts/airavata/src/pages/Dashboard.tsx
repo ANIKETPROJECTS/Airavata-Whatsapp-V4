@@ -440,6 +440,11 @@ export default function Dashboard() {
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary">Workspace overview</p>
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-black">Good to see you, {user?.businessName ?? 'there'}</h1>
             <p className="mt-1 text-sm text-gray-800">A clear view of your WhatsApp activity and automation health.</p>
+            {user?.isSubUser && (
+              <p className="mt-2 inline-flex items-center rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-xs font-medium text-gray-700" data-testid="text-dashboard-signed-in-as">
+                Logged in as <span className="ml-1 font-semibold text-gray-900">{user.name ?? user.email}</span>
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {user?.isProtectedMasterAdmin ? (

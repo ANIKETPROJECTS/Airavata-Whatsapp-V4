@@ -68,14 +68,25 @@ router.use("/user-profiles", authenticate, (req: AuthRequest, res, next) => {
 
 router.get("/user-profiles", async (req: AuthRequest, res) => {
   try {
+    const owner = await UserModel.findOne({
+      _id: req.user!.userId,
+      accountType: { $ne: "sub_user" },
+    }).select("active maxSubUsers").lean();
+    if (!owner || owner.active === false) {
+      res.status(403).json({ error: "This workspace is inactive" });
+      return;
+    }
     const profiles = await UserModel.find({
-      parentUserId: new mongoose.Types.ObjectId(req.user!.userId),
+      parentUserId: owner._id,
       accountType: "sub_user",
     })
       .select("_id displayName email active accessPermissions createdAt updatedAt")
       .sort({ createdAt: -1, _id: -1 })
       .lean();
-    res.json({ profiles: profiles.map(publicProfile) });
+    res.json({
+      profiles: profiles.map(publicProfile),
+      maxProfiles: owner.maxSubUsers ?? null,
+    });
   } catch {
     res.status(500).json({ error: "Unable to load staff profiles" });
   }
@@ -106,25 +117,70 @@ router.post("/user-profiles", async (req: AuthRequest, res) => {
       res.status(409).json({ error: "An account with this email already exists" });
       return;
     }
-    const owner = await UserModel.findById(req.user!.userId)
-      .select("businessName active")
-      .lean();
-    if (!owner || owner.active === false) {
+    const ownerId = new mongoose.Types.ObjectId(req.user!.userId);
+    const passwordHash = await bcrypt.hash(password, PASSWORD_HASH_ROUNDS);
+    const session = await mongoose.startSession();
+    let profile: any = null;
+    let ownerUnavailable = false;
+    let limitReached = false;
+    try {
+      await session.withTransaction(async () => {
+        profile = null;
+        ownerUnavailable = false;
+        limitReached = false;
+        const owner = await UserModel.findOne({
+          _id: ownerId,
+          accountType: { $ne: "sub_user" },
+        })
+          .select("businessName active maxSubUsers")
+          .session(session)
+          .lean();
+        if (!owner || owner.active === false) {
+          ownerUnavailable = true;
+          return;
+        }
+        const currentCount = await UserModel.countDocuments({
+          parentUserId: owner._id,
+          accountType: "sub_user",
+        }).session(session);
+        if (owner.maxSubUsers != null && currentCount >= owner.maxSubUsers) {
+          limitReached = true;
+          return;
+        }
+        const [created] = await UserModel.create([{
+          accountType: "sub_user",
+          parentUserId: owner._id,
+          businessName: owner.businessName,
+          displayName: name,
+          email,
+          passwordHash,
+          role: "client",
+          active: true,
+          permissions: [],
+          accessPermissions: normalizeWorkspaceAccess(body.access),
+        }], { session });
+        await UserModel.updateOne(
+          { _id: owner._id },
+          { $set: { subUserCount: currentCount + 1 } },
+          { session },
+        );
+        profile = created;
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (ownerUnavailable) {
       res.status(403).json({ error: "This workspace is inactive" });
       return;
     }
-    const profile = await UserModel.create({
-      accountType: "sub_user",
-      parentUserId: owner._id,
-      businessName: owner.businessName,
-      displayName: name,
-      email,
-      passwordHash: await bcrypt.hash(password, PASSWORD_HASH_ROUNDS),
-      role: "client",
-      active: true,
-      permissions: [],
-      accessPermissions: normalizeWorkspaceAccess(body.access),
-    });
+    if (limitReached) {
+      res.status(409).json({ error: "This workspace has reached its staff profile limit. Contact your administrator to increase it or remove a profile." });
+      return;
+    }
+    if (!profile) {
+      res.status(500).json({ error: "Unable to create staff profile" });
+      return;
+    }
     invalidateProfileSessions(req.user!.userId, String(profile._id));
     res.status(201).json({ profile: publicProfile(profile.toObject()) });
   } catch (error) {
@@ -210,21 +266,43 @@ router.put("/user-profiles/:id", async (req: AuthRequest, res) => {
 router.delete("/user-profiles/:id", async (req: AuthRequest, res) => {
   try {
     const ownerId = req.user!.userId;
+    const ownerObjectId = new mongoose.Types.ObjectId(ownerId);
     const profileId = req.params.id;
     if (!mongoose.isValidObjectId(profileId)) {
       res.status(400).json({ error: "Invalid staff profile" });
       return;
     }
-    const deleted = await UserModel.findOneAndDelete({
-      _id: profileId,
-      parentUserId: new mongoose.Types.ObjectId(ownerId),
-      accountType: "sub_user",
-    }).select("_id").lean();
-    if (!deleted) {
+    const deleteResult: { deleted: { _id: unknown } | null } = { deleted: null };
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        deleteResult.deleted = await UserModel.findOneAndDelete({
+          _id: profileId,
+          parentUserId: ownerObjectId,
+          accountType: "sub_user",
+        })
+          .select("_id")
+          .session(session)
+          .lean();
+        if (!deleteResult.deleted) return;
+        const currentCount = await UserModel.countDocuments({
+          parentUserId: ownerObjectId,
+          accountType: "sub_user",
+        }).session(session);
+        await UserModel.updateOne(
+          { _id: ownerObjectId },
+          { $set: { subUserCount: currentCount } },
+          { session },
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!deleteResult.deleted) {
       res.status(404).json({ error: "Staff profile not found" });
       return;
     }
-    invalidateProfileSessions(ownerId, String(deleted._id));
+    invalidateProfileSessions(ownerId, String(deleteResult.deleted._id));
     res.json({ ok: true });
   } catch {
     res.status(500).json({ error: "Unable to remove staff profile" });

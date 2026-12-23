@@ -721,7 +721,7 @@ router.post(
       status: "SENT",
       sentAt: new Date(),
       sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
-      ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
+      sentByName: req.actor?.isSubUser ? req.actor.name : "Admin",
       ...getTemplateMessageMediaFields(components),
     });
     req.log.info(

@@ -20,6 +20,8 @@ type ManagedUser = {
   id: string; businessName: string; email: string; phone?: string | null; timezone?: string;
   serviceStartDate?: string | null; servicePaidThroughDate?: string | null;
   role: 'admin' | 'client'; active: boolean; permissions: string[]; creditBalance: number;
+  maxSubUsers?: number | null; subUserCount?: number;
+  subUsers?: ManagedStaffProfile[];
   billingMode: 'unknown' | 'airavata_credits' | 'meta_direct';
   billingModeSetAt?: string | null; billingModeSetBy?: string | null;
   billingModeSetSource?: 'system_default' | 'master_admin';
@@ -32,9 +34,17 @@ type ManagedUser = {
   };
 };
 
+type ManagedStaffProfile = {
+  id: string;
+  name: string;
+  email: string;
+  active: boolean;
+  access: Record<string, string[]>;
+};
+
 type UserForm = {
   businessName: string; email: string; phone: string; serviceStartDate: string; servicePaidThroughDate: string; password: string;
-  role: 'client' | 'admin'; active: boolean; permissions: string[];
+  role: 'client' | 'admin'; active: boolean; permissions: string[]; maxSubUsers: number | null;
   billingMode: 'unknown' | 'airavata_credits' | 'meta_direct';
   aiSmartBotEnabled: boolean; aiSmartBotKnowledge: string;
 };
@@ -135,6 +145,19 @@ function MasterAdminUserDialog({
   onCopy: (value: string, label: string) => void;
 }) {
   const inputClass = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm';
+  const staffProfiles = selected?.subUsers ?? [];
+  const sectionLabels: Record<string, string> = Object.fromEntries(PERMISSIONS);
+  sectionLabels['notifications'] = 'Notifications';
+  const actionLabels: Record<string, string> = {
+    read: 'Access',
+    create: 'Create',
+    edit: 'Edit',
+    delete: 'Delete',
+    send: 'Send',
+    upload: 'Upload',
+    export: 'Export',
+    publish: 'Publish',
+  };
   const updateCredential = (key: keyof ManualMetaCredentials, value: string) => {
     setManualMetaCredentials({ ...manualMetaCredentials, [key]: value });
   };
@@ -207,6 +230,80 @@ function MasterAdminUserDialog({
         <h3 className="mb-2 font-semibold">Section access</h3>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={event => setForm({ ...form, permissions: event.target.checked ? [...form.permissions, value] : form.permissions.filter(item => item !== value) })} />{label}</label>)}</div>
       </div>
+      <section className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4" data-testid="section-user-staff-profiles">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h3 className="font-semibold text-slate-900">Staff profiles and access</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-600">
+              Review this workspace’s staff logins and their assigned section/action permissions. Staff access is also limited by the Section access above. Lowering the limit preserves existing profiles and blocks new ones until the count is below it.
+            </p>
+          </div>
+          <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200" data-testid="text-staff-profile-count">
+            {staffProfiles.length} / {form.maxSubUsers == null ? 'Unlimited' : form.maxSubUsers}
+          </span>
+        </div>
+        <label className="mt-4 block max-w-xs text-sm font-medium text-slate-700">
+          Maximum staff profiles
+          <input
+            type="number"
+            min="0"
+            max="5000"
+            step="1"
+            inputMode="numeric"
+            value={form.maxSubUsers ?? ''}
+            onChange={event => setForm({
+              ...form,
+              maxSubUsers: event.target.value === '' ? null : Number(event.target.value),
+            })}
+            className={inputClass}
+            data-testid="input-max-staff-profiles"
+          />
+          <span className="mt-1 block text-xs font-normal text-slate-500">Leave blank for unlimited. Enter 0 to prevent staff profiles.</span>
+        </label>
+        {selected ? staffProfiles.length ? (
+          <div className="mt-4 space-y-3" data-testid="list-managed-staff-profiles">
+            {staffProfiles.map(profile => {
+              const assignedSections = Object.entries(profile.access ?? {})
+                .filter(([, actions]) => Array.isArray(actions) && actions.length > 0);
+              return (
+                <article key={profile.id} className="rounded-lg border border-slate-200 bg-white p-3" data-testid={`managed-staff-profile-${profile.id}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{profile.name || profile.email}</p>
+                      <p className="text-xs text-slate-500">{profile.email}</p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${profile.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                      {profile.active ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                  <div className="mt-3 divide-y divide-slate-100 rounded-md border border-slate-100">
+                    {assignedSections.map(([section, actions]) => (
+                      <div key={section} className="grid gap-1 px-3 py-2 text-xs sm:grid-cols-[minmax(8rem,0.7fr)_2fr]">
+                        <span className="font-semibold text-slate-700">{sectionLabels[section] ?? section}</span>
+                        <span className="text-slate-500">{actions.map(action => actionLabels[action] ?? action).join(' · ')}</span>
+                      </div>
+                    ))}
+                    {!assignedSections.length && <p className="px-3 py-2 text-xs text-slate-500">No section access assigned.</p>}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-4 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500" data-testid="empty-managed-staff-profiles">
+            This workspace has no staff profiles yet.
+          </p>
+        ) : (
+          <p className="mt-4 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-4 text-sm text-slate-500">
+            Save this workspace first. Its staff profiles and permissions will appear here when you edit it.
+          </p>
+        )}
+        {form.maxSubUsers != null && staffProfiles.length > form.maxSubUsers && (
+          <p className="mt-3 text-xs font-medium text-amber-700" role="status" data-testid="text-staff-profile-limit-warning">
+            Current staff count exceeds this limit. Existing profiles are preserved; no new profiles can be created until the count drops below {form.maxSubUsers}.
+          </p>
+        )}
+      </section>
       <button disabled={savingUser} data-testid="button-save-user" className="mt-6 w-full rounded-lg bg-emerald-600 py-2.5 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60">{savingUser ? 'Saving…' : manualMetaSaveResult ? 'Done' : 'Save user'}</button>
     </form>
   </div>;
@@ -253,7 +350,7 @@ function Pagination({ page, total, onPage }: { page: number; total: number; onPa
 
 const blankForm: UserForm = {
   businessName: '', email: '', phone: '', serviceStartDate: '', servicePaidThroughDate: '', password: '', role: 'client', active: true,
-  permissions: PERMISSIONS.map(([value]) => value), billingMode: 'unknown', aiSmartBotEnabled: false, aiSmartBotKnowledge: '',
+  permissions: PERMISSIONS.map(([value]) => value), maxSubUsers: null, billingMode: 'unknown', aiSmartBotEnabled: false, aiSmartBotKnowledge: '',
 };
 
 function MasterLogin({ onLogin }: { onLogin: () => void }) {
@@ -461,7 +558,7 @@ export default function MasterAdmin() {
   };
   const openEdit = (user: ManagedUser) => {
     setSelected(user);
-    setForm({ businessName: user.businessName, email: user.email, phone: normalizePhoneInput(user.phone ?? '').slice(-10), serviceStartDate: user.serviceStartDate ?? '', servicePaidThroughDate: user.servicePaidThroughDate ?? '', password: '', role: user.role, active: user.active, permissions: user.permissions, billingMode: user.billingMode ?? 'unknown', aiSmartBotEnabled: user.aiSmartBotEnabled ?? false, aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? '' });
+    setForm({ businessName: user.businessName, email: user.email, phone: normalizePhoneInput(user.phone ?? '').slice(-10), serviceStartDate: user.serviceStartDate ?? '', servicePaidThroughDate: user.servicePaidThroughDate ?? '', password: '', role: user.role, active: user.active, permissions: user.permissions, maxSubUsers: user.maxSubUsers ?? null, billingMode: user.billingMode ?? 'unknown', aiSmartBotEnabled: user.aiSmartBotEnabled ?? false, aiSmartBotKnowledge: user.aiSmartBotKnowledge ?? '' });
     setConnectionMode(user.connection.onboardingType === 'manual' ? 'manual' : 'embedded');
     setManualMetaCredentials(blankManualMetaCredentials);
     setManualMetaSaveResult(null);
@@ -493,6 +590,11 @@ export default function MasterAdmin() {
     }
     if (form.aiSmartBotKnowledge.length > 12000) {
       toast.error('Business information must be 12,000 characters or fewer');
+      return;
+    }
+    if (form.maxSubUsers !== null &&
+      (!Number.isInteger(form.maxSubUsers) || form.maxSubUsers < 0 || form.maxSubUsers > 5000)) {
+      toast.error('Maximum staff profiles must be a whole number from 0 to 5000, or unlimited');
       return;
     }
     if (form.aiSmartBotEnabled && !selected?.aiSmartBotHasApiKey) {

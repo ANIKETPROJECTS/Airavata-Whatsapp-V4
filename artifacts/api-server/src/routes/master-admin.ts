@@ -20,6 +20,7 @@ import {
   getEcosystemWhatsAppCredentialIds,
   isProtectedMasterAdminUser,
 } from "../lib/protectedMasterAdmin";
+import { normalizeWorkspaceAccess } from "../lib/workspacePermissions";
 import manualWhatsAppRouter from "./manual-client-onboarding";
 
 const router = Router();
@@ -78,7 +79,17 @@ function webhookCallbackUrl(userId: string, onboardingType: string, connected: b
   }
 }
 
-function publicUser(user: any, connection?: any) {
+function publicStaffProfile(profile: any) {
+  return {
+    id: String(profile._id),
+    name: profile.displayName ?? "",
+    email: profile.email,
+    active: profile.active !== false,
+    access: normalizeWorkspaceAccess(profile.accessPermissions),
+  };
+}
+
+function publicUser(user: any, connection?: any, subUsers: any[] = []) {
   const protectedAccount = isProtectedMasterAdminUser(user);
   const ecosystemIds = protectedAccount ? getEcosystemWhatsAppCredentialIds() : null;
   const userId = String(user._id);
@@ -99,6 +110,9 @@ function publicUser(user: any, connection?: any) {
     aiSmartBotHasApiKey: Boolean(user.aiSmartBotApiKeyEncrypted),
     aiSmartBotKnowledgeReady: Boolean(user.aiSmartBotVectorStoreId),
     permissions: user.permissions ?? DEFAULT_PERMISSIONS,
+    maxSubUsers: Number.isInteger(user.maxSubUsers) ? user.maxSubUsers : null,
+    subUserCount: subUsers.length,
+    subUsers: subUsers.map(publicStaffProfile),
     protectedAccount,
     creditBalance: user.creditBalance ?? 0,
     billingMode: user.billingMode ?? "unknown",
@@ -164,15 +178,32 @@ router.get("/master-admin/users", async (_req, res) => {
       .sort({ createdAt: -1 })
       .lean();
     const ids = users.map((user) => user._id);
-    const connections = await Promise.all(
-      ids.map((id) =>
-        runWithTenant(String(id), () => WhatsAppCredentialModel.findOne({ userId: id }).lean()),
+    const [connections, staffProfiles] = await Promise.all([
+      Promise.all(
+        ids.map((id) =>
+          runWithTenant(String(id), () => WhatsAppCredentialModel.findOne({ userId: id }).lean()),
+        ),
       ),
-    );
+      UserModel.find({ accountType: "sub_user", parentUserId: { $in: ids } })
+        .select("_id parentUserId displayName email active accessPermissions")
+        .sort({ createdAt: -1, _id: -1 })
+        .lean(),
+    ]);
     const byUser = new Map(
       connections.filter(Boolean).map((connection) => [String(connection!.userId), connection!]),
     );
-    res.json({ users: users.map((user) => publicUser(user, byUser.get(String(user._id)))) });
+    const staffByOwner = new Map<string, any[]>();
+    for (const profile of staffProfiles) {
+      const ownerId = String(profile.parentUserId);
+      const ownerProfiles = staffByOwner.get(ownerId) ?? [];
+      ownerProfiles.push(profile);
+      staffByOwner.set(ownerId, ownerProfiles);
+    }
+    res.json({
+      users: users.map((user) =>
+        publicUser(user, byUser.get(String(user._id)), staffByOwner.get(String(user._id)) ?? []),
+      ),
+    });
   } catch {
     res.status(500).json({ error: "Unable to load users" });
   }
@@ -180,7 +211,7 @@ router.get("/master-admin/users", async (_req, res) => {
 
 router.post("/master-admin/users", async (req: AuthRequest, res) => {
   try {
-    const { businessName, email, password, phone, serviceStartDate, servicePaidThroughDate, role, permissions, active, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge } = req.body as Record<string, any>;
+    const { businessName, email, password, phone, serviceStartDate, servicePaidThroughDate, role, permissions, active, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge, maxSubUsers } = req.body as Record<string, any>;
     if (
       typeof businessName !== "string" ||
       businessName.trim().length < 2 ||
@@ -194,9 +225,11 @@ router.post("/master-admin/users", async (req: AuthRequest, res) => {
       (servicePaidThroughDate !== undefined && servicePaidThroughDate !== "" && !isValidServiceStartDate(servicePaidThroughDate)) ||
       typeof password !== "string" ||
       password.length < 8 ||
-      password.length > 128
+      password.length > 128 ||
+      (maxSubUsers !== undefined && maxSubUsers !== null &&
+        (!Number.isInteger(maxSubUsers) || maxSubUsers < 0 || maxSubUsers > 5000))
     ) {
-      res.status(400).json({ error: "Enter a business name (2–100 characters), valid email, 10-digit phone number, service start date, and password (8–128 characters)" });
+      res.status(400).json({ error: "Enter valid user details and a maximum staff profile count from 0 to 5000, or leave it unlimited" });
       return;
     }
     if (billingMode !== undefined && !BILLING_MODES.includes(billingMode as BillingMode)) {
@@ -234,6 +267,8 @@ router.post("/master-admin/users", async (req: AuthRequest, res) => {
       aiSmartBotEnabled: aiSmartBotEnabled === true,
       aiSmartBotKnowledge: typeof aiSmartBotKnowledge === "string" ? aiSmartBotKnowledge.trim() : "",
       billingMode: requestedBillingMode,
+      maxSubUsers: maxSubUsers ?? null,
+      subUserCount: 0,
       ...(billingMode !== undefined
         ? {
             billingModeSetAt: new Date(),
@@ -269,8 +304,16 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
       .select("businessName phone email isProtectedMasterAdmin aiSmartBotEnabled aiSmartBotKnowledge +aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
       .lean();
     if (!existingUser) { res.status(404).json({ error: "User not found" }); return; }
-    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge, aiSmartBotApiKey, clearAiSmartBotApiKey } = req.body as Record<string, any>;
+    const { businessName, email, phone, serviceStartDate, servicePaidThroughDate, timezone, role, permissions, active, password, billingMode, aiSmartBotEnabled, aiSmartBotKnowledge, aiSmartBotApiKey, clearAiSmartBotApiKey, maxSubUsers } = req.body as Record<string, any>;
     const update: Record<string, any> = {};
+    if (maxSubUsers !== undefined) {
+      if (maxSubUsers !== null &&
+        (!Number.isInteger(maxSubUsers) || maxSubUsers < 0 || maxSubUsers > 5000)) {
+        res.status(400).json({ error: "Maximum staff profiles must be a whole number from 0 to 5000, or unlimited" });
+        return;
+      }
+      update.maxSubUsers = maxSubUsers;
+    }
     if (aiSmartBotApiKey !== undefined && (typeof aiSmartBotApiKey !== "string" || aiSmartBotApiKey.length > 512)) {
       res.status(400).json({ error: "AI API key must be 512 characters or fewer" });
       return;
@@ -440,13 +483,34 @@ router.put("/master-admin/users/:id", async (req: AuthRequest, res) => {
     }
     let user: any;
     try {
-      user = await UserModel.findOneAndUpdate(
-        { _id: id, accountType: { $ne: "sub_user" } },
-        { $set: update },
-        { returnDocument: "after", runValidators: true },
-      )
-        .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
-        .lean();
+      if (maxSubUsers !== undefined) {
+        const session = await mongoose.startSession();
+        try {
+          await session.withTransaction(async () => {
+            const subUserCount = await UserModel.countDocuments({
+              parentUserId: id,
+              accountType: "sub_user",
+            }).session(session);
+            user = await UserModel.findOneAndUpdate(
+              { _id: id, accountType: { $ne: "sub_user" } },
+              { $set: { ...update, subUserCount } },
+              { session, returnDocument: "after", runValidators: true },
+            )
+              .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
+              .lean();
+          });
+        } finally {
+          await session.endSession();
+        }
+      } else {
+        user = await UserModel.findOneAndUpdate(
+          { _id: id, accountType: { $ne: "sub_user" } },
+          { $set: update },
+          { returnDocument: "after", runValidators: true },
+        )
+          .select("+aiSmartBotApiKeyEncrypted +aiSmartBotVectorStoreId +aiSmartBotVectorFileId")
+          .lean();
+      }
     } catch (error) {
       if (newKnowledgeBase) {
         await deleteAiKnowledgeBase(nextApiKey, newKnowledgeBase.vectorStoreId, newKnowledgeBase.fileId);

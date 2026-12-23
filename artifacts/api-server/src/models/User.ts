@@ -7,6 +7,17 @@ const userSchema = new Schema(
     parentUserId: { type: Schema.Types.ObjectId, ref: "User", index: true },
     displayName: { type: String, trim: true },
     accessPermissions: { type: Schema.Types.Mixed, default: {} },
+    maxSubUsers: {
+      type: Number,
+      min: 0,
+      default: null,
+      validate: {
+        validator: (value: number | null | undefined) =>
+          value == null || (Number.isInteger(value) && value <= 5000),
+        message: "Maximum staff profiles must be a whole number from 0 to 5000",
+      },
+    },
+    subUserCount: { type: Number, min: 0, default: 0 },
     tenantDatabaseName: { type: String, trim: true, unique: true, sparse: true },
     email: {
       type: String,

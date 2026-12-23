@@ -8,6 +8,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { MessageModel } from "../models/Message";
 import { ContactModel } from "../models/Contact";
+import { UserModel } from "../models/User";
 import { GroupModel } from "../models/Group";
 import { TagModel } from "../models/Tag";
 import { sendTextMessage, uploadMedia, sendMediaMessage, mediaTypeFromMime } from "../lib/whatsapp";
@@ -411,6 +412,30 @@ router.get("/conversations/:contactId/messages", authenticate, async (req: AuthR
       .lean();
     const hasMore = fetched.length > limit;
     const page = fetched.slice(0, limit);
+    const ownerUserId = String(userId);
+    const unresolvedSenderIds = [...new Set(page
+      .filter((message) =>
+        message.direction === "OUTBOUND" &&
+        !message.sentByName?.trim() &&
+        message.sentByUserId &&
+        String(message.sentByUserId) !== ownerUserId,
+      )
+      .map((message) => String(message.sentByUserId)))];
+    const staffProfiles = unresolvedSenderIds.length > 0
+      ? await UserModel.find({
+          _id: { $in: unresolvedSenderIds },
+          parentUserId: userId,
+          accountType: "sub_user",
+        })
+          .select("_id displayName email")
+          .lean()
+      : [];
+    const senderNameById = new Map<string, string>(
+      staffProfiles.map((profile) => [
+        String(profile._id),
+        profile.displayName?.trim() || profile.email,
+      ]),
+    );
 
     const shaped = page.reverse().map((m) => ({
       id: String(m._id),
@@ -423,7 +448,14 @@ router.get("/conversations/:contactId/messages", authenticate, async (req: AuthR
       flowData: (m as Record<string, unknown>).flowData ?? null,
       flowId: (m as Record<string, unknown>).flowId ? String((m as Record<string, unknown>).flowId) : null,
       sentByUserId: m.sentByUserId ? String(m.sentByUserId) : null,
-      sentByName: m.sentByName ?? null,
+      sentByName: m.sentByName?.trim() ||
+        (m.direction === "OUTBOUND"
+          ? (m.sentByUserId && String(m.sentByUserId) === ownerUserId
+              ? "Admin"
+              : m.sentByUserId
+                ? senderNameById.get(String(m.sentByUserId)) ?? null
+                : null)
+          : null),
       status: m.status,
       whatsappMessageId: m.whatsappMessageId,
       failureReason: m.failureReason ?? null,
@@ -501,7 +533,7 @@ router.post("/conversations/:contactId/messages", authenticate, async (req: Auth
       status: "SENT",
       sentAt: new Date(),
       sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? req.user!.userId),
-      ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
+      sentByName: req.actor?.isSubUser ? req.actor.name : "Admin",
     });
 
     res.status(201).json({
@@ -511,6 +543,7 @@ router.post("/conversations/:contactId/messages", authenticate, async (req: Auth
         body: msg.body,
         status: msg.status,
         whatsappMessageId: msg.whatsappMessageId,
+        sentByName: msg.sentByName,
         createdAt: msg.createdAt,
       },
     });
@@ -597,7 +630,7 @@ router.post(
           status: "SENT",
           sentAt: new Date(),
           sentByUserId: new mongoose.Types.ObjectId(req.actor?.id ?? tenantUserId),
-          ...(req.actor?.isSubUser ? { sentByName: req.actor.name } : {}),
+          sentByName: req.actor?.isSubUser ? req.actor.name : "Admin",
         });
 
         res.status(201).json({
@@ -609,6 +642,7 @@ router.post(
             mediaFilename: originalname,
             status: msg.status,
             whatsappMessageId: msg.whatsappMessageId,
+            sentByName: msg.sentByName,
             createdAt: msg.createdAt,
           },
         });

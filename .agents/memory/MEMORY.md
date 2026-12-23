@@ -4,6 +4,7 @@
 - [Multipart tenant context](multipart-tenant-context.md) — re-enter tenant AsyncLocalStorage after Multer parsing before accessing tenant models.
 - [Pricing label normalization](pricing-label-normalization.md) — normalize punctuation and dash variants in both WhatsApp labels and configured pricing keys before matching.
 - [Live Chat unread and lifecycle state](live-chat-unread-state.md) — unread derives from inbound activity; Sent/Open/Closed derive from template/reply timestamps and expire after 24 hours.
+- [Live Chat sender attribution](live-chat-sender-attribution.md) — show the staff member’s name for sub-user replies and “Admin” for main-account replies.
 - [Meta webhook secret name](meta-webhook-secret-name.md) — webhook verification uses WEBHOOK_VERIFY_TOKEN with a WHATSAPP_VERIFY_TOKEN compatibility fallback.
 - [Chatbot condition edge handles](chatbot-condition-edges.md) — condition branch edges must store the matching true/false sourceHandle or runtime execution stops.
 - [Chatbot flow disable semantics](chatbot-flow-disable.md) — unpublish clears tenant-scoped sessions and must stop active execution, not just new triggers.
@@ -39,6 +40,7 @@
 - [Template date semantics](template-date-semantics.md) — show local creation dates and prevent routine Meta status refreshes from rewriting Mongoose `updatedAt`.
 - [Auth query cache isolation](auth-query-cache-isolation.md) — clear user-scoped client cache and remount protected UI whenever the authenticated user changes.
 - [Sub-user permission freshness](subuser-permission-freshness.md) — read staff permissions on each request so revocations reach every API worker immediately.
+- [Staff profile seat limits](subuser-seat-limits.md) — null means unlimited; lowering a cap preserves existing staff and blocks only new profiles.
 - [Tenant migration reconciliation](tenant-migration-unique-docs.md) — one-per-tenant documents must reconcile by logical user ID, not only MongoDB document ID.
 - [Artifact webhook routing](artifact-webhook-routing.md) — route callbacks to the API and resubscribe restored WABAs; stored credentials do not restore Meta subscriptions.
 - [Contact CSV exports](contact-csv-export.md) — include a UTF-8 BOM and standard CSV escaping; preserve phone strings rather than wrapping them in spreadsheet formulas.
