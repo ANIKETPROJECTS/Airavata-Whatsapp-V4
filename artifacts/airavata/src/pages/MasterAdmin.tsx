@@ -149,8 +149,8 @@ function MasterAdminUserDialog({
     setManualMetaCredentials({ ...manualMetaCredentials, [key]: value });
   };
 
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-    <form onSubmit={onSubmit} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6">
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+    <form onSubmit={onSubmit} className="max-h-[95vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-white p-5 sm:p-7">
       <div className="mb-5 flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold">{selected ? 'Edit user' : 'Add user'}</h2>
@@ -158,7 +158,7 @@ function MasterAdminUserDialog({
         </div>
         <button type="button" onClick={onClose} data-testid="button-close-user-form"><X /></button>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <label className="text-sm font-medium">Business name<input required minLength={2} maxLength={100} value={form.businessName} onChange={event => setForm({ ...form, businessName: event.target.value.slice(0, 100) })} className={inputClass} /></label>
         <label className="text-sm font-medium">Email<input required type="email" maxLength={254} value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} className={inputClass} /></label>
         <label className="text-sm font-medium">Phone number<input required={!selected} pattern="[0-9]{10}" minLength={10} maxLength={10} inputMode="numeric" type="tel" value={form.phone} onChange={event => setForm({ ...form, phone: normalizePhoneInput(event.target.value) })} className={inputClass} placeholder="9876543210" /></label>
@@ -215,7 +215,7 @@ function MasterAdminUserDialog({
       </div>
       <div className="mt-5">
         <h3 className="mb-2 font-semibold">Section access</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={event => setForm({ ...form, permissions: event.target.checked ? [...form.permissions, value] : form.permissions.filter(item => item !== value) })} />{label}</label>)}</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">{PERMISSIONS.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.permissions.includes(value)} onChange={event => setForm({ ...form, permissions: event.target.checked ? [...form.permissions, value] : form.permissions.filter(item => item !== value) })} />{label}</label>)}</div>
       </div>
       <section className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4" data-testid="section-user-staff-profiles">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
