@@ -73,6 +73,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [location, setLocation] = useLocation();
+  const isDashboardScreen = location.split('?')[0] === '/dashboard';
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: notificationData, isLoading: notificationsLoading } = useQuery<NotificationPreviewResponse>({
@@ -141,20 +142,21 @@ export function Shell({ children }: { children: ReactNode }) {
             ${collapsed ? 'w-20' : 'w-[260px]'}
           `}
         >
-          {/* Logo */}
-          <div className="relative flex items-center justify-center bg-[#3acd32] shrink-0 h-16 px-2">
-            <div
-              className={`!bg-white flex items-center justify-center shadow-sm overflow-hidden rounded-none ${collapsed ? 'w-full h-14' : 'w-full h-14 px-2'}`}
-              style={{ backgroundColor: '#ffffff' }}
-            >
-              <img
-                src={collapsed ? logoIcon : fullLogo}
-                alt="AtWassup"
-                className={collapsed ? 'h-full w-full scale-150 object-contain' : 'h-14 w-full -translate-y-1 scale-110 object-cover object-center'}
-              />
+          {!isDashboardScreen && (
+            <div className="relative flex items-center justify-center bg-[#3acd32] shrink-0 h-16 px-2">
+              <div
+                className={`!bg-white flex items-center justify-center shadow-sm overflow-hidden rounded-none ${collapsed ? 'w-full h-14' : 'w-full h-14 px-2'}`}
+                style={{ backgroundColor: '#ffffff' }}
+              >
+                <img
+                  src={collapsed ? logoIcon : fullLogo}
+                  alt="AtWassup"
+                  className={collapsed ? 'h-full w-full scale-150 object-contain' : 'h-14 w-full -translate-y-1 scale-110 object-cover object-center'}
+                />
+              </div>
+              <div className="absolute bottom-[-5px] left-2 right-2 h-px bg-white" aria-hidden="true" />
             </div>
-            <div className="absolute bottom-[-5px] left-2 right-2 h-px bg-white" aria-hidden="true" />
-          </div>
+          )}
 
           {/* Nav items */}
           <nav className="airavata-sidebar-nav flex-1 overflow-y-auto py-3">
@@ -254,7 +256,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   className="w-8 h-8 object-contain"
                 />
                 <div className="leading-tight whitespace-nowrap">
-                  <div className="text-[13px] font-medium text-black">support@atwassup.com</div>
+                  {!isDashboardScreen && <div className="text-[13px] font-medium text-black">support@atwassup.com</div>}
                   <div className="mt-1 text-[13px] font-medium text-black">+91 9167959756</div>
                 </div>
               </div>
