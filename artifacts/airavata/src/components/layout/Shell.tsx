@@ -22,8 +22,6 @@ import skillDevelopmentIcon from '@assets/link_1784832510109.png';
 import catalogIcon from '../../assets/catalog-icon.png';
 import creditCardIcon from '@assets/credit-card_(1)_1784832045706.png';
 import settingsIcon from '@assets/settings_(1)_1784831863555.png';
-import logoIcon from '../../assets/airavata-icon.svg';
-import fullLogo from '../../assets/airavata-full-logo.svg';
 import digitaoMediaLogo from '../../assets/digitao-media-logo.png';
 import supportIcon from '@assets/support_1787151920696.png';
 import indiaIcon from '@assets/world_1787152034254.png';
@@ -145,17 +143,12 @@ export function Shell({ children }: { children: ReactNode }) {
         >
           <div className="relative flex items-center justify-center bg-[#3acd32] shrink-0 h-16 px-2">
             <div
-              className={`flex items-center justify-center shadow-sm overflow-hidden rounded-none ${isDashboardScreen ? 'w-full h-14 bg-black' : `!bg-white ${collapsed ? 'w-full h-14' : 'w-full h-14 px-2'}`}`}
-              style={{ backgroundColor: isDashboardScreen ? '#000000' : '#ffffff' }}
+              className="flex w-full h-14 items-center justify-center overflow-hidden rounded-none bg-black shadow-sm"
             >
               <img
-                src={isDashboardScreen ? digitaoMediaLogo : collapsed ? logoIcon : fullLogo}
-                alt={isDashboardScreen ? 'Digitao Media' : 'AtWassup'}
-                className={isDashboardScreen
-                  ? 'h-14 w-full object-cover object-center'
-                  : collapsed
-                    ? 'h-full w-full scale-150 object-contain'
-                    : 'h-14 w-full -translate-y-1 scale-110 object-cover object-center'}
+                src={digitaoMediaLogo}
+                alt="Digitao Media"
+                className="h-14 w-full object-cover object-center"
               />
             </div>
             <div className="absolute bottom-[-5px] left-2 right-2 h-px bg-white" aria-hidden="true" />
