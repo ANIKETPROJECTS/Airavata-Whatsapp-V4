@@ -24,6 +24,7 @@ import creditCardIcon from '@assets/credit-card_(1)_1784832045706.png';
 import settingsIcon from '@assets/settings_(1)_1784831863555.png';
 import logoIcon from '../../assets/airavata-icon.svg';
 import fullLogo from '../../assets/airavata-full-logo.svg';
+import digitaoMediaLogo from '../../assets/digitao-media-logo.png';
 import supportIcon from '@assets/support_1787151920696.png';
 import indiaIcon from '@assets/world_1787152034254.png';
 import bellIcon from '@assets/bell_1787153116428.png';
@@ -142,21 +143,23 @@ export function Shell({ children }: { children: ReactNode }) {
             ${collapsed ? 'w-20' : 'w-[260px]'}
           `}
         >
-          {!isDashboardScreen && (
-            <div className="relative flex items-center justify-center bg-[#3acd32] shrink-0 h-16 px-2">
-              <div
-                className={`!bg-white flex items-center justify-center shadow-sm overflow-hidden rounded-none ${collapsed ? 'w-full h-14' : 'w-full h-14 px-2'}`}
-                style={{ backgroundColor: '#ffffff' }}
-              >
-                <img
-                  src={collapsed ? logoIcon : fullLogo}
-                  alt="AtWassup"
-                  className={collapsed ? 'h-full w-full scale-150 object-contain' : 'h-14 w-full -translate-y-1 scale-110 object-cover object-center'}
-                />
-              </div>
-              <div className="absolute bottom-[-5px] left-2 right-2 h-px bg-white" aria-hidden="true" />
+          <div className="relative flex items-center justify-center bg-[#3acd32] shrink-0 h-16 px-2">
+            <div
+              className={`flex items-center justify-center shadow-sm overflow-hidden rounded-none ${isDashboardScreen ? 'w-full h-14 bg-black' : `!bg-white ${collapsed ? 'w-full h-14' : 'w-full h-14 px-2'}`}`}
+              style={{ backgroundColor: isDashboardScreen ? '#000000' : '#ffffff' }}
+            >
+              <img
+                src={isDashboardScreen ? digitaoMediaLogo : collapsed ? logoIcon : fullLogo}
+                alt={isDashboardScreen ? 'Digitao Media' : 'AtWassup'}
+                className={isDashboardScreen
+                  ? 'h-14 w-full object-cover object-center'
+                  : collapsed
+                    ? 'h-full w-full scale-150 object-contain'
+                    : 'h-14 w-full -translate-y-1 scale-110 object-cover object-center'}
+              />
             </div>
-          )}
+            <div className="absolute bottom-[-5px] left-2 right-2 h-px bg-white" aria-hidden="true" />
+          </div>
 
           {/* Nav items */}
           <nav className="airavata-sidebar-nav flex-1 overflow-y-auto py-3">
