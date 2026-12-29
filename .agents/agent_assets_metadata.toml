@@ -280,17 +280,3 @@ mtime_ms = 1796996209181
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/a94579bf-ecc5-434b-8a44-d0eb1074d8db/0969b620-cf6f-457f-9fa4-72a86738a02c"
 storage_version_token = "1796996211049723"
 content_type = "text/html"
-
-[[outputs]]
-id = "9Qr3Ip7WSZAlN9Lkf5oFo"
-uri = "file://generated-artifacts/mahindra-ev-ac-charger-chatbot-bundle.zip"
-type = "unspecified"
-title = "Mahindra EV charger chatbot import files"
-description = "Download the importable chatbot JSON and setup notes. The final scope-of-work image node is ready for your approved image."
-logical_id = "d46a68b1-9216-431e-b6a6-0a1acf1df6ce"
-content_hash = "sha256:cef8f1d852925c03a11d1aa31ac17b9145631975b08e6e29d63d9dfd42884778"
-size = 2576
-mtime_ms = 1798556891858
-storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/d46a68b1-9216-431e-b6a6-0a1acf1df6ce/c21b365c-2fb1-4a50-a1c8-7c7e06f9c11b"
-storage_version_token = "1798556903656547"
-content_type = "application/octet-stream"
