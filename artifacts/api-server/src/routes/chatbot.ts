@@ -9,6 +9,7 @@ import { MessageModel } from "../models/Message";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
 import { logger } from "../lib/logger";
+import { getChatbotResponseFields } from "../lib/chatbotResponseAnswers";
 import { reconstructChatbotAnswers } from "../lib/chatbotResponseReconstruction";
 import {
   completeIdleChatbotExecutionsForTenant,
@@ -462,26 +463,11 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
       res.status(404).json({ error: "Chatbot not found." });
       return;
     }
-    const responseFieldKeys = new Set<string>();
-    const responseFields = (ownedFlow.nodes ?? [])
-      .filter((node) => node.type === "question" && node.data?.["saveToResponses"] === true)
-      .flatMap((node) => {
-        const key = String(node.data?.["variable"] ?? "").trim();
-        if (!/^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(key) || responseFieldKeys.has(key)) return [];
-        responseFieldKeys.add(key);
-        const label = String(node.data?.["label"] ?? node.data?.["question"] ?? key).trim();
-        return [{ key, label: label.slice(0, 100) || key }];
-      })
-      .slice(0, 40);
-    const responseQuestionPrompts = (ownedFlow.nodes ?? [])
-      .filter((node) => node.type === "question" && node.data?.["saveToResponses"] === true)
-      .flatMap((node) => {
-        const key = String(node.data?.["variable"] ?? "").trim();
-        const prompt = String(node.data?.["question"] ?? "").trim();
-        return responseFields.some((field) => field.key === key) && prompt
-          ? [{ key, prompt }]
-          : [];
-      });
+    const responseFieldDefinitions = getChatbotResponseFields(ownedFlow);
+    const responseFields = responseFieldDefinitions.map(({ key, label }) => ({ key, label }));
+    const responseQuestionPrompts = responseFieldDefinitions
+      .filter((field) => field.prompt)
+      .map(({ key, prompt, options }) => ({ key, prompt, ...(options ? { options } : {}) }));
     const requestedLimit = Number(req.query["limit"] ?? 50);
     const limit = Number.isFinite(requestedLimit) ? Math.min(100, Math.max(1, Math.floor(requestedLimit))) : 50;
     const fromValue = typeof req.query["from"] === "string" ? req.query["from"] : "";

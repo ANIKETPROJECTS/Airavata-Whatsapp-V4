@@ -1,6 +1,7 @@
 export type ChatbotQuestionPrompt = {
   key: string;
   prompt: string;
+  options?: string[];
 };
 
 export type ChatbotTranscriptMessage = {
@@ -62,7 +63,14 @@ export function reconstructChatbotAnswers(
     }
 
     if (answerIndex >= 0) {
-      answers[question.key] = messages[answerIndex].body!.trim().slice(0, 1000);
+      const answer = messages[answerIndex].body!.trim();
+      const normalizedAnswer = normalizeMessage(answer);
+      const matchingOption = question.options?.find((option) => {
+        const normalizedOption = normalizeMessage(option);
+        return normalizedAnswer === normalizedOption ||
+          normalizedAnswer.startsWith(`${normalizedOption} `);
+      });
+      answers[question.key] = (matchingOption ?? answer).slice(0, 1000);
       cursor = answerIndex + 1;
     } else {
       cursor = promptIndex + 1;

@@ -44,7 +44,9 @@ import { withCreditCharge, type MessageCategory } from "./creditDeduction";
 import { runAtWassupSmartBot } from "./atWassupSmartBot";
 import {
   collectChatbotResponseAnswers,
+  getChatbotResponseFields,
   getExplicitChatbotResponseKeys,
+  getInteractiveChatbotResponseValue,
 } from "./chatbotResponseAnswers";
 import { getChatbotQuestionValidationMessage } from "./chatbotQuestionValidation";
 
@@ -324,6 +326,7 @@ export async function runChatbotEngine(
       await repairBharatBotanicsInterestBranches(flow, userId);
       if (ctx.interactiveReplyId) {
         const replyVariables = { ...(session.variables ?? {}) };
+        const waitingNode = flow.nodes.find((node) => node.id === session.currentNodeId);
         // Imported flows use the visible reply text in conditions and
         // attributes, while the ID is only used to resume the graph.
         if (ctx.text) {
@@ -336,6 +339,16 @@ export async function runChatbotEngine(
         replyVariables["button_reply_id"] = ctx.interactiveReplyId;
         replyVariables["selected_option_id"] = ctx.interactiveReplyId;
         replyVariables["selected_value_id"] = ctx.interactiveReplyId;
+        const responseField = getChatbotResponseFields(flow).find(
+          (field) => field.nodeId === session.currentNodeId,
+        );
+        if (waitingNode && responseField) {
+          replyVariables[responseField.key] = getInteractiveChatbotResponseValue(
+            waitingNode,
+            ctx.interactiveReplyId,
+            ctx.text,
+          );
+        }
 
         // Find the outgoing edge matching the button/row the user pressed
         const edge =
@@ -355,6 +368,16 @@ export async function runChatbotEngine(
             ctx.sourceMessageId,
             new Date(session.startedAt),
           );
+          if (responseField) {
+            await persistQuestionResponseAnswers(
+              flow,
+              userId,
+              contactId,
+              executionId,
+              replyVariables,
+              "IN_PROGRESS",
+            );
+          }
           await executeFlow(
             flow, edge.target, phone, contact, userId, contactId, replyVariables,
             executionId,
