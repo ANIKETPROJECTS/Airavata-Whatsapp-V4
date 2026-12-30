@@ -5,8 +5,11 @@ import { ChatbotExecutionModel } from "../models/ChatbotExecution";
 import { ChatbotResponseModel } from "../models/ChatbotResponse";
 import { FlowModel } from "../models/Flow";
 import { ContactModel } from "../models/Contact";
+import { MessageModel } from "../models/Message";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import { resolvePricingLookupForUser } from "../lib/pricing";
+import { logger } from "../lib/logger";
+import { reconstructChatbotAnswers } from "../lib/chatbotResponseReconstruction";
 import {
   completeIdleChatbotExecutionsForTenant,
   getChatbotExecutionStats,
@@ -450,9 +453,10 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
     const flowObjectId = new mongoose.Types.ObjectId(flowId);
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
     const ownedFlow = await ChatbotFlowModel.findOne({ _id: flowObjectId, userId })
-      .select("nodes")
+      .select("nodes name")
       .lean() as {
         nodes?: Array<{ type?: string; data?: Record<string, unknown> }>;
+        name?: string;
       } | null;
     if (!ownedFlow) {
       res.status(404).json({ error: "Chatbot not found." });
@@ -469,6 +473,15 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
         return [{ key, label: label.slice(0, 100) || key }];
       })
       .slice(0, 40);
+    const responseQuestionPrompts = (ownedFlow.nodes ?? [])
+      .filter((node) => node.type === "question" && node.data?.["saveToResponses"] === true)
+      .flatMap((node) => {
+        const key = String(node.data?.["variable"] ?? "").trim();
+        const prompt = String(node.data?.["question"] ?? "").trim();
+        return responseFields.some((field) => field.key === key) && prompt
+          ? [{ key, prompt }]
+          : [];
+      });
     const requestedLimit = Number(req.query["limit"] ?? 50);
     const limit = Number.isFinite(requestedLimit) ? Math.min(100, Math.max(1, Math.floor(requestedLimit))) : 50;
     const fromValue = typeof req.query["from"] === "string" ? req.query["from"] : "";
@@ -489,11 +502,89 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
       .limit(limit)
       .populate({ path: "contactId", select: "name phone", match: { userId } })
       .lean() as unknown as Array<Record<string, unknown>>;
-    const responses = rows.flatMap((row) => {
+    const executionIds = rows
+      .map((row) => String(row["executionId"] ?? ""))
+      .filter((id) => mongoose.isValidObjectId(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+    const executions = executionIds.length
+      ? await ChatbotExecutionModel.find({ _id: { $in: executionIds }, userId, flowId: flowObjectId })
+          .select("_id contactId startedAt endedAt")
+          .lean() as unknown as Array<Record<string, unknown>>
+      : [];
+    const executionsById = new Map(executions.map((execution) => [String(execution["_id"]), execution]));
+    const messageWindows = rows.flatMap((row) => {
       const contact = row["contactId"] as Record<string, unknown> | null;
-      if (!contact?._id) return [];
-      const answers = row["answers"] as Record<string, unknown> | undefined;
-      return [{
+      const executionId = String(row["executionId"] ?? "");
+      const execution = executionsById.get(executionId);
+      const startedAt = execution?.["startedAt"] ? new Date(execution["startedAt"] as string | Date) : null;
+      const endedAt = execution?.["endedAt"]
+        ? new Date(execution["endedAt"] as string | Date)
+        : row["submittedAt"]
+          ? new Date(row["submittedAt"] as string | Date)
+          : null;
+      if (!contact?._id || !startedAt || !endedAt || startedAt > endedAt) return [];
+      return [{ executionId, contactId: contact._id, startedAt, endedAt }];
+    });
+    const transcriptMessages = messageWindows.length && responseQuestionPrompts.length
+      ? await MessageModel.find({
+          userId,
+          $or: messageWindows.map((window) => ({
+            contactId: window.contactId,
+            createdAt: { $gte: window.startedAt, $lte: window.endedAt },
+          })),
+        })
+          .select("contactId direction body createdAt")
+          .sort({ createdAt: 1, _id: 1 })
+          .lean() as unknown as Array<Record<string, unknown>>
+      : [];
+    const messagesByContact = new Map<string, Array<{ direction: string; body?: string; createdAt: Date }>>();
+    for (const message of transcriptMessages) {
+      const contactId = String(message["contactId"]);
+      const createdAt = new Date(message["createdAt"] as string | Date);
+      if (Number.isNaN(createdAt.getTime())) continue;
+      const list = messagesByContact.get(contactId) ?? [];
+      list.push({
+        direction: String(message["direction"] ?? ""),
+        ...(typeof message["body"] === "string" ? { body: message["body"] } : {}),
+        createdAt,
+      });
+      messagesByContact.set(contactId, list);
+    }
+    const responses = [];
+    for (const row of rows) {
+      const contact = row["contactId"] as Record<string, unknown> | null;
+      if (!contact?._id) continue;
+      const executionId = String(row["executionId"] ?? "");
+      const window = messageWindows.find((entry) => entry.executionId === executionId);
+      const messages = window
+        ? (messagesByContact.get(String(contact._id)) ?? [])
+            .filter((message) => message.createdAt >= window.startedAt && message.createdAt <= window.endedAt)
+        : [];
+      const storedAnswers = row["answers"] as Record<string, unknown> | undefined;
+      const answers = reconstructChatbotAnswers(
+        responseQuestionPrompts,
+        messages,
+        storedAnswers ?? {},
+      );
+      const recoveredAnswers = responseFields.filter((field) => {
+        const previous = storedAnswers?.[field.key];
+        return (previous === undefined || previous === null || (typeof previous === "string" && !previous.trim())) &&
+          answers[field.key] !== undefined;
+      });
+      if (recoveredAnswers.length) {
+        try {
+          await ChatbotResponseModel.updateOne(
+            { _id: row["_id"], userId, flowId: flowObjectId },
+            { $set: { answers } },
+          );
+        } catch (error) {
+          logger.warn(
+            { flowId, responseId: String(row["_id"]), answerKeys: recoveredAnswers.map((field) => field.key), error: String(error) },
+            "Could not backfill chatbot response fields from Live Chat",
+          );
+        }
+      }
+      responses.push({
         id: String(row["_id"]),
         submittedAt: row["submittedAt"],
         answers: answers ?? {},
@@ -502,8 +593,8 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
           name: typeof contact["name"] === "string" ? contact["name"] : "",
           phone: typeof contact["phone"] === "string" ? contact["phone"] : "",
         },
-      }];
-    });
+      });
+    }
     res.json({
       responses,
       responseFields,
