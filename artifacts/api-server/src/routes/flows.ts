@@ -459,10 +459,46 @@ async function metaRequest(path: string, method: string, accessToken: string, bo
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const data = (await res.json()) as { error?: { message?: string; error_user_msg?: string; error_user_title?: string; code?: number; error_subcode?: number } };
+  const data = (await res.json()) as {
+    error?: {
+      message?: string;
+      error_user_msg?: string;
+      error_user_title?: string;
+      type?: string;
+      code?: number;
+      error_subcode?: number;
+      fbtrace_id?: string;
+      is_transient?: boolean;
+      error_data?: { details?: string };
+    };
+  };
   if (!res.ok) {
-    // Prefer the user-facing message from Meta when available
-    const msg = data.error?.error_user_msg ?? data.error?.message ?? `Meta API error ${res.status}`;
+    const metaError = data.error ?? {};
+    const redactAndLimit = (value?: string, maxLength = 500) =>
+      value?.replaceAll(accessToken, "[credential redacted]").slice(0, maxLength);
+    const metaMessage = redactAndLimit(metaError.message);
+    const userMessage = redactAndLimit(metaError.error_user_msg);
+    const userTitle = redactAndLimit(metaError.error_user_title);
+    const details = redactAndLimit(metaError.error_data?.details, 1000);
+    const fbtraceId = metaError.fbtrace_id ?? res.headers.get("x-fb-trace-id") ?? undefined;
+
+    logger.error({
+      apiPath: path.split("?")[0],
+      method,
+      httpStatus: res.status,
+      metaCode: metaError.code,
+      metaSubcode: metaError.error_subcode,
+      metaType: metaError.type,
+      metaIsTransient: metaError.is_transient,
+      fbtraceId,
+      metaMessage,
+      metaUserTitle: userTitle,
+      metaUserMessage: userMessage,
+      metaDetails: details,
+    }, "Meta Flow API request failed");
+
+    // Prefer Meta's user-facing message when available; never include credentials.
+    const msg = userMessage ?? metaMessage ?? `Meta API error ${res.status}`;
     throw new Error(msg);
   }
   return data;
