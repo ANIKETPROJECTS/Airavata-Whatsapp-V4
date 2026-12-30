@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   BarChart2,
   CheckCircle2,
+  ClipboardList,
   Loader2,
   Pencil,
   Play,
@@ -32,6 +33,7 @@ export interface ChatbotFlowSummary {
   status: string;
   updatedAt: string;
   analytics?: { triggered: number; completed: number };
+  hasResponseCapture?: boolean;
 }
 
 export interface ChatbotDetailsInput {
@@ -207,6 +209,7 @@ export default function ChatbotFlowLibrary({
   onUpdateDetails,
   onOpen,
   onActivity,
+  onResponses,
   onQuickSetup,
   onStatusChange,
   onDelete,
@@ -222,6 +225,7 @@ export default function ChatbotFlowLibrary({
   onUpdateDetails: (id: string, values: ChatbotDetailsInput) => Promise<void> | void;
   onOpen: (id: string) => void;
   onActivity: (id: string) => void;
+  onResponses: (id: string) => void;
   onQuickSetup: () => void;
   onStatusChange: (id: string, status: 'DRAFT' | 'PUBLISHED') => void;
   onDelete: (id: string) => void;
@@ -237,6 +241,7 @@ export default function ChatbotFlowLibrary({
     const matchesStatus = statusFilter === 'ALL' || flow.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+  const hasResponseFlows = filteredFlows.some(flow => flow.hasResponseCapture);
   const handleDelete = async (flow: ChatbotFlowSummary) => {
     if (await confirm({
       title: 'Delete this chatbot?',
@@ -354,7 +359,7 @@ export default function ChatbotFlowLibrary({
         ) : (
           <div className="px-3 py-3 md:px-6 md:py-5">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] border-collapse text-left">
+              <table className={`w-full ${hasResponseFlows ? 'min-w-[1060px]' : 'min-w-[980px]'} border-collapse text-left`}>
                 <thead>
                   <tr className="border-b border-gray-200">
                     <th scope="col" className="min-w-[360px] px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-black md:px-5">
@@ -369,6 +374,11 @@ export default function ChatbotFlowLibrary({
                     <th scope="col" className="w-20 px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-black">
                       Activity
                     </th>
+                    {hasResponseFlows && (
+                      <th scope="col" className="w-24 px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-black">
+                        Responses
+                      </th>
+                    )}
                     <th scope="col" className="w-20 px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-black">
                       Settings
                     </th>
@@ -426,6 +436,22 @@ export default function ChatbotFlowLibrary({
                             <BarChart2 className="h-6 w-6" />
                           </button>
                         </td>
+                        {hasResponseFlows && (
+                          <td className="px-2 py-4 text-center">
+                            {flow.hasResponseCapture && (
+                              <button
+                                type="button"
+                                onClick={() => onResponses(flow.id)}
+                                aria-label={`View responses for ${flow.name}`}
+                                title="View responses"
+                                data-testid={`button-chatbot-responses-${flow.id}`}
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-full text-gray-800 transition-opacity hover:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                              >
+                                <ClipboardList className="h-6 w-6" />
+                              </button>
+                            )}
+                          </td>
+                        )}
                         <td className="px-2 py-4 text-center">
                           {canEdit && <button
                             type="button"

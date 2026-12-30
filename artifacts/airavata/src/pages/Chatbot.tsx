@@ -27,6 +27,7 @@ import ChatbotFlowLibrary, {
   type ChatbotFlowSummary,
 } from '../components/chatbot/ChatbotFlowLibrary';
 import ChatbotActivity from './ChatbotActivity';
+import ChatbotResponsesPage from './ChatbotResponsesPage';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface ChatbotFlow extends ChatbotFlowSummary { nodes: Node[]; edges: Edge[]; variables?: VarDef[] }
@@ -1170,8 +1171,10 @@ export default function Chatbot() {
   const canEdit = canPerformAction(user, 'chatbot', 'edit');
   const canDelete = canPerformAction(user, 'chatbot', 'delete');
   const canPublish = canPerformAction(user, 'chatbot', 'publish');
-  const [, setLocation] = useLocation();
-  const { flowId: activityFlowId } = useParams<{ flowId: string }>();
+  const [location, setLocation] = useLocation();
+  const { flowId: routeFlowId } = useParams<{ flowId: string }>();
+  const activityFlowId = location.endsWith('/activity') ? routeFlowId : undefined;
+  const responsesFlowId = location.endsWith('/responses') ? routeFlowId : undefined;
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [showQuickFAQ, setShowQuickFAQ] = useState(false);
   // Bridge: FlowCanvas exposes its addNode fn via this ref so NodeSidebar can call it
@@ -1250,6 +1253,7 @@ export default function Chatbot() {
 
   const activeFlow = flows.find(flow => flow.id === activeFlowId);
   const activeActivityFlow = flows.find(flow => flow.id === activityFlowId);
+  const activeResponsesFlow = flows.find(flow => flow.id === responsesFlowId);
 
   return (
     <>
@@ -1263,6 +1267,27 @@ export default function Chatbot() {
                 type="button"
                 onClick={() => setLocation('/chatbot')}
                 data-testid="button-back-to-chatbot-list"
+                className="inline-flex h-10 items-center gap-2 border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                All chatbots
+              </button>
+            </header>
+            <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+              <p className="text-base font-semibold text-gray-800">Chatbot unavailable</p>
+              <p className="mt-1 text-sm text-gray-500">This chatbot may have been removed or you may not have access.</p>
+            </div>
+          </div>
+        )
+      ) : responsesFlowId ? (
+        activeResponsesFlow ? (
+          <ChatbotResponsesPage flow={activeResponsesFlow} onBack={() => setLocation('/chatbot')} />
+        ) : (
+          <div className="chatbot-page flex h-full min-h-0 flex-col bg-white">
+            <header className="flex min-h-[68px] shrink-0 items-center gap-3 border-b border-gray-200 px-4 py-3 md:px-6">
+              <button
+                type="button"
+                onClick={() => setLocation('/chatbot')}
                 className="inline-flex h-10 items-center gap-2 border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -1320,6 +1345,7 @@ export default function Chatbot() {
           onUpdateDetails={async (id, details) => { await detailsMutation.mutateAsync({ id, details }); }}
           onOpen={setActiveFlowId}
           onActivity={id => setLocation(`/chatbot/${encodeURIComponent(id)}/activity`)}
+          onResponses={id => setLocation(`/chatbot/${encodeURIComponent(id)}/responses`)}
           onQuickSetup={() => setShowQuickFAQ(true)}
           onStatusChange={(id, status) => statusMutation.mutate({ id, status })}
           onDelete={id => deleteMutation.mutate(id)}

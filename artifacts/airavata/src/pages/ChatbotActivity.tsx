@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../lib/api';
 import { Link } from 'wouter';
 import {
   ArrowLeft,
@@ -145,143 +143,6 @@ function TranscriptLink({
   ) : null;
 }
 
-type ResponseItem = {
-  id: string;
-  submittedAt: string;
-  answers: Record<string, string | number | boolean>;
-  contact: { id: string; name: string; phone: string };
-  order: null | {
-    amountValue: number;
-    currency: string;
-    sendStatus: string;
-    paymentStatus: string;
-    verificationState: string;
-    items: Array<{ name: string; quantity: number }>;
-  };
-};
-
-const SIZE_LABELS: Record<string, string> = {
-  groundnut_1l: 'Groundnut Oil · 1L · ₹320',
-  groundnut_5l: 'Groundnut Oil · 5L · ₹1,500',
-  groundnut_15l: 'Groundnut Oil · 15L · ₹4,200',
-  a2_ghee_250ml: 'A2 Gir Cow Ghee · 250ml · ₹450',
-  a2_ghee_500ml: 'A2 Gir Cow Ghee · 500ml · ₹850',
-  a2_ghee_1l: 'A2 Gir Cow Ghee · 1L · ₹1,650',
-  bilona_250ml: 'Desi Bilona Ghee · 250ml · ₹300',
-  bilona_500ml: 'Desi Bilona Ghee · 500ml · ₹470',
-  bilona_1l: 'Desi Bilona Ghee · 1L · ₹900',
-  bilona_5l: 'Desi Bilona Ghee · 5L · ₹4,300',
-  honey_250ml: 'Wild Forest Honey · 250ml · ₹190',
-  honey_500ml: 'Wild Forest Honey · 500ml · ₹300',
-  honey_1l: 'Wild Forest Honey · 1L · ₹550',
-  sunflower_1l: 'Sunflower Oil · 1L · ₹320',
-  sunflower_5l: 'Sunflower Oil · 5L · ₹1,500',
-};
-
-const BUILT_IN_ANSWER_KEYS = new Set([
-  'selected_option',
-  'selected_option_id',
-  'button_reply',
-  'button_reply_id',
-  'product',
-  'customer_name',
-  'full_name',
-  'size',
-  'quantity',
-  'delivery_address',
-  'postal_code',
-]);
-
-const ANSWER_FIELD_LABELS: Record<string, string> = {
-  installation_address: 'Installation address',
-  phone_number: 'Phone number',
-  survey_date: 'Preferred survey date',
-  survey_time: 'Preferred survey time',
-  survey_datetime: 'Preferred survey date and time',
-};
-
-function ChatbotResponses({ flowId }: { flowId: string }) {
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ['chatbot-responses', flowId],
-    queryFn: () => api.get<{
-      responses: ResponseItem[];
-      summary: { today: number; shown: number; verifiedPaid: number; awaitingPayment: number };
-    }>(`/chatbot/flows/${flowId}/responses?limit=50`),
-    refetchInterval: 30_000,
-  });
-  const money = (value: number, currency: string) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'INR' }).format(value / 100);
-
-  return (
-    <section id="chatbot-responses" className="mt-6 border border-gray-200 bg-white" aria-label="Chatbot responses and orders">
-      <div className="border-b border-gray-200 px-4 py-4 md:px-5">
-        <h2 className="text-base font-semibold text-gray-900">Responses &amp; orders</h2>
-        <p className="mt-1 text-sm text-gray-500">Customer details captured by this chatbot, with any matching Airavata payment order.</p>
-      </div>
-      <div className="grid grid-cols-2 border-b border-gray-200 md:grid-cols-4">
-        {[
-          ['Enquiries today', data?.summary.today],
-          ['Responses shown', data?.summary.shown],
-          ['Verified paid', data?.summary.verifiedPaid],
-          ['Awaiting payment', data?.summary.awaitingPayment],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="border-b border-r border-gray-200 px-4 py-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900">{value ?? (isPending ? '…' : 0)}</p>
-          </div>
-        ))}
-      </div>
-      {isError ? (
-        <div className="p-5 text-sm text-rose-700">
-          Could not load responses: {error instanceof Error ? error.message : 'Please try again.'}
-          <button onClick={() => void refetch()} className="ml-3 underline">Retry</button>
-        </div>
-      ) : !isPending && !data?.responses.length ? (
-        <p className="px-5 py-8 text-center text-sm text-gray-500">No completed lead forms yet. New form submissions will appear here.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-left">
-            <thead><tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
-              <th className="px-4 py-3">Customer</th><th className="px-4 py-3">Product / selection</th><th className="px-4 py-3">Delivery details</th><th className="px-4 py-3">Submitted</th><th className="px-4 py-3">Order / payment</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-100">
-              {isPending ? <tr><td colSpan={5} className="px-4 py-6 text-center text-sm text-gray-500">Loading responses…</td></tr> : data?.responses.map((row) => {
-                const answers = row.answers ?? {};
-                const selected = String(answers.selected_option ?? answers.product ?? '—');
-                const standardDetails = [answers.delivery_address, answers.postal_code]
-                  .filter(Boolean)
-                  .map(String);
-                const savedQuestionDetails = Object.entries(answers)
-                  .filter(([key, value]) =>
-                    !BUILT_IN_ANSWER_KEYS.has(key) &&
-                    value !== undefined &&
-                    value !== null &&
-                    String(value).trim() !== '',
-                  )
-                  .map(([key, value]) => {
-                    const label = ANSWER_FIELD_LABELS[key] ??
-                      key.replace(/_/g, ' ').replace(/\b\w/g, character => character.toUpperCase());
-                    return `${label}: ${String(value)}`;
-                  });
-                const details = [...standardDetails, ...savedQuestionDetails].join('\n');
-                const verified = row.order?.paymentStatus === 'captured' && row.order.verificationState === 'verified';
-                const orderLabel = !row.order ? 'No Airavata payment order' : verified ? 'Verified paid' : row.order.sendStatus === 'sent' ? 'Awaiting payment' : row.order.sendStatus === 'failed' ? 'Payment request failed' : 'Payment status not verified';
-                return <tr key={row.id} className="text-sm text-gray-700">
-                  <td className="px-4 py-3"><strong className="block">{String(answers.customer_name ?? answers.full_name ?? row.contact.name ?? 'Customer')}</strong><span className="text-xs text-gray-500">{row.contact.phone}</span></td>
-                  <td className="px-4 py-3"><span className="block">{selected}</span>{answers.size ? <span className="text-xs text-gray-500">Size: {SIZE_LABELS[String(answers.size)] ?? String(answers.size)}</span> : null}{answers.quantity ? <span className="block text-xs text-gray-500">Quantity: {String(answers.quantity)}</span> : null}</td>
-                  <td className="max-w-[240px] whitespace-pre-line px-4 py-3 text-xs">{details || '—'}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-xs">{formatDateTime(row.submittedAt)}</td>
-                  <td className="px-4 py-3"><span className={verified ? 'font-semibold text-emerald-700' : 'text-gray-600'}>{orderLabel}</span>{row.order && <span className="block text-xs text-gray-500">{row.order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')} · {money(row.order.amountValue, row.order.currency)}</span>}</td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
 export default function ChatbotActivity({
   flow,
   onBack,
@@ -399,13 +260,6 @@ export default function ChatbotActivity({
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Chatbot activity</p>
           <h1 className="truncate text-base font-semibold text-gray-900" data-testid="text-activity-chatbot-name">{flow.name}</h1>
         </div>
-        <a
-          href="#chatbot-responses"
-          data-testid="link-chatbot-responses"
-          className="ml-auto inline-flex h-9 shrink-0 items-center border border-gray-300 px-3 text-sm font-medium text-gray-700 hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
-        >
-          Responses
-        </a>
         <span className={`ml-auto inline-flex shrink-0 px-2 py-1 text-xs font-semibold ${
           flow.status === 'PUBLISHED' ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'
         }`} data-testid="status-activity-chatbot">
@@ -463,7 +317,6 @@ export default function ChatbotActivity({
             <StatCell label="Failed" value={data?.stats.failed} tone="text-rose-700" />
           </section>
 
-          <ChatbotResponses flowId={flow.id} />
 
           <div className="mt-5 flex flex-wrap items-end gap-3">
             <label className="min-w-[220px] flex-1 text-xs font-medium text-gray-600">

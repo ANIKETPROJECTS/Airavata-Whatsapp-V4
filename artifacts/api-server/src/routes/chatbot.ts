@@ -3,7 +3,6 @@ import mongoose from "mongoose";
 import { ChatbotFlowModel } from "../models/ChatbotFlow";
 import { ChatbotExecutionModel } from "../models/ChatbotExecution";
 import { ChatbotResponseModel } from "../models/ChatbotResponse";
-import { WaPayOrderModel } from "../models/WaPayOrder";
 import { FlowModel } from "../models/Flow";
 import { ContactModel } from "../models/Contact";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
@@ -27,7 +26,7 @@ router.get("/chatbot/flows", authenticate, async (req: AuthRequest, res) => {
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
     await repairBharatBotanicsInterestBranchesForUser(userId);
     const flows = await ChatbotFlowModel.find({ userId: req.user!.userId })
-      .select("-nodes -edges -history -logs")
+      .select("name description status updatedAt analytics nodes")
       .sort({ updatedAt: -1 })
       .lean();
     const executionStats = await getChatbotExecutionStats(
@@ -35,14 +34,20 @@ router.get("/chatbot/flows", authenticate, async (req: AuthRequest, res) => {
       flows.map((flow) => flow._id as mongoose.Types.ObjectId),
     );
     res.json({
-      flows: flows.map((flow) => ({
-        ...flow,
-        analytics: mergeChatbotExecutionStats(
-          flow.analytics as { triggered?: number; completed?: number } | undefined,
-          executionStats.get(String(flow._id)),
-        ),
-        id: String(flow._id),
-      })),
+      flows: flows.map((flow) => {
+        const { nodes, ...summary } = flow;
+        return {
+          ...summary,
+          hasResponseCapture: (nodes ?? []).some(
+            (node) => node.type === "question" && node.data?.["saveToResponses"] === true,
+          ),
+          analytics: mergeChatbotExecutionStats(
+            flow.analytics as { triggered?: number; completed?: number } | undefined,
+            executionStats.get(String(flow._id)),
+          ),
+          id: String(flow._id),
+        };
+      }),
     });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
@@ -444,11 +449,26 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
     }
     const flowObjectId = new mongoose.Types.ObjectId(flowId);
     const userId = new mongoose.Types.ObjectId(req.user!.userId);
-    const ownedFlow = await ChatbotFlowModel.exists({ _id: flowObjectId, userId });
+    const ownedFlow = await ChatbotFlowModel.findOne({ _id: flowObjectId, userId })
+      .select("nodes")
+      .lean() as {
+        nodes?: Array<{ type?: string; data?: Record<string, unknown> }>;
+      } | null;
     if (!ownedFlow) {
       res.status(404).json({ error: "Chatbot not found." });
       return;
     }
+    const responseFieldKeys = new Set<string>();
+    const responseFields = (ownedFlow.nodes ?? [])
+      .filter((node) => node.type === "question" && node.data?.["saveToResponses"] === true)
+      .flatMap((node) => {
+        const key = String(node.data?.["variable"] ?? "").trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(key) || responseFieldKeys.has(key)) return [];
+        responseFieldKeys.add(key);
+        const label = String(node.data?.["label"] ?? node.data?.["question"] ?? key).trim();
+        return [{ key, label: label.slice(0, 100) || key }];
+      })
+      .slice(0, 40);
     const requestedLimit = Number(req.query["limit"] ?? 50);
     const limit = Number.isFinite(requestedLimit) ? Math.min(100, Math.max(1, Math.floor(requestedLimit))) : 50;
     const fromValue = typeof req.query["from"] === "string" ? req.query["from"] : "";
@@ -466,34 +486,10 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
       .limit(limit)
       .populate({ path: "contactId", select: "name phone", match: { userId } })
       .lean() as unknown as Array<Record<string, unknown>>;
-    const contactIds: mongoose.Types.ObjectId[] = rows.flatMap((row) => {
-      const contact = row["contactId"] as Record<string, unknown> | null;
-      return contact?._id instanceof mongoose.Types.ObjectId ? [contact._id] : [];
-    });
-    const orders = contactIds.length
-      ? await WaPayOrderModel.find({ userId, contactId: { $in: contactIds } })
-          .sort({ createdAt: -1 })
-          .select("contactId items amountValue currency sendStatus paymentStatus verificationState orderStatus createdAt")
-          .lean()
-      : [];
-    const ordersByContact = new Map<string, typeof orders>();
-    for (const order of orders) {
-      const key = String(order.contactId);
-      ordersByContact.set(key, [...(ordersByContact.get(key) ?? []), order]);
-    }
-    const linkedOrderIds = new Set<string>();
     const responses = rows.flatMap((row) => {
       const contact = row["contactId"] as Record<string, unknown> | null;
       if (!contact?._id) return [];
       const answers = row["answers"] as Record<string, unknown> | undefined;
-      const selectedProduct = String(answers?.["selected_option"] ?? answers?.["product"] ?? "").toLowerCase();
-      const order = (ordersByContact.get(String(contact._id)) ?? []).find((candidate) =>
-        !linkedOrderIds.has(String(candidate._id)) &&
-        new Date(candidate.createdAt).getTime() >= new Date(String(row["submittedAt"])).getTime() &&
-        selectedProduct.length > 0 &&
-        candidate.items.some((item) => selectedProduct.includes(item.name.toLowerCase()) || item.name.toLowerCase().includes(selectedProduct)),
-      );
-      if (order) linkedOrderIds.add(String(order._id));
       return [{
         id: String(row["_id"]),
         submittedAt: row["submittedAt"],
@@ -503,35 +499,11 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
           name: typeof contact["name"] === "string" ? contact["name"] : "",
           phone: typeof contact["phone"] === "string" ? contact["phone"] : "",
         },
-        order: order ? {
-          amountValue: order.amountValue,
-          currency: order.currency,
-          sendStatus: order.sendStatus,
-          paymentStatus: order.paymentStatus,
-          verificationState: order.verificationState,
-          orderStatus: order.orderStatus,
-          createdAt: order.createdAt,
-          items: order.items.map((item) => ({ name: item.name, quantity: item.quantity })),
-        } : null,
       }];
     });
-    const indiaNow = new Date(Date.now() + 330 * 60 * 1000);
-    indiaNow.setUTCHours(0, 0, 0, 0);
-    const dayStart = new Date(indiaNow.getTime() - 330 * 60 * 1000);
-    const todayCount = await ChatbotResponseModel.countDocuments({
-      userId,
-      flowId: flowObjectId,
-      submittedAt: { $gte: dayStart },
-    });
-    const paidCount = responses.filter((item) =>
-      item.order?.paymentStatus === "captured" && item.order?.verificationState === "verified",
-    ).length;
-    const pendingCount = responses.filter((item) =>
-      item.order?.paymentStatus === "pending" && item.order?.sendStatus === "sent",
-    ).length;
     res.json({
       responses,
-      summary: { today: todayCount, shown: responses.length, verifiedPaid: paidCount, awaitingPayment: pendingCount },
+      responseFields,
     });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : "Could not load chatbot responses." });

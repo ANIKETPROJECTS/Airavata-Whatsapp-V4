@@ -29,6 +29,7 @@ export const routes = [
   { path: '/manage-templates', component: ManageTemplates },
   { path: '/flow-builder', component: FlowBuilder },
   { path: '/chatbot/:flowId/activity', component: Chatbot },
+  { path: '/chatbot/:flowId/responses', component: Chatbot },
   { path: '/chatbot', component: Chatbot },
   { path: '/integration', component: Integration },
   { path: '/group', component: Group },
