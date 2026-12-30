@@ -39,7 +39,10 @@ export default function ChatbotResponsesPage({
       responses: ChatbotResponse[];
       responseFields: ResponseField[];
     }>(`/chatbot/flows/${flow.id}/responses?limit=100`),
-    refetchInterval: 30_000,
+    refetchInterval: 5_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
   });
   const fields = (data?.responseFields ?? []).filter(field => !CONTACT_FIELD_KEYS.has(field.key));
   const columnCount = 3 + fields.length;
