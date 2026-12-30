@@ -308,3 +308,17 @@ mtime_ms = 1798612865536
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/699d33b3-4fd1-4c38-ace1-9e9a2b58d880/8b3d93a9-1fc4-426c-a3f7-b16103a164c0"
 storage_version_token = "1798612898495035"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "_NglderDGNc7QqB5vU6ND"
+uri = "file://attached_assets/EV_CHARGER_response_capture.json"
+type = "unspecified"
+title = "EV CHARGER response capture JSON"
+description = "Adds required name, installation address, survey date, and survey time questions with response saving enabled. The customer WhatsApp number comes from the contact. Import replaces the selected chatbot’s nodes and edges and autosaves; back up or test on a copy first, especially because the current chatbot is published."
+logical_id = "14dc36e6-dfe2-46ca-b65c-a4d983cb0873"
+content_hash = "sha256:61ad6ce2efaed45c92242347e55f6c0eae8dc68e88e95326f4c756532fa7e0b0"
+size = 10411
+mtime_ms = 1798615792203
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/14dc36e6-dfe2-46ca-b65c-a4d983cb0873/6012dc0f-2a7c-43cf-a0f4-c6d895f70d2e"
+storage_version_token = "1798615851272166"
+content_type = "application/octet-stream"
