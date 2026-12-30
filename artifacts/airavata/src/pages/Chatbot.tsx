@@ -1057,6 +1057,7 @@ function FlowCanvas({ flowId, addNodeRef }: { flowId: string; addNodeRef?: React
         {canEdit && rightPanel === 'config' && selectedNode && (
           <ConfigPanel
             node={selectedNode as { id: string; type: string; data: Record<string, unknown> }}
+            flowName={flowName}
             onChange={onNodeDataChange}
             onClose={() => { setSelectedNode(null); setRightPanel(null); }}
             onDuplicate={duplicateNode}

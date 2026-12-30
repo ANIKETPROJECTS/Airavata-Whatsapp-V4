@@ -13,6 +13,26 @@ const MONTHS = [
   "december",
 ];
 
+export type ChatbotQuestionValidationType =
+  | "none"
+  | "indian_pin"
+  | "survey_date"
+  | "survey_time";
+
+const EV_CHARGER_DEFAULT_VALIDATION: Record<string, ChatbotQuestionValidationType> = {
+  installation_address: "indian_pin",
+  survey_date: "survey_date",
+  survey_time: "survey_time",
+};
+
+export function getDefaultChatbotQuestionValidationType(
+  flowName: string,
+  variable: string,
+): ChatbotQuestionValidationType {
+  if (flowName.trim().toLocaleLowerCase() !== "ev charger") return "none";
+  return EV_CHARGER_DEFAULT_VALIDATION[variable.trim()] ?? "none";
+}
+
 function monthNumber(value: string): number | undefined {
   const month = value.toLocaleLowerCase().replace(/\.$/, "");
   const index = MONTHS.findIndex((name) => name === month || (month.length >= 3 && name.startsWith(month)));
@@ -63,11 +83,17 @@ export function getChatbotQuestionValidationMessage(
   flowName: string,
   variable: string,
   answer: string,
+  configuredValidationType?: string,
 ): string | undefined {
-  if (flowName.trim().toLocaleLowerCase() !== "ev charger") return undefined;
+  const normalizedConfiguredType = configuredValidationType?.trim().toLocaleLowerCase();
+  const validationType = normalizedConfiguredType && normalizedConfiguredType !== "none"
+    ? normalizedConfiguredType
+    : normalizedConfiguredType === "none"
+      ? "none"
+      : getDefaultChatbotQuestionValidationType(flowName, variable);
 
-  switch (variable.trim()) {
-    case "installation_address":
+  switch (validationType) {
+    case "indian_pin":
       // Indian PIN codes contain six digits and cannot start with zero.
       return /(?:^|\D)[1-9]\d{5}(?:\D|$)/.test(answer)
         ? undefined
@@ -80,6 +106,7 @@ export function getChatbotQuestionValidationMessage(
       return hasClearSurveyTime(answer)
         ? undefined
         : "Please enter a clear time, such as 11:00 AM or 14:30.";
+    case "none":
     default:
       return undefined;
   }

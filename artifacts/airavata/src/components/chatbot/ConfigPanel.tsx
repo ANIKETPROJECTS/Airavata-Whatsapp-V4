@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 
 interface Props {
   node: { id: string; type: string; data: Record<string, unknown> } | null;
+  flowName?: string;
   onChange: (id: string, data: Record<string, unknown>) => void;
   onClose: () => void;
   onDuplicate?: (id: string) => void;
@@ -137,7 +138,14 @@ function TextReplyConfig({ data, update }: { data: Record<string, unknown>; upda
   );
 }
 
-function QuestionConfig({ data, update }: { data: Record<string, unknown>; update: (p: Record<string, unknown>) => void }) {
+function QuestionConfig({ data, flowName, update }: { data: Record<string, unknown>; flowName: string; update: (p: Record<string, unknown>) => void }) {
+  const variable = String(data.variable ?? '').trim();
+  const isEvCharger = flowName.trim().toLocaleLowerCase() === 'ev charger';
+  const defaultValidationType = isEvCharger
+    ? ({ installation_address: 'indian_pin', survey_date: 'survey_date', survey_time: 'survey_time' } as Record<string, string>)[variable] ?? 'none'
+    : 'none';
+  const validationType = String(data.validationType ?? defaultValidationType);
+
   return (
     <>
       <Field label="Question">
@@ -150,6 +158,21 @@ function QuestionConfig({ data, update }: { data: Record<string, unknown>; updat
         <select className={select} value={data.required === false ? 'no' : 'yes'} onChange={event => update({ required: event.target.value === 'yes' })}>
           <option value="yes">Yes</option><option value="no">No</option>
         </select>
+      </Field>
+      <Field label="Answer validation">
+        <select
+          className={select}
+          value={validationType}
+          onChange={event => update({ validationType: event.target.value })}
+        >
+          <option value="none">No format check</option>
+          <option value="indian_pin">Indian six-digit PIN</option>
+          <option value="survey_date">Complete calendar date</option>
+          <option value="survey_time">Clear time with AM/PM</option>
+        </select>
+        <p className="text-[10px] leading-relaxed text-gray-500">
+          Invalid answers stay on this question. EV CHARGER survey fields get their matching check by default.
+        </p>
       </Field>
       <label className="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs text-gray-700">
         <input
@@ -995,7 +1018,7 @@ function ErrorHandlerConfig({ data, update }: { data: Record<string, unknown>; u
 }
 
 // ── Main config panel ──────────────────────────────────────────────────────
-export default function ConfigPanel({ node, onChange, onClose, onDuplicate }: Props) {
+export default function ConfigPanel({ node, flowName = '', onChange, onClose, onDuplicate }: Props) {
   const [localData, setLocalData] = useState<Record<string, unknown>>(node?.data ?? {});
 
   useEffect(() => {
@@ -1016,7 +1039,7 @@ export default function ConfigPanel({ node, onChange, onClose, onDuplicate }: Pr
       case 'start': return <StartConfig data={localData} update={update} />;
       case 'keyword': return <KeywordConfig data={localData} update={update} />;
       case 'textReply': return <TextReplyConfig data={localData} update={update} />;
-      case 'question': return <QuestionConfig data={localData} update={update} />;
+      case 'question': return <QuestionConfig data={localData} flowName={flowName} update={update} />;
       case 'mediaReply': return <MediaReplyConfig data={localData} update={update} />;
       case 'listReply': return <ListReplyConfig data={localData} update={update} />;
       case 'ctaButton': return <CtaButtonConfig data={localData} update={update} />;

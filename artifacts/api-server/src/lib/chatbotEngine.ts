@@ -401,12 +401,18 @@ export async function runChatbotEngine(
       if (ctx.text && waitingNode?.type === "question") {
         const variable = String(waitingNode.data["variable"] ?? "").trim();
         const answer = ctx.text.trim();
+        const isOptionalSkip =
+          waitingNode.data["required"] === false &&
+          answer.toLowerCase() === "skip";
         const validationMessage = getChatbotQuestionValidationMessage(
           flow.name,
           variable,
           answer,
+          typeof waitingNode.data["validationType"] === "string"
+            ? waitingNode.data["validationType"]
+            : undefined,
         );
-        if (validationMessage) {
+        if (validationMessage && !isOptionalSkip) {
           await saveSession(contactId, userId, {
             flowId: String(flow._id),
             currentNodeId: waitingNode.id,

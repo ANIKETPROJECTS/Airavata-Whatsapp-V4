@@ -66,4 +66,12 @@ test("does not apply the EV Charger answer rules to other chatbots or fields", (
     getChatbotQuestionValidationMessage("EV CHARGER", "customer_name", "John"),
     undefined,
   );
+  assert.match(
+    getChatbotQuestionValidationMessage("Other chatbot", "anything", "12", "survey_time") ?? "",
+    /clear time/,
+  );
+  assert.equal(
+    getChatbotQuestionValidationMessage("EV CHARGER", "survey_time", "12", "none"),
+    undefined,
+  );
 });
