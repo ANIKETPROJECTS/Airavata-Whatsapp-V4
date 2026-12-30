@@ -280,3 +280,17 @@ mtime_ms = 1796996209181
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:2e9d506d-e58c-44c9-8edb-7289b57cf7eb/a94579bf-ecc5-434b-8a44-d0eb1074d8db/0969b620-cf6f-457f-9fa4-72a86738a02c"
 storage_version_token = "1796996211049723"
 content_type = "text/html"
+
+[[outputs]]
+id = "gi6mdLwKP0wB8etJgEmfy"
+uri = "file://attached_assets/EV_CHARGER_updated.json"
+type = "unspecified"
+title = "Updated EV Charger Chatbot Flow"
+description = "Small flow update: neutral greeting and a parking-choice retry after stilt parking. Open/covered choices still continue to the survey-time question."
+logical_id = "b650abce-bb19-4cc6-98b9-c70bee8737a1"
+content_hash = "sha256:a5fff45623c0f227621ee39bbe066178c2c478e0aae0951bd060d81b29969c0e"
+size = 8613
+mtime_ms = 1798611208292
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/b650abce-bb19-4cc6-98b9-c70bee8737a1/4e6e77dc-f56f-4e5e-8d5c-7f650fedbec7"
+storage_version_token = "1798611236117944"
+content_type = "application/octet-stream"
