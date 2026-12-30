@@ -178,6 +178,28 @@ const SIZE_LABELS: Record<string, string> = {
   sunflower_5l: 'Sunflower Oil · 5L · ₹1,500',
 };
 
+const BUILT_IN_ANSWER_KEYS = new Set([
+  'selected_option',
+  'selected_option_id',
+  'button_reply',
+  'button_reply_id',
+  'product',
+  'customer_name',
+  'full_name',
+  'size',
+  'quantity',
+  'delivery_address',
+  'postal_code',
+]);
+
+const ANSWER_FIELD_LABELS: Record<string, string> = {
+  installation_address: 'Installation address',
+  phone_number: 'Phone number',
+  survey_date: 'Preferred survey date',
+  survey_time: 'Preferred survey time',
+  survey_datetime: 'Preferred survey date and time',
+};
+
 function ChatbotResponses({ flowId }: { flowId: string }) {
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ['chatbot-responses', flowId],
@@ -226,13 +248,28 @@ function ChatbotResponses({ flowId }: { flowId: string }) {
               {isPending ? <tr><td colSpan={5} className="px-4 py-6 text-center text-sm text-gray-500">Loading responses…</td></tr> : data?.responses.map((row) => {
                 const answers = row.answers ?? {};
                 const selected = String(answers.selected_option ?? answers.product ?? '—');
-                const details = [answers.delivery_address, answers.postal_code].filter(Boolean).join(', ');
+                const standardDetails = [answers.delivery_address, answers.postal_code]
+                  .filter(Boolean)
+                  .map(String);
+                const savedQuestionDetails = Object.entries(answers)
+                  .filter(([key, value]) =>
+                    !BUILT_IN_ANSWER_KEYS.has(key) &&
+                    value !== undefined &&
+                    value !== null &&
+                    String(value).trim() !== '',
+                  )
+                  .map(([key, value]) => {
+                    const label = ANSWER_FIELD_LABELS[key] ??
+                      key.replace(/_/g, ' ').replace(/\b\w/g, character => character.toUpperCase());
+                    return `${label}: ${String(value)}`;
+                  });
+                const details = [...standardDetails, ...savedQuestionDetails].join('\n');
                 const verified = row.order?.paymentStatus === 'captured' && row.order.verificationState === 'verified';
                 const orderLabel = !row.order ? 'No Airavata payment order' : verified ? 'Verified paid' : row.order.sendStatus === 'sent' ? 'Awaiting payment' : row.order.sendStatus === 'failed' ? 'Payment request failed' : 'Payment status not verified';
                 return <tr key={row.id} className="text-sm text-gray-700">
                   <td className="px-4 py-3"><strong className="block">{String(answers.customer_name ?? answers.full_name ?? row.contact.name ?? 'Customer')}</strong><span className="text-xs text-gray-500">{row.contact.phone}</span></td>
                   <td className="px-4 py-3"><span className="block">{selected}</span>{answers.size ? <span className="text-xs text-gray-500">Size: {SIZE_LABELS[String(answers.size)] ?? String(answers.size)}</span> : null}{answers.quantity ? <span className="block text-xs text-gray-500">Quantity: {String(answers.quantity)}</span> : null}</td>
-                  <td className="max-w-[240px] px-4 py-3 text-xs">{details || '—'}</td>
+                  <td className="max-w-[240px] whitespace-pre-line px-4 py-3 text-xs">{details || '—'}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs">{formatDateTime(row.submittedAt)}</td>
                   <td className="px-4 py-3"><span className={verified ? 'font-semibold text-emerald-700' : 'text-gray-600'}>{orderLabel}</span>{row.order && <span className="block text-xs text-gray-500">{row.order.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')} · {money(row.order.amountValue, row.order.currency)}</span>}</td>
                 </tr>;

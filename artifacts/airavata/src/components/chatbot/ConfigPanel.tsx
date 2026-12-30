@@ -151,6 +151,18 @@ function QuestionConfig({ data, update }: { data: Record<string, unknown>; updat
           <option value="yes">Yes</option><option value="no">No</option>
         </select>
       </Field>
+      <label className="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5 text-xs text-gray-700">
+        <input
+          type="checkbox"
+          checked={data.saveToResponses === true}
+          onChange={event => update({ saveToResponses: event.target.checked })}
+          className="mt-0.5 accent-primary"
+        />
+        <span>
+          <span className="block font-medium">Save answer in Chatbot Responses</span>
+          <span className="mt-0.5 block text-gray-500">Saved when this chatbot run finishes. Off by default.</span>
+        </span>
+      </label>
     </>
   );
 }

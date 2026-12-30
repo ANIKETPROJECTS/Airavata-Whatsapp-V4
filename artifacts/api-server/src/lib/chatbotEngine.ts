@@ -925,12 +925,29 @@ async function executeFlowNodes(
         "delivery_address",
         "postal_code",
       ];
+      const explicitlySavedQuestionKeys = flow.nodes
+        .filter((node) => node.type === "question" && node.data["saveToResponses"] === true)
+        .map((node) => String(node.data["variable"] ?? "").trim())
+        .filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(key))
+        .slice(0, 40);
+      const responseKeys = [...new Set([...answerKeys, ...explicitlySavedQuestionKeys])];
       const answers = Object.fromEntries(
-        answerKeys
-          .filter((key) => variables[key] !== undefined && variables[key] !== null)
-          .map((key) => [key, variables[key]]),
+        responseKeys
+          .filter((key) =>
+            variables[key] !== undefined &&
+            variables[key] !== null &&
+            ["string", "number", "boolean"].includes(typeof variables[key]),
+          )
+          .map((key) => [
+            key,
+            typeof variables[key] === "string" ? String(variables[key]).slice(0, 1000) : variables[key],
+          ]),
       );
-      if (!["customer_name", "delivery_address", "postal_code"].some((key) => answers[key] !== undefined)) {
+      const hasLegacyLeadDetails =
+        ["customer_name", "delivery_address", "postal_code"].some((key) => answers[key] !== undefined);
+      const hasExplicitlySavedAnswers =
+        explicitlySavedQuestionKeys.some((key) => answers[key] !== undefined);
+      if (!hasLegacyLeadDetails && !hasExplicitlySavedAnswers) {
         await clearSession(contactId, userId, terminalStatus, executionId, String(flow._id));
         return;
       }
