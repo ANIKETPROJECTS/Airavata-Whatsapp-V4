@@ -46,6 +46,7 @@ import {
   collectChatbotResponseAnswers,
   getExplicitChatbotResponseKeys,
 } from "./chatbotResponseAnswers";
+import { getChatbotQuestionValidationMessage } from "./chatbotQuestionValidation";
 
 // ── Internal Types ─────────────────────────────────────────────────────────────
 
@@ -376,13 +377,42 @@ export async function runChatbotEngine(
       }
       if (ctx.text && waitingNode?.type === "question") {
         const variable = String(waitingNode.data["variable"] ?? "").trim();
+        const answer = ctx.text.trim();
+        const validationMessage = getChatbotQuestionValidationMessage(
+          flow.name,
+          variable,
+          answer,
+        );
+        if (validationMessage) {
+          await saveSession(contactId, userId, {
+            flowId: String(flow._id),
+            currentNodeId: waitingNode.id,
+            variables: session.variables ?? {},
+            startedAt: new Date(session.startedAt),
+            ...(session.executionId ? { executionId: session.executionId } : {}),
+          });
+          const result = await withCreditCharge({
+            userId,
+            description: `Chatbot validation prompt to ${phone}`,
+            send: () => sendTextMessage(phone, validationMessage, userId.toString()),
+          });
+          const whatsappMessageId = result.messages?.[0]?.id;
+          await storeOutbound(userId, contactId, validationMessage, {
+            ...(whatsappMessageId ? { whatsappMessageId } : {}),
+          });
+          logger.info(
+            { flowId: String(flow._id), nodeId: waitingNode.id, variable },
+            "Chatbot answer rejected by question validation",
+          );
+          return;
+        }
         const nextVariables = { ...(session.variables ?? {}) };
         if (variable) {
           nextVariables[variable] =
             waitingNode.data["required"] === false &&
-            ctx.text.trim().toLowerCase() === "skip"
+            answer.toLowerCase() === "skip"
               ? ""
-              : ctx.text.trim();
+              : answer;
         }
         const edge = flow.edges.find((e) => e.source === session.currentNodeId);
         const executionId = session.executionId ?? await createChatbotExecution(
