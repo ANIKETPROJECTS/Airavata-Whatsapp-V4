@@ -42,6 +42,10 @@ import {
 import { resolvePricingLookupForUser } from "./pricing";
 import { withCreditCharge, type MessageCategory } from "./creditDeduction";
 import { runAtWassupSmartBot } from "./atWassupSmartBot";
+import {
+  collectChatbotResponseAnswers,
+  getExplicitChatbotResponseKeys,
+} from "./chatbotResponseAnswers";
 
 // ── Internal Types ─────────────────────────────────────────────────────────────
 
@@ -388,6 +392,14 @@ export async function runChatbotEngine(
           "LEGACY_SESSION",
           ctx.sourceMessageId,
           new Date(session.startedAt),
+        );
+        await persistQuestionResponseAnswers(
+          flow,
+          userId,
+          contactId,
+          executionId,
+          nextVariables,
+          edge ? "IN_PROGRESS" : "COMPLETED",
         );
         if (edge) {
           await executeFlow(
@@ -914,35 +926,8 @@ async function executeFlowNodes(
   // Flow finished — clear the session and finalize its lightweight run record.
   if (terminalStatus === "COMPLETED" && executionId) {
     try {
-      const answerKeys = [
-        "selected_option",
-        "selected_option_id",
-        "button_reply",
-        "button_reply_id",
-        "customer_name",
-        "size",
-        "quantity",
-        "delivery_address",
-        "postal_code",
-      ];
-      const explicitlySavedQuestionKeys = flow.nodes
-        .filter((node) => node.type === "question" && node.data["saveToResponses"] === true)
-        .map((node) => String(node.data["variable"] ?? "").trim())
-        .filter((key) => /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(key))
-        .slice(0, 40);
-      const responseKeys = [...new Set([...answerKeys, ...explicitlySavedQuestionKeys])];
-      const answers = Object.fromEntries(
-        responseKeys
-          .filter((key) =>
-            variables[key] !== undefined &&
-            variables[key] !== null &&
-            ["string", "number", "boolean"].includes(typeof variables[key]),
-          )
-          .map((key) => [
-            key,
-            typeof variables[key] === "string" ? String(variables[key]).slice(0, 1000) : variables[key],
-          ]),
-      );
+      const explicitlySavedQuestionKeys = getExplicitChatbotResponseKeys(flow);
+      const answers = collectChatbotResponseAnswers(flow, variables);
       const hasLegacyLeadDetails =
         ["customer_name", "delivery_address", "postal_code"].some((key) => answers[key] !== undefined);
       const hasExplicitlySavedAnswers =
@@ -958,7 +943,7 @@ async function executeFlowNodes(
           executionId: new mongoose.Types.ObjectId(executionId),
         },
         {
-          $set: { answers },
+          $set: { answers, status: "COMPLETED", submittedAt: new Date() },
           $setOnInsert: {
             userId,
             flowId: flow._id,
@@ -977,6 +962,47 @@ async function executeFlowNodes(
     }
   }
   await clearSession(contactId, userId, terminalStatus, executionId, String(flow._id));
+}
+
+async function persistQuestionResponseAnswers(
+  flow: ChatbotFlow,
+  userId: mongoose.Types.ObjectId,
+  contactId: mongoose.Types.ObjectId,
+  executionId: string | undefined,
+  variables: Record<string, unknown>,
+  status: "IN_PROGRESS" | "COMPLETED",
+): Promise<void> {
+  const responseKeys = getExplicitChatbotResponseKeys(flow);
+  if (!responseKeys.length || !executionId || !mongoose.isValidObjectId(executionId)) return;
+
+  const answers = collectChatbotResponseAnswers(flow, variables);
+  if (!responseKeys.some((key) => answers[key] !== undefined)) return;
+
+  try {
+    await ChatbotResponseModel.updateOne(
+      {
+        userId,
+        flowId: flow._id,
+        executionId: new mongoose.Types.ObjectId(executionId),
+      },
+      {
+        $set: { answers, status },
+        $setOnInsert: {
+          userId,
+          flowId: flow._id,
+          executionId: new mongoose.Types.ObjectId(executionId),
+          contactId,
+          submittedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    logger.error(
+      { flowId: String(flow._id), executionId, savedAnswerKeys: Object.keys(answers), error: String(error) },
+      "Chatbot question answers could not be saved",
+    );
+  }
 }
 
 // ── Node Executor ──────────────────────────────────────────────────────────────

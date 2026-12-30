@@ -481,7 +481,10 @@ router.get("/chatbot/flows/:id/responses", authenticate, async (req: AuthRequest
     }
     const filter: Record<string, unknown> = { userId, flowId: flowObjectId };
     if (from || to) filter.submittedAt = { ...(from ? { $gte: from } : {}), ...(to ? { $lt: to } : {}) };
-    const rows = await ChatbotResponseModel.find(filter)
+    const rows = await ChatbotResponseModel.find({
+      ...filter,
+      $or: [{ status: "COMPLETED" }, { status: { $exists: false } }],
+    })
       .sort({ submittedAt: -1, _id: -1 })
       .limit(limit)
       .populate({ path: "contactId", select: "name phone", match: { userId } })

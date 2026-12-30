@@ -9,6 +9,7 @@ const chatbotResponseSchema = new Schema(
     contactId: { type: Schema.Types.ObjectId, ref: "Contact", required: true },
     submittedAt: { type: Date, required: true, default: Date.now },
     answers: { type: Schema.Types.Mixed, required: true, default: {} },
+    status: { type: String, enum: ["IN_PROGRESS", "COMPLETED"] },
   },
   { timestamps: true },
 );
