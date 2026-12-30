@@ -294,3 +294,17 @@ mtime_ms = 1798611450897
 storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/b650abce-bb19-4cc6-98b9-c70bee8737a1/86e5ada3-c28b-4790-9d00-554d8c0b1ebb"
 storage_version_token = "1798611463217551"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "Sw98gjyze8iCmNxXjrgxd"
+uri = "file://attached_assets/EV_CHARGER_SURVEY_FORM.json"
+type = "unspecified"
+title = "EV Charger Site Survey Flow JSON"
+description = "Import into Flow Builder to create a draft with required name, phone, address, date, and free-text preferred time fields."
+logical_id = "699d33b3-4fd1-4c38-ace1-9e9a2b58d880"
+content_hash = "sha256:183fd4a5925e4127b9788a3b139771a9369d864e3155f542504f89d707f3e4f5"
+size = 1425
+mtime_ms = 1798612865536
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:d33616f6-a7f8-4add-8faa-50338c39cb69/699d33b3-4fd1-4c38-ace1-9e9a2b58d880/8b3d93a9-1fc4-426c-a3f7-b16103a164c0"
+storage_version_token = "1798612898495035"
+content_type = "application/octet-stream"

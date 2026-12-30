@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  Plus, Workflow, ArrowLeft, Send, Download, Search,
+  Plus, Workflow, ArrowLeft, Send, Download, Search, Upload,
   ChevronRight, PlusCircle, X, Check, Inbox
 } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -42,6 +42,99 @@ function inlineImageBytes(src?: string) {
   const data = match[1];
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   return Math.max(0, Math.floor(data.length * 3 / 4) - padding);
+}
+
+const FLOW_COMPONENT_TYPES = new Set<FlowComponent['type']>([
+  'TextHeading',
+  'TextSubheading',
+  'TextBody',
+  'TextCaption',
+  'TextInput',
+  'TextArea',
+  'Dropdown',
+  'RadioButtonsGroup',
+  'CheckboxGroup',
+  'DatePicker',
+  'OptIn',
+  'PhotoPicker',
+  'DocumentPicker',
+  'Image',
+  'EmbeddedLink',
+]);
+
+function parseFlowImport(value: unknown): Pick<Flow, 'name' | 'categories' | 'screens'> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('The JSON must be a flow object with name, categories, and screens.');
+  }
+
+  const input = value as Record<string, unknown>;
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  if (!name) throw new Error('The imported flow needs a name.');
+
+  const allowedCategories = new Set(FLOW_CATEGORIES.map(category => category.value));
+  const categories = Array.isArray(input.categories) && input.categories.length
+    ? input.categories.filter((item): item is string =>
+        typeof item === 'string' && allowedCategories.has(item as typeof FLOW_CATEGORIES[number]['value']))
+    : ['OTHER'];
+  if (!categories.length) throw new Error('Choose at least one supported flow category.');
+
+  if (!Array.isArray(input.screens) || input.screens.length === 0) {
+    throw new Error('The imported flow must contain at least one screen.');
+  }
+
+  const screenIds = new Set<string>();
+  const fieldNames = new Set<string>();
+  const screens: FlowScreen[] = input.screens.map((rawScreen, screenIndex) => {
+    if (!rawScreen || typeof rawScreen !== 'object' || Array.isArray(rawScreen)) {
+      throw new Error(`Screen ${screenIndex + 1} must be an object.`);
+    }
+    const screen = rawScreen as Record<string, unknown>;
+    const id = typeof screen.id === 'string' ? screen.id.trim() : '';
+    const title = typeof screen.title === 'string' ? screen.title.trim() : '';
+    if (!id || !title) throw new Error(`Screen ${screenIndex + 1} needs an id and title.`);
+    if (screenIds.has(id)) throw new Error(`Screen id "${id}" is used more than once.`);
+    screenIds.add(id);
+    if (!Array.isArray(screen.components)) {
+      throw new Error(`Screen "${title}" must have a components array.`);
+    }
+
+    const components = screen.components.map((rawComponent, componentIndex) => {
+      if (!rawComponent || typeof rawComponent !== 'object' || Array.isArray(rawComponent)) {
+        throw new Error(`Component ${componentIndex + 1} in "${title}" must be an object.`);
+      }
+      const component = rawComponent as Record<string, unknown>;
+      if (typeof component.type !== 'string' ||
+          !FLOW_COMPONENT_TYPES.has(component.type as FlowComponent['type'])) {
+        throw new Error(`Component ${componentIndex + 1} in "${title}" has an unsupported type.`);
+      }
+      if (component.name !== undefined) {
+        if (typeof component.name !== 'string' || !component.name.trim()) {
+          throw new Error(`Component ${componentIndex + 1} in "${title}" has an invalid field name.`);
+        }
+        if (fieldNames.has(component.name)) {
+          throw new Error(`Field name "${component.name}" is used more than once.`);
+        }
+        fieldNames.add(component.name);
+      }
+      return component as unknown as FlowComponent;
+    });
+
+    return {
+      id,
+      title,
+      isTerminal: screen.isTerminal === true,
+      ...(typeof screen.nextScreenId === 'string' ? { nextScreenId: screen.nextScreenId } : {}),
+      components,
+    };
+  });
+
+  for (const screen of screens) {
+    if (screen.nextScreenId && !screenIds.has(screen.nextScreenId)) {
+      throw new Error(`Screen "${screen.title}" points to a missing next screen.`);
+    }
+  }
+
+  return { name, categories, screens };
 }
 
 // ── API calls ─────────────────────────────────────────────────────────────────
@@ -1251,6 +1344,7 @@ export default function FlowBuilder() {
   const canPublish = canPerformAction(user, 'flow-builder', 'publish');
   const canSend = canPerformAction(user, 'flow-builder', 'send');
   const { confirm, confirmDialog } = useConfirmDialog();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingMeta, setEditingMeta] = useState<Flow | null>(null);
@@ -1296,6 +1390,22 @@ export default function FlowBuilder() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  async function handleFlowJsonImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 2_000_000) {
+        throw new Error('Flow JSON files must be smaller than 2 MB.');
+      }
+      const importedFlow = parseFlowImport(JSON.parse(await file.text()));
+      createMutation.mutate(importedFlow);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not import this flow JSON.');
+    } finally {
+      event.target.value = '';
+    }
+  }
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<Flow> }) => updateFlow(id, data),
@@ -1423,13 +1533,33 @@ export default function FlowBuilder() {
             </Select>
           </div>
 
-          {canCreate && <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="order-2 ml-auto inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border border-primary bg-primary px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90 lg:order-none"
-          >
-            <Plus className="h-4 w-4" /> Create a New Flow
-          </button>}
+          {canCreate && (
+            <div className="order-2 ml-auto flex shrink-0 items-center gap-2 lg:order-none">
+              <input
+                ref={importInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                aria-label="Import WhatsApp Flow JSON"
+                onChange={event => void handleFlowJsonImport(event)}
+              />
+              <button
+                type="button"
+                onClick={() => importInputRef.current?.click()}
+                disabled={createMutation.isPending}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Upload className="h-4 w-4" /> Import JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border border-primary bg-primary px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" /> Create a New Flow
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
