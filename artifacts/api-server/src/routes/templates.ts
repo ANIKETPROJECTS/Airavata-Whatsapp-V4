@@ -26,6 +26,10 @@ import {
   getTemplateStructure,
   type TemplateParameterValues,
 } from "../lib/templateComponents";
+import {
+  exceedsMetaTemplateBodyLimit,
+  MAX_META_TEMPLATE_BODY_CHARACTERS,
+} from "../lib/templateBodyLimit";
 import { withCreditCharge } from "../lib/creditDeduction";
 import { normalizeContactPhone } from "../lib/contactPhone";
 import { findOrCreateContactForPhone } from "../lib/liveChatPersistence";
@@ -255,6 +259,11 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
     }
     if (cat !== "AUTHENTICATION" && !body) {
       return res.status(400).json({ error: "body is required for MARKETING and UTILITY templates" });
+    }
+    if (cat !== "AUTHENTICATION" && exceedsMetaTemplateBodyLimit(body)) {
+      return res.status(400).json({
+        error: `Template body must be ${MAX_META_TEMPLATE_BODY_CHARACTERS} characters or fewer`,
+      });
     }
     if (carousel.length > 0) {
       if (cat !== "MARKETING" || carousel.length < 2 || carousel.length > 10) {

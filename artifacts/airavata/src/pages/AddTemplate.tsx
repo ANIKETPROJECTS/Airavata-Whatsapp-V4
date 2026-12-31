@@ -50,6 +50,8 @@ const HEADER_FILE_RULES = {
   DOCUMENT: { accept: '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt', maxBytes: 100 * 1024 * 1024, label: 'PDF, Word, Excel or PowerPoint up to 100 MB' },
 } as const;
 
+const MAX_TEMPLATE_BODY_CHARACTERS = 1024;
+
 /** Returns sorted unique variable numbers found in a string */
 function extractVars(text: string): number[] {
   const matches = [...text.matchAll(/\{\{(\d+)\}\}/g)];
@@ -275,6 +277,10 @@ export default function AddTemplate() {
     const start = textarea ? textarea.selectionStart : bodySelectionRef.current.start;
     const end = textarea ? textarea.selectionEnd : bodySelectionRef.current.end;
     const nextText = bodyText.slice(0, start) + value + bodyText.slice(end);
+    if (nextText.length > MAX_TEMPLATE_BODY_CHARACTERS) {
+      toast.error(`Template body can contain up to ${MAX_TEMPLATE_BODY_CHARACTERS} characters`);
+      return;
+    }
     const nextCursor = start + value.length;
     setBodyText(nextText);
     bodySelectionRef.current = { start: nextCursor, end: nextCursor };
@@ -294,6 +300,10 @@ export default function AddTemplate() {
     const selectedText = bodyText.slice(start, end);
     const replacement = `${prefix}${selectedText || 'text'}${suffix}`;
     const nextText = bodyText.slice(0, start) + replacement + bodyText.slice(end);
+    if (nextText.length > MAX_TEMPLATE_BODY_CHARACTERS) {
+      toast.error(`Template body can contain up to ${MAX_TEMPLATE_BODY_CHARACTERS} characters`);
+      return;
+    }
     const cursor = selectedText ? start + replacement.length : start + prefix.length;
     setBodyText(nextText);
     bodySelectionRef.current = { start: cursor, end: selectedText ? cursor : start + prefix.length };
@@ -443,6 +453,10 @@ export default function AddTemplate() {
     }
     if (!isAuth) {
       if (!bodyText.trim()) { toast.error('Body is required'); return; }
+      if (bodyText.length > MAX_TEMPLATE_BODY_CHARACTERS) {
+        toast.error(`Template body can contain up to ${MAX_TEMPLATE_BODY_CHARACTERS} characters`);
+        return;
+      }
       if (isCarousel) {
         if (carouselFiles.length < 2 || carouselFiles.length > 10 || carouselFiles.some(file => !file)) {
           toast.error('Add media to each of 2–10 carousel cards');
@@ -979,6 +993,9 @@ export default function AddTemplate() {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-sm font-medium text-gray-700">Body</label>
+                    <span className={`text-xs ${bodyText.length >= MAX_TEMPLATE_BODY_CHARACTERS ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
+                      {bodyText.length}/{MAX_TEMPLATE_BODY_CHARACTERS} characters
+                    </span>
                   </div>
                   <div className="relative overflow-visible rounded-lg border border-gray-300 bg-white transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
                     <textarea
@@ -989,6 +1006,7 @@ export default function AddTemplate() {
                       onClick={rememberBodySelection}
                       onKeyUp={rememberBodySelection}
                       rows={5}
+                      maxLength={MAX_TEMPLATE_BODY_CHARACTERS}
                       className="block w-full resize-y rounded-t-lg border-0 px-3 py-2 text-sm outline-none focus:ring-0"
                       placeholder="Type your message here..."
                       required
