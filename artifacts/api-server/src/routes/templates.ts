@@ -7,6 +7,7 @@ import { MessageModel } from "../models/Message";
 import { FlowModel } from "../models/Flow";
 import { authenticate, type AuthRequest } from "../middlewares/authenticate";
 import {
+  MetaApiError,
   createMetaTemplate,
   deleteMetaTemplate,
   getMetaTemplates,
@@ -385,7 +386,8 @@ router.post("/templates", authenticate, async (req: AuthRequest, res) => {
 
     res.status(201).json({ template: shape(template.toObject()) });
   } catch (err: unknown) {
-    res.status(500).json({ error: err instanceof Error ? err.message : "Unknown error" });
+    const status = err instanceof MetaApiError ? err.status : 500;
+    res.status(status).json({ error: err instanceof Error ? err.message : "Unknown error" });
   }
 });
 

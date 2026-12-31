@@ -397,6 +397,9 @@ async function graphFetchWithCreds<T>(
       code?: number;
       error_subcode?: number;
       fbtrace_id?: string;
+      error_data?: {
+        details?: string;
+      };
     };
   };
   try {
@@ -408,6 +411,7 @@ async function graphFetchWithCreds<T>(
   if (!res.ok) {
     const e = data.error ?? {};
     const safeMetaMessage = e.message?.replaceAll(accessToken, "[credential redacted]");
+    const safeMetaDetails = e.error_data?.details?.replaceAll(accessToken, "[credential redacted]");
     if (e.message && safeMetaMessage) e.message = safeMetaMessage;
     if (e.code === 190 && authFailureContext.allowTokenDebugLookup !== false) {
       void logMetaTokenAuthFailure({
@@ -437,13 +441,16 @@ async function graphFetchWithCreds<T>(
           metaType: e.type,
           fbtraceId: e.fbtrace_id,
           metaMessage: safeMetaMessage?.slice(0, 400),
+          metaDetails: safeMetaDetails?.slice(0, 400),
         },
         "Meta Graph API request failed",
       );
     }
     throw new MetaApiError(
       `Meta API HTTP ${res.status} | code=${e.code ?? "-"} subcode=${e.error_subcode ?? "-"} ` +
-      `type=${e.type ?? "-"} fbtrace=${e.fbtrace_id ?? "-"} | ${safeMetaMessage ?? rawText.replaceAll(accessToken, "[credential redacted]")}`,
+      `type=${e.type ?? "-"} fbtrace=${e.fbtrace_id ?? "-"} | ` +
+      `${safeMetaMessage ?? rawText.replaceAll(accessToken, "[credential redacted]")}` +
+      `${safeMetaDetails ? ` | details=${safeMetaDetails.slice(0, 400)}` : ""}`,
       res.status,
       data,
       {
